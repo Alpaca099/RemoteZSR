@@ -15,7 +15,7 @@ async function api(path, body, method = body ? "POST" : "GET") {
       "Content-Type": "application/json",
       ...(token ? { Authorization: "Bearer " + token } : {}),
     },
-    body: body ? JSON.stringify(body) : undefined,
+    ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(9000),
   });
   if (r.status === 401) reset();
@@ -51,7 +51,7 @@ async function show() {
       " 到期";
     btn.textContent = "移除登录";
     btn.className = "light";
-    btn.onclick = async () => {
+    btn.addEventListener("click", async () => {
       if (!confirm("确定退出 " + d.label + " 的账号登录？")) return;
       try {
         await api("devices/" + d.id, null, "DELETE");
@@ -60,13 +60,13 @@ async function show() {
       } catch (e) {
         say(e.message);
       }
-    };
+    });
     line.append(btn);
     el("devices").append(line);
   }
 }
-el("refresh").onclick = () => show().catch((e) => say(e.message));
-el("logout").onclick = async () => {
+el("refresh").addEventListener("click", () => show().catch((e) => say(e.message)));
+el("logout").addEventListener("click", async () => {
   try {
     await api("logout", {});
     reset();
@@ -74,8 +74,8 @@ el("logout").onclick = async () => {
   } catch (e) {
     say(e.message);
   }
-};
-el("start").onclick = async () => {
+});
+el("start").addEventListener("click", async () => {
   const label = el("label").value.trim();
   if (!label) return say("请填写设备名称。");
   el("start").disabled = el("label").disabled = true;
@@ -103,5 +103,5 @@ el("start").onclick = async () => {
     el("qr").removeAttribute("src");
     el("start").disabled = el("label").disabled = false;
   }
-};
+});
 if (token) show().catch((e) => say(e.message));
