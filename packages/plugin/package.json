@@ -1,6 +1,6 @@
 {
   "name": "@getpaseo/plugin",
-  "version": "0.21.5",
+  "version": "0.22.1",
   "description": "Paseo plugin SDK package",
   "license": "Apache-2.0",
   "repository": {
