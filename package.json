@@ -136,7 +136,7 @@
   "devDependencies": {
     "@types/ws": "8.18.1",
     "@typescript/native-preview": "7.0.0-dev.20260423.1",
-    "@vercel/nft": "1.5.0",
+    "@vercel/nft": "1.11.22",
     "concurrently": "9.2.1",
     "cross-env": "10.1.0",
     "electron": "44.12.2",
