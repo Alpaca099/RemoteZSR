@@ -39,6 +39,12 @@ interface AttachedBrowserRegistration {
 }
 
 contextBridge.exposeInMainWorld("paseoDesktop", {
+  lmpAccount: (action: string) => ipcRenderer.invoke("lmp:sidebar", action),
+  onLmpEmail: (fn: (email: string) => void) => {
+    const receive = (_: unknown, email: string) => fn(email);
+    ipcRenderer.on("lmp:email", receive);
+    return () => ipcRenderer.removeListener("lmp:email", receive);
+  },
   platform: process.platform,
   deviceName: readArgValue("--paseo-device-name="),
   osVersion: readArgValue("--paseo-os-version="),

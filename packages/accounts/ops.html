@@ -1,0 +1,19 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LMP · 运营中心</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f6;color:#163630;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+header{background:#123f37;color:white;padding:18px 5vw;display:flex;align-items:center;gap:18px}b{letter-spacing:2px}header span{margin-left:auto;color:#b6edd6;font-size:13px}
+main{max-width:1200px;margin:32px auto;padding:0 20px}h1,h2{margin:0 0 15px}h2{font-size:19px}section,article,dialog{background:white;border:1px solid #dce6e3;border-radius:16px;padding:22px;margin:16px 0}
+#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(146px,1fr));gap:12px}article{margin:0;color:#56716c}strong{display:block;font-size:30px;color:#0d624d;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;border-radius:8px;padding:8px 12px;border:1px solid #cbdcd7;background:white;color:inherit;max-width:100%}button{background:#096951;color:white;cursor:pointer;border:0}button:hover{background:#12483e}button:disabled{opacity:.45;cursor:default}.warn{color:#9f322b;background:#ffece8}.warn:hover{background:#ffdad2}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}#query{flex:1;min-width:180px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:12px 10px;border-bottom:1px solid #edf1ef;font-size:14px}th{background:#f2f7f5;color:#59736b;font-weight:500}small,time{color:#617771}dialog{width:min(680px,95vw);margin:auto;max-height:90vh;color:inherit;overflow:auto}dialog::backdrop{background:#06251e66}#close{float:right}#info,p{overflow-wrap:anywhere}#notice,#error{color:#a43827}#logs p,#recent p{font-size:14px;border-top:1px solid #edf1ef;padding-top:10px}
+</style>
+<header><b>LET ME PLAY</b>运营中心<span>管理员 · 本地连接</span></header>
+<main><h1>数据概览</h1><div id="stats"></div><p id="notice" role="status"></p>
+<section><h2>用户管理</h2><div class="row"><input id="query" placeholder="输入完整邮箱或用户 ID 前缀" maxlength="254"><button id="search">查询</button><button id="reset">刷新全部</button></div>
+<div class="scroll"><table><thead><tr><th>用户 ID</th><th>来源</th><th>注册时间</th><th>会员</th><th>到期时间</th><th>设备</th><th>状态</th><th>操作</th></tr></thead><tbody id="users"></tbody></table></div>
+<div class="row"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></section>
+<section><h2>后台操作日志</h2><small>最近 30 条 · 所有时间均为北京时间</small><div id="recent"></div></section></main>
+<dialog id="detail"><button id="close">关闭</button><h2>用户详情</h2><p id="info"></p><p id="error" role="alert"></p>
+<h2>会员设置</h2><div class="row"><select id="plan"><option value="free">免费版</option><option value="pro">专业版</option><option value="business">企业版</option></select><input id="days" type="number" min="1" max="3650" value="30" aria-label="有效天数">天<button id="save">设置会员</button></div><small>从现在起计算有效期，覆盖原到期时间。免费版立即生效。</small>
+<div class="row"><button id="toggle" class="warn"></button><button id="revoke" class="warn">退出全部登录</button></div>
+<h2>绑定设备</h2><div id="devices"></div><h2>近期记录</h2><div id="logs"></div></dialog><script src="/ops.js"></script></html>

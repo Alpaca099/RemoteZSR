@@ -915,6 +915,15 @@ describe("computeSidebarOrderUpdates", () => {
 });
 
 describe("deriveSidebarLoadingState", () => {
+  it("shows local add/import when a second host still requires authentication", () => {
+    expect(deriveSidebarLoadingState({
+      isActive: true,
+      hostRegistryLoaded: true,
+      serverIds: ["local", "locked"],
+      hydratedServerIds: ["local"],
+      hasProjects: false,
+    })).toEqual({ isLoading: true, isInitialLoad: false, isRevalidating: false });
+  });
   it("reports initial-load while active and unhydrated with no projects", () => {
     expect(
       deriveSidebarLoadingState({

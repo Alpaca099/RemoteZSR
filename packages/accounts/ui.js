@@ -1,7 +1,13 @@
 const el = (id) => document.getElementById(id);
+const desktop = window.lmpAccount;
 let token = sessionStorage.getItem("lmpAccount");
 const say = (text) => (el("msg").textContent = text);
 function reset() {
+  el("retryLogin").hidden = true;
+  el("email").value = "";
+  el("code").value = "";
+  clearInterval(pulseTimer);
+  el("bindings").replaceChildren();
   sessionStorage.removeItem("lmpAccount");
   token = null;
   el("panel").hidden = true;
@@ -9,7 +15,7 @@ function reset() {
   el("devices").replaceChildren();
 }
 async function api(path, body, method = body ? "POST" : "GET") {
-  const r = await fetch("/v1/" + path, {
+  const r = desktop ? await desktop.call(path, body) : await fetch("/v1/" + path, {
     method,
     headers: {
       "Content-Type": "application/json",
@@ -18,9 +24,26 @@ async function api(path, body, method = body ? "POST" : "GET") {
     ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(9000),
   });
-  if (r.status === 401 && path === "email/verify") throw Error("验证码错误或已过期，请重试。");
+  const data = desktop ? r.data : await r.json();
+  if (!r.status) throw Error("无法连接账号服务，请检查网络后重试。");
+  if (path.startsWith("bindings/") && !r.ok && r.status !== 401)
+    throw Error({
+      binding_limit: "已绑定 10 台设备，请先解绑一台。",
+      already_bound: "此登录已绑定设备，请刷新列表。",
+      invalid_label: "请输入 1 至 40 个字符的设备名。",
+      not_found: "设备已解绑，请刷新列表。",
+      disconnected: "已断开，请刷新列表。",
+    }[data.error] || "设备操作失败，请稍后重试。");
+  if (r.status === 401 && path === "email/verify")
+    throw Error(
+      {
+        code_pending: "邮件发送中，请稍后再试。",
+        code_unavailable: "该邮箱没有可用的验证码，请核对邮箱后重新获取。",
+        code_exhausted: "已输错 5 次，请重新获取验证码。",
+        invalid_code: "验证码不匹配，请输入最新一封邮件中的 6 位数字。",
+      }[data.error] || "请核对邮箱和验证码。",
+    );
   if (r.status === 401) reset();
-  const data = await r.json();
   if (!r.ok)
     throw Error(
       {
@@ -32,6 +55,98 @@ async function api(path, body, method = body ? "POST" : "GET") {
     );
   return data;
 }
+let pulseTimer;
+function action(title, fn) {
+  const button = document.createElement("button");
+  button.className = "light";
+  button.textContent = title;
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      await fn();
+    } catch (e) {
+      say(e.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  return button;
+}
+async function bindings(uid) {
+  const storage = "lmpDevice:" + uid;
+  const { devices } = await api("bindings");
+  clearInterval(pulseTimer);
+  const local = JSON.parse(localStorage.getItem(storage) || "null");
+  const mine = devices.find((d) => d.id === local?.id);
+  if (!mine) localStorage.removeItem(storage);
+  const bind = el("bind");
+  el("bindName").hidden = !!mine;
+  bind.hidden = !!mine?.current;
+  bind.textContent = mine ? "重新连接此设备" : "绑定此设备";
+  bind.onclick = async () => {
+    bind.disabled = true;
+    try {
+      if (mine) await api("bindings/connect", local);
+      else {
+        const label = el("machine").value.trim();
+        if (!label) return say("请填写本机名称。");
+        const proof = Array.from(crypto.getRandomValues(new Uint8Array(32)), (v) =>
+          v.toString(16).padStart(2, "0")).join("");
+        const { id } = await api("bindings/bind", { proof, label });
+        localStorage.setItem(storage, JSON.stringify({ id, proof }));
+      }
+      await show();
+    } catch (e) {
+      say(e.message);
+    } finally {
+      bind.disabled = false;
+    }
+  };
+  const list = el("bindings");
+  list.replaceChildren();
+  for (const d of devices) {
+    const line = document.createElement("article");
+    const id = d.id;
+    line.textContent = d.label + (d === mine ? "（本机）" : "") +
+      (d.online ? " · 账号页在线" : " · 离线 · 上次活动 " + new Date(d.seen).toLocaleString());
+    const name = document.createElement("input");
+    name.maxLength = 40;
+    name.defaultValue = d.label;
+    name.setAttribute("aria-label", "新设备名称");
+    line.append(name, action("保存新名称", async () => {
+      const label = name.value.trim();
+      if (!label) return say("请填写设备名称。");
+      await api("bindings/rename", { id, label });
+      await show();
+    }));
+    if (d === mine && d.current) line.append(action("断开在线状态", async () => {
+      await api("bindings/disconnect", local);
+      await show();
+    }));
+    line.append(action("解绑", async () => {
+      if (!confirm("解绑 " + d.label + " 并退出其当前关联的登录？")) return;
+      await api("bindings/remove", { id });
+      if (d === mine) localStorage.removeItem(storage);
+      if (d.current) reset();
+      else await show();
+    }));
+    list.append(line);
+  }
+  if (mine?.current) {
+    await api("bindings/pulse", local);
+    pulseTimer = setInterval(async () => {
+      try {
+        if (!el("bindings").contains(document.activeElement) &&
+            !Array.from(list.querySelectorAll("input")).some((input) => input.value !== input.defaultValue))
+          await bindings(uid);
+        else await api("bindings/pulse", local);
+      } catch (e) {
+        clearInterval(pulseTimer);
+        say(e.message);
+      }
+    }, 30000);
+  }
+}
 async function show() {
   const me = await api("me");
   el("panel").hidden = false;
@@ -39,6 +154,7 @@ async function show() {
   el("plan").textContent =
     "邮箱账号 · " + { free: "免费版", pro: "专业版", business: "企业版" }[me.plan];
   const { devices } = await api("devices");
+  await bindings(me.id);
   say("");
   el("devices").replaceChildren();
   for (const d of devices) {
@@ -83,7 +199,8 @@ el("send").addEventListener("click", async () => {
   say("正在发送…");
   try {
     await api("email/send", { email: el("email").value.trim() });
-    say("验证码已发送，5 分钟内有效。请检查收件箱和垃圾邮件。");
+    el("code").value = "";
+    say("验证码已发送，5 分钟内有效。请使用最新一封邮件中的验证码。");
     el("code").focus();
     let left = 60;
     btn.textContent = "60 秒后重新发送";
@@ -109,6 +226,11 @@ el("start").addEventListener("click", async () => {
   el("start").disabled = true;
   try {
     const result = await api("email/verify", { email: el("email").value.trim(), code, label });
+    if (desktop) {
+      el("code").value = "";
+      say("登录成功，正在打开工作区…");
+      return;
+    }
     token = result.token;
     sessionStorage.setItem("lmpAccount", token);
     el("code").value = "";
@@ -119,4 +241,20 @@ el("start").addEventListener("click", async () => {
     el("start").disabled = false;
   }
 });
-if (token) show().catch((e) => say(e.message));
+if (desktop) {
+  desktop.onReset(reset);
+  desktop.call("state").then(({ email, locked }) => {
+    if (!email) return;
+    el("login").hidden = true;
+    if (!locked) {
+      el("panel").hidden = false;
+      show().catch((e) => say(e.message));
+      return;
+    }
+    el("retryLogin").hidden = false;
+    el("resume").onclick = async () => {
+      if (!(await desktop.call("resume"))) say("验证失败，请稍后重试或重新登录。");
+    };
+    el("forget").onclick = async () => { await desktop.call("forget"); reset(); };
+  }).catch(() => say("账号窗口初始化失败，请重启客户端。"));
+} else if (token) show().catch((e) => say(e.message));

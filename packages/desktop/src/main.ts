@@ -1,4 +1,5 @@
 import { protectConsoleStreams } from "./diagnostics/console-streams.js";
+import { requireLogin, closeLoginWindow } from "./features/lmp-login.js";
 protectConsoleStreams();
 
 process.emitWarning = (() => {}) as typeof process.emitWarning;
@@ -342,6 +343,10 @@ function installBrowserWindowOpenHandler(input: {
 // Electron windows can run side-by-side (separate userData = separate lock).
 let devWorktreeName: string | null = null;
 const forcedUserDataDir = process.env.PASEO_ELECTRON_USER_DATA_DIR?.trim();
+// Keep LMP's bundled Windows daemon independent from an existing CLI installation.
+if (app.isPackaged && process.platform === "win32" && !process.env.PASEO_HOME?.trim()) {
+  process.env.PASEO_HOME = path.join(forcedUserDataDir || app.getPath("userData"), "lmp-daemon");
+}
 if (forcedUserDataDir) {
   app.setPath("userData", forcedUserDataDir);
   log.info("[dev-user-data] forced userData dir:", forcedUserDataDir);
@@ -1188,6 +1193,7 @@ async function bootstrap(): Promise<void> {
   }
 
   await app.whenReady();
+  if (app.isPackaged && process.platform === "win32") await requireLogin();
   installAppSessionPermissions(session.defaultSession, {
     trustedOrigin: APP_TRUSTED_ORIGIN,
     externalProtocolPolicy,
@@ -1288,6 +1294,7 @@ async function bootstrap(): Promise<void> {
   // Protocol + IPC handlers and the first window now exist: release any
   // second-instance launches that arrived during cold start.
   bootstrapIsComplete = true;
+  closeLoginWindow();
   resolveBootstrapComplete();
 
   if (pendingInternalNavigation) {

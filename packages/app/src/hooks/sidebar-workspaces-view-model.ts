@@ -642,6 +642,7 @@ export function deriveSidebarLoadingState(input: {
   const hasPendingServer = input.serverIds.some((serverId) => !hydratedSet.has(serverId));
 
   const isLoading = input.isActive && (awaitingHostRegistry || hasPendingServer);
-  const isInitialLoad = isLoading && !input.hasProjects;
+  const isInitialLoad =
+    isLoading && !input.hasProjects && !input.serverIds.some((id) => hydratedSet.has(id));
   return { isLoading, isInitialLoad, isRevalidating: false };
 }

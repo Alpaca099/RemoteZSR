@@ -35,6 +35,11 @@ export function accounts(
  CREATE TABLE IF NOT EXISTS wx_codes(key TEXT PRIMARY KEY,expires INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS wx_scan(ticket TEXT PRIMARY KEY,poll TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL,approved TEXT REFERENCES wx_sessions(key) ON DELETE CASCADE);
  CREATE TABLE IF NOT EXISTS desktop_devices(id TEXT PRIMARY KEY,session_key TEXT UNIQUE NOT NULL REFERENCES wx_sessions(key) ON DELETE CASCADE,label TEXT NOT NULL,created INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS bound_devices(
+   id TEXT PRIMARY KEY,uid TEXT NOT NULL REFERENCES users(id),proof TEXT NOT NULL UNIQUE,
+   label TEXT NOT NULL,seen INTEGER NOT NULL,
+   active TEXT UNIQUE REFERENCES wx_sessions(key) ON DELETE SET NULL);
+ CREATE INDEX IF NOT EXISTS bound_owner ON bound_devices(uid);
   CREATE TABLE IF NOT EXISTS audit(at INTEGER,uid TEXT,event TEXT);`);
   const run = (sql, ...args) => db.prepare(sql).run(...args),
     get = (sql, ...args) => db.prepare(sql).get(...args);
@@ -137,11 +142,12 @@ export function accounts(
     if (!sendMail) fail(503, "mail_unconfigured");
     const key = digest(email);
     const time = now();
-    for (const [id, c] of mailChallenges) if (c.expiry <= time) mailChallenges.delete(id);
+    for (const [id, c] of mailChallenges)
+      if (!c.sending && c.expiry <= time && c.retry <= time) mailChallenges.delete(id);
     const entry = mailChallenges.get(key);
     if (send) {
       limit("send:" + ip, 10);
-      if (entry && time < entry.retry) fail(429, "cooldown");
+      if (entry && (entry.sending || time < entry.retry)) fail(429, "cooldown");
       if (mailChallenges.size >= 1000) fail(429, "busy");
       const bucket = String(Math.floor(time / day));
       run("CREATE TABLE IF NOT EXISTS mail_usage(day TEXT PRIMARY KEY,count INTEGER NOT NULL)");
@@ -152,19 +158,19 @@ export function accounts(
       );
       if (!used.changes) fail(429, "quota");
       const code = String(randomInt(100000, 1000000));
-      const record = {
-        hash: proof(key, code),
-        expiry: time + 300000,
-        retry: time + 60000,
-        left: 5,
-        ready: false,
-      };
+      const record = entry || { expiry: 0, left: 0 };
+      record.sending = true;
+      record.retry = time + 60000;
       mailChallenges.set(key, record);
       try {
         await sendMail(email, code);
-        record.ready = true;
+        record.hash = proof(key, code);
+        record.expiry = now() + 300000;
+        record.left = 5;
       } catch {
         fail(502, "mail_failed");
+      } finally {
+        record.sending = false;
       }
       return { ok: true, retryAfter: 60 };
     }
@@ -175,15 +181,13 @@ export function accounts(
       /[\x00-\x1f]/.test(data.label)
     )
       fail(400, "invalid_label");
-    if (
-      !entry?.ready ||
-      entry.left <= 0 ||
-      typeof data.code !== "string" ||
-      !/^\d{6}$/.test(data.code)
-    )
-      fail(401, "invalid_code");
+    if (entry?.sending) fail(401, "code_pending");
+    if (!entry || entry.expiry <= time) fail(401, "code_unavailable");
+    if (entry.left <= 0) fail(401, "code_exhausted");
+    if (typeof data.code !== "string" || !/^\d{6}$/.test(data.code)) fail(401, "invalid_code");
     entry.left--;
-    if (!timingSafeEqual(entry.hash, proof(key, data.code))) fail(401, "invalid_code");
+    if (!timingSafeEqual(entry.hash, proof(key, data.code)))
+      fail(401, entry.left ? "invalid_code" : "code_exhausted");
     mailChallenges.delete(key);
     return tx(() => {
       const name = "mail:" + key;
@@ -218,6 +222,7 @@ export function accounts(
     const webStart = route === "POST /v1/web/start";
     const webFinish = route === "POST /v1/web/finish";
     const remove = /^DELETE \/v1\/devices\/([0-9a-f-]{36})$/.exec(route);
+    const binding = /^POST \/v1\/bindings\/(bind|connect|pulse|disconnect|rename|remove)$/.exec(route)?.[1];
     const login = route === "POST /v1/auth/wechat",
       start = route === "POST /v1/desktop/start",
       poll = route === "POST /v1/desktop/poll",
@@ -233,6 +238,8 @@ export function accounts(
         poll,
         approve,
         remove,
+        binding,
+        route === "GET /v1/bindings",
         route === "GET /v1/devices",
       ].some(Boolean) &&
       !["GET /v1/me", "POST /v1/logout", "POST /v1/logout-all"].includes(route)
@@ -246,6 +253,14 @@ export function accounts(
       if (!match) fail(401, "unauthorized");
       key = digest(match[1]);
       u = session(key);
+      if (route === "GET /v1/bindings") {
+        const devices = db.prepare(
+          "SELECT b.id,b.label,b.seen,b.active=? AS current,s.expires FROM bound_devices b LEFT JOIN wx_sessions s ON s.key=b.active WHERE b.uid=? ORDER BY b.seen DESC",
+        ).all(key, u.id);
+        return { devices: devices.map(({ id, label, seen, current, expires }) => ({
+          id, label, seen, current: !!current, online: expires > now() && seen > now() - 90000,
+        })) };
+      }
       if (route === "GET /v1/devices") {
         const devices = db
           .prepare(
@@ -302,6 +317,46 @@ export function accounts(
     }
     if (!data || Array.isArray(data) || typeof data !== "object") fail(400, "invalid_json");
     if (emailSend || emailVerify) return emailLogin(data, emailSend, ip);
+    if (binding) return tx(() => {
+      const owner = session(key);
+      if (owner.kind !== "desktop") fail(403, "desktop_required");
+      const { id, proof, label } = data;
+      if (["bind", "rename"].includes(binding) &&
+          (typeof label !== "string" || !label.trim() || label.length > 40 || /[\x00-\x1f]/.test(label)))
+        fail(400, "invalid_label");
+      if (["bind", "connect", "pulse", "disconnect"].includes(binding) &&
+          (typeof proof !== "string" || !/^[a-f0-9]{64}$/.test(proof))) fail(400, "invalid_proof");
+      if (binding === "bind") {
+        if (get("SELECT count(*) AS n FROM bound_devices WHERE uid=?", owner.id).n >= 10)
+          fail(409, "binding_limit");
+        if (get("SELECT 1 FROM bound_devices WHERE proof=? OR active=?", digest(proof), key))
+          fail(409, "already_bound");
+        const device = randomUUID();
+        run("INSERT INTO bound_devices VALUES(?,?,?,?,?,?)", device, owner.id, digest(proof), label.trim(), now(), key);
+        audit(owner.id, "bind " + device);
+        return { id: device };
+      }
+      if (typeof id !== "string") fail(400, "invalid_id");
+      const row = get("SELECT * FROM bound_devices WHERE id=? AND uid=?", id, owner.id);
+      if (!row) fail(404, "not_found");
+      if (binding === "remove") {
+        run("DELETE FROM bound_devices WHERE id=?", id);
+        if (row.active) run("DELETE FROM wx_sessions WHERE key=?", row.active);
+      } else if (binding === "rename") {
+        run("UPDATE bound_devices SET label=? WHERE id=?", label.trim(), id);
+      } else {
+        if (row.proof !== digest(proof)) fail(404, "not_found");
+        if (binding !== "connect" && row.active !== key) fail(409, "disconnected");
+        if (binding === "connect") {
+          if (get("SELECT 1 FROM bound_devices WHERE active=? AND id<>?", key, id))
+            fail(409, "already_bound");
+          if (row.active && row.active !== key) run("DELETE FROM wx_sessions WHERE key=?", row.active);
+        }
+        run("UPDATE bound_devices SET active=?,seen=? WHERE id=?", binding === "disconnect" ? null : key, now(), id);
+      }
+      if (binding !== "pulse") audit(owner.id, binding + " " + id);
+      return { ok: true };
+    });
     if (webStart || webFinish) {
       if (!webId || !webSecret) fail(503, "wechat_web_unconfigured");
       for (const [key, value] of pending) if (value.expiry <= now()) pending.delete(key);
@@ -523,7 +578,8 @@ export function accounts(
         );
         return;
       }
-      if (req.method === "GET" && assets.has(req.url)) {
+        if (req.url === "/ui.js") req.url = "/account/ui.js";
+        if (req.method === "GET" && assets.has(req.url)) {
         res.setHeader(
           "Content-Type",
           req.url === "/account" ? "text/html; charset=utf-8" : "text/javascript; charset=utf-8",

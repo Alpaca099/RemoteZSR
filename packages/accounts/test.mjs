@@ -242,6 +242,64 @@ test("email verification, replay, stable identity, revocation and expiry", async
   await send();
   assert.equal((await verify()).user.id, a.user.id);
 });
+test("failed resend preserves the original code and its deadline", async (t) => {
+  let pin;
+  const { call, advance } = await setup(t, {
+    sendMail: async (_, code) => {
+      if (pin) throw Error("delivery failed");
+      pin = code;
+      advance(12 / 86400);
+    },
+  });
+  const email = "timer@example.org";
+  await call("email/send", { email });
+  advance(61 / 86400);
+  await call("email/send", { email }, null, 502);
+  advance(238 / 86400);
+  const verify = (code, status) => call("email/verify", { email, code, label: "PC" }, null, status);
+  assert.equal((await verify("000000", 401)).error, "invalid_code");
+  assert.equal((await verify(pin, 200)).user.provider, "email");
+});
+test("binding persists across logout, isolates owners and revokes the associated login", async (t) => {
+  let code;
+  const { call, advance } = await setup(t, { sendMail: async (_, pin) => { code = pin; } });
+  async function login(email) {
+    await call("email/send", { email });
+    return (await call("email/verify", { email, code, label: "PC" })).token;
+  }
+  const email = "owner@example.org";
+  const a = await login(email);
+  const b = await login("other@example.org");
+  const proof = "a".repeat(64);
+  const { id } = await call("bindings/bind", { label: "PC", proof }, a);
+  const list = async (token) => (await call("bindings", null, token)).devices;
+  assert.equal((await list(a))[0].online, true);
+  assert.deepEqual(await list(b), []);
+  for (const op of ["rename", "connect", "remove", "pulse"])
+    await call("bindings/" + op, { id, proof, label: "Other" }, b, 404);
+  advance(91 / 86400);
+  assert.equal((await list(a))[0].online, false);
+  await call("bindings/pulse", { id, proof }, a);
+  await call("bindings/rename", { id, label: "Office" }, a);
+  await call("bindings/disconnect", { id, proof }, a);
+  await call("bindings/pulse", { id, proof }, a, 409);
+  await call("logout", {}, a);
+  const next = await login(email);
+  assert.equal((await list(next))[0].label, "Office");
+  await call("bindings/connect", { id, proof: "b".repeat(64) }, next, 404);
+  await call("bindings/connect", { id, proof }, next);
+  await call("bindings/remove", { id }, next);
+  await call("me", null, next, 401);
+});
+test("email code expires at exactly five minutes", async (t) => {
+  let code;
+  const { call, advance } = await setup(t, { sendMail: async (_, pin) => { code = pin; } });
+  const email = "boundary@example.org";
+  await call("email/send", { email });
+  advance(300 / 86400);
+  const result = await call("email/verify", { email, code, label: "PC" }, null, 401);
+  assert.equal(result.error, "code_unavailable");
+});
 test("email rejects unconfigured, failed delivery, wrong addresses and excessive guesses", async (t) => {
   const email = "lmp@example.org",
     label = "test";

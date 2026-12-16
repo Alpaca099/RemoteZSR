@@ -534,9 +534,19 @@ function SidebarWorkspaceBody({
   leading: ReactNode;
 }) {
   const hasActiveHostFilter = useSidebarViewStore((state) => state.hostFilters.length > 0);
-  const { entriesStore, isInitialLoad } = useSidebarListMeta();
+  const { entriesStore, isInitialLoad, refreshAll } = useSidebarListMeta();
 
   const showSkeleton = isInitialLoad && !hasActiveHostFilter;
+  const [waitExpired, setWaitExpired] = useState(false);
+  useEffect(() => {
+    if (!showSkeleton || !active) {
+      setWaitExpired(false);
+      return;
+    }
+    if (waitExpired) return;
+    const timer = setTimeout(() => setWaitExpired(true), 12000);
+    return () => clearTimeout(timer);
+  }, [active, showSkeleton, waitExpired]);
 
   return (
     <SidebarViewSlot dismiss={closeSidebar} aboveReplacement={leading}>
@@ -545,7 +555,26 @@ function SidebarWorkspaceBody({
           <>
             {leading}
             <SidebarToastStage>
-              <SidebarAgentListSkeleton />
+              {waitExpired ? (
+                <View style={{ padding: 16, gap: 12 }}>
+                  <Text accessibilityRole="alert" style={{ color: "#969b9a", lineHeight: 21 }}>
+                    工作区暂未加载，请检查主机连接。
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={{ padding: 10, borderRadius: 8, backgroundColor: "#17694e" }}
+                    onPress={() => {
+                      setWaitExpired(false);
+                      refreshAll();
+                    }}
+                  >
+                    <Text style={{ color: "#fff", textAlign: "center" }}>重新加载工作区</Text>
+                  </Pressable>
+
+                </View>
+              ) : (
+                <SidebarAgentListSkeleton />
+              )}
             </SidebarToastStage>
           </>
         ) : (
@@ -787,6 +816,35 @@ function IconTooltipContent({
   );
 }
 
+function LmpAccountRow() {
+  const bridge = (globalThis as unknown as { paseoDesktop?: {
+    lmpAccount?: (action: string) => Promise<string>;
+    onLmpEmail?: (fn: (email: string) => void) => () => void;
+  } }).paseoDesktop;
+  const [email, setEmail] = useState("");
+  useEffect(() => {
+    if (!bridge?.lmpAccount) return;
+    void bridge.lmpAccount("email").then(setEmail).catch(() => {});
+    return bridge.onLmpEmail?.(setEmail);
+  }, [bridge]);
+  if (!email) return null;
+  return (
+    <View style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 4 }}>
+      <Pressable accessibilityRole="button" onPress={() => void bridge?.lmpAccount?.("open")}>
+        <Text numberOfLines={1} ellipsizeMode="middle" style={{color:"#709d90",fontWeight:"600"}}>{email}</Text>
+      </Pressable>
+      <View style={{ flexDirection:"row", gap:16 }}>
+        <Pressable accessibilityRole="button" onPress={() => void bridge?.lmpAccount?.("open")}>
+          <Text style={{color:"#709d90",fontSize:13}}>设备管理</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => void bridge?.lmpAccount?.("logout")}>
+          <Text style={{color:"#938989",fontSize:13}}>退出登录</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export function SidebarFooter({
   handleOpenProject,
   handleArchived,
@@ -828,6 +886,7 @@ export function SidebarFooter({
     <UsageSidebarRoot>
       <View style={styles.footerContainer} testID="sidebar-footer">
         <SidebarFooterRows onBeforeNavigate={onBeforeNavigate} />
+        <LmpAccountRow />
         <View style={styles.sidebarFooter} testID="sidebar-footer-bottom-line">
           {isInline("add-project") ? (
             <FooterIconButton

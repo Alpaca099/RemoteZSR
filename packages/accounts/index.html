@@ -4,6 +4,7 @@
     name="viewport"
     content="width=device-width, initial-scale=1"
   /><title>LMP · 邮箱登录</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <style>
     * {
       box-sizing: border-box;
@@ -88,6 +89,12 @@
   </style>
   <main>
     <header>LET ME PLAY</header>
+    <section id="retryLogin" hidden>
+      <h1>暂时无法验证登录</h1>
+      <p>请检查网络连接后重试。</p>
+      <button id="resume">重新连接</button>
+      <button class="light" id="forget">退出并重新登录</button>
+    </section>
     <section id="login">
       <h1>邮箱登录</h1>
       <p>首次验证后自动创建账号，支持 QQ 邮箱。</p>
@@ -113,6 +120,11 @@
       <button id="start">登录</button>
     </section>
     <section id="panel" hidden>
+      <h1>绑定设备</h1>
+      <p>绑定当前浏览器或客户端的账号窗口。在线仅表示账号页活跃，关闭后约 90 秒显示离线。</p>
+      <label id="bindName">本机名称<input id="machine" maxlength="40" value="我的电脑" /></label>
+      <button id="bind">绑定此设备</button>
+      <div id="bindings"></div>
       <h1>我的登录设备</h1>
       <p id="plan"></p>
       <div id="devices"></div>
@@ -122,5 +134,5 @@
     <footer>请勿向他人透露验证码。登录不会开启远程控制。</footer>
   </main>
 
-  <script src="/account/ui.js"></script>
+  <script src="./ui.js"></script>
 </html>

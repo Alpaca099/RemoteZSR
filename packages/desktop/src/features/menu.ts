@@ -1,10 +1,46 @@
-import { dialog, app, Menu, BrowserWindow, ipcMain } from "electron";
+import { dialog, app, Menu, BrowserWindow, ipcMain, net } from "electron";
+import { openLoginWindow } from "./lmp-login.js";
 import { getActivePaseoBrowserWebContentsForHostWindow } from "./browser-webviews/index.js";
 
 const accountUrl = "https://api.letmeplay.cn:8446/account";
 let accountWindow: BrowserWindow | undefined;
+let checkingAccount = false;
+
+async function checkAccountService(): Promise<void> {
+  if (checkingAccount) return;
+  checkingAccount = true;
+  let online = false;
+  try {
+    const response = await net.fetch(new URL("/accounts/health", accountUrl).href, {
+      signal: AbortSignal.timeout(8000),
+      redirect: "error",
+      cache: "no-store",
+      credentials: "omit",
+    });
+    online = response.ok && (await response.json()).status === "ok";
+  } catch {
+    online = false;
+  } finally {
+    checkingAccount = false;
+  }
+  const result = await dialog.showMessageBox({
+    type: online ? "info" : "warning",
+    title: "Let Me Play · 连接检查",
+    message: online ? "账号服务连接正常" : "暂时无法连接账号服务",
+    detail: online
+      ? "打开账号中心即可使用邮箱登录、绑定设备或查看登录记录。设备列表中的在线状态表示账号页最近有活动。"
+      : "请检查网络连接，稍后重新检测。",
+    buttons: [online ? "打开账号中心" : "重新检测", "关闭"],
+    cancelId: 1,
+  });
+  if (result.response === 0) {
+    if (online) openAccountCenter();
+    else void checkAccountService();
+  }
+}
 
 function openAccountCenter(): void {
+  if (app.isPackaged && process.platform === "win32") return openLoginWindow();
   if (accountWindow && !accountWindow.isDestroyed()) {
     if (accountWindow.isMinimized()) accountWindow.restore();
     accountWindow.show();
@@ -12,14 +48,14 @@ function openAccountCenter(): void {
     return;
   }
   const win = new BrowserWindow({
-    width: 500,
-    height: 730,
+    width: 540,
+    height: 800,
     minWidth: 360,
     minHeight: 480,
-    title: "Let Me Play · 账号中心",
+    title: "Let Me Play · 邮箱登录与设备管理",
     backgroundColor: "#f3f6f3",
     webPreferences: {
-      partition: "lmp-account",
+      partition: "persist:lmp-account",
       sandbox: true,
       nodeIntegration: false,
       contextIsolation: true,
@@ -123,9 +159,13 @@ function buildApplicationMenuTemplate(
             label: "LMP 账号",
             submenu: [
               {
-                label: "账号登录与设备管理",
+                label: "邮箱登录与设备管理",
                 accelerator: "Ctrl+Alt+L",
                 click: openAccountCenter,
+              },
+              {
+                label: "检查账号服务连接",
+                click: () => void checkAccountService(),
               },
             ],
           },
