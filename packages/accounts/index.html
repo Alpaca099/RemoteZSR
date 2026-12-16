@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>LMP · 微信登录</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at 15% 20%, #d8eee5, transparent 50%),
+        #f3f6f3;
+      color: #18372d;
+      font: 15px/1.6 system-ui;
+    }
+    main {
+      width: min(92vw, 440px);
+      padding: 34px;
+      background: white;
+      border: 1px solid #dae7dd;
+      border-radius: 24px;
+      box-shadow: 0 20px 50px #153d3112;
+    }
+    header {
+      font-weight: 750;
+      letter-spacing: 2px;
+      color: #09674c;
+    }
+    h1 {
+      font-size: 26px;
+      margin-bottom: 0;
+    }
+    p,
+    small {
+      color: #536f65;
+    }
+    button,
+    input {
+      font: inherit;
+      padding: 12px;
+      border: 1px solid #c7d9d2;
+      border-radius: 10px;
+      width: 100%;
+      margin: 6px 0;
+    }
+    button {
+      background: #066c4d;
+      color: white;
+      cursor: pointer;
+      border: 0;
+    }
+    button:disabled {
+      opacity: 0.55;
+    }
+    button.light {
+      background: #edf5f1;
+      color: #075843;
+    }
+    img {
+      margin: auto;
+      display: block;
+      width: 210px;
+    }
+    article {
+      padding: 14px 0;
+      border-bottom: 1px solid #dae7dd;
+      overflow-wrap: anywhere;
+    }
+    #msg {
+      font-size: 14px;
+      color: #915323;
+    }
+    footer {
+      font-size: 12px;
+      margin-top: 18px;
+      color: #657e76;
+    }
+    [hidden] {
+      display: none;
+    }
+  </style>
+  <main>
+    <header>LET ME PLAY</header>
+    <section id="login">
+      <h1>微信登录</h1>
+      <p>打开 LMP 微信小程序，扫一扫并确认登录。</p>
+      <label
+        >这台电脑的名称<input
+          id="label"
+          maxlength="40"
+          value="我的电脑" /></label
+      ><img id="qr" hidden alt="微信登录二维码" /><button id="start">
+        生成登录二维码
+      </button>
+    </section>
+    <section id="panel" hidden>
+      <h1>我的登录设备</h1>
+      <p id="plan"></p>
+      <div id="devices"></div>
+      <button id="refresh">刷新列表</button
+      ><button class="light" id="logout">退出本机</button>
+    </section>
+    <p role="status" id="msg"></p>
+    <footer>仅在自己的电脑上扫码。登录不会开启远程控制。</footer>
+  </main>
+  <script src="/account/qr.js"></script>
+  <script src="/account/ui.js"></script>
+</html>

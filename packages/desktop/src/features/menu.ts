@@ -1,4 +1,4 @@
-import { app, Menu, BrowserWindow, ipcMain } from "electron";
+import { shell, app, Menu, BrowserWindow, ipcMain } from "electron";
 import { getActivePaseoBrowserWebContentsForHostWindow } from "./browser-webviews/index.js";
 
 interface ShowContextMenuInput {
@@ -72,6 +72,23 @@ function buildApplicationMenuTemplate(
   const zoomEnabled = !capturing;
 
   return [
+    ...(!isMac
+      ? [
+          {
+            label: "LMP 账号",
+            submenu: [
+              {
+                label: "微信登录与设备管理",
+                click: () => {
+                  void shell
+                    .openExternal("https://api.letmeplay.cn:8446/account")
+                    .catch(() => console.error("Cannot open LMP account page"));
+                },
+              },
+            ],
+          },
+        ]
+      : []),
     ...(isMac
       ? [
           {

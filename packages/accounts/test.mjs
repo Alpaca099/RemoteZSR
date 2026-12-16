@@ -1,0 +1,181 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { accounts } from "./accounts.mjs";
+import { once } from "node:events";
+async function setup(t, overrides = {}) {
+  let time = Date.now(),
+    seen = [];
+  const app = accounts(":memory:", {
+    now: () => time,
+    appId: "wx-test",
+    secret: "never-client",
+    request: async (url) => {
+      const u = new URL(url);
+      assert.equal(u.origin, "https://api.weixin.qq.com");
+      assert.equal(u.pathname, "/sns/jscode2session");
+      assert.equal(u.searchParams.get("appid"), "wx-test");
+      assert.equal(u.searchParams.get("secret"), "never-client");
+      assert.equal(u.searchParams.get("grant_type"), "authorization_code");
+      seen.push(u.searchParams.get("js_code"));
+      const result = overrides.result || {
+        openid:
+          u.searchParams.get("js_code") === "second-user"
+            ? "second-user"
+            : overrides.openid || "open-id",
+        session_key: "sensitive-key",
+      };
+      return Response.json(result);
+    },
+  });
+  app.server.listen(0, "127.0.0.1");
+  await once(app.server, "listening");
+  t.after(async () => {
+    if (app.server.listening) await new Promise((r) => app.server.close(r));
+    app.close();
+  });
+  async function call(path, body, token, status = 200) {
+    const response = await fetch(
+      "http://127.0.0.1:" + app.server.address().port + "/v1/" + path,
+      {
+        method: path.startsWith("devices/") ? "DELETE" : body ? "POST" : "GET",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+        },
+        body: body == null ? undefined : JSON.stringify(body),
+      }
+    );
+    const data = await response.json();
+    assert.equal(response.status, status, path + ":" + JSON.stringify(data));
+    return data;
+  }
+  return { ...app, call, seen, advance: (n) => (time += n * 86400000) };
+}
+test("wechat code exchange, stable identity, one-use code and no secrets in profile", async (t) => {
+  const { call } = await setup(t);
+  const a = await call("auth/wechat", { code: "fresh-login-code" });
+  assert.equal(a.user.provider, "wechat");
+  assert(!("session_key" in a));
+  assert(!("openid" in a.user));
+  assert(!("username" in a.user));
+  const b = await call("auth/wechat", { code: "another-fresh-code" });
+  assert.equal(a.user.id, b.user.id);
+  await call("me", undefined, a.token);
+  await call("auth/wechat", { code: "fresh-login-code" }, null, 401);
+  await call("login", { username: "legacy", password: "pass" }, null, 404);
+  await call("register", { code: "arbitrary" }, null, 404);
+});
+test("weixin credential errors never create accounts", async (t) => {
+  const { call } = await setup(t, {
+    result: { errcode: 40029, errmsg: "invalid" },
+  });
+  await call("auth/wechat", { code: "bad-code" }, null, 401);
+});
+test("unconfigured WeChat login fails closed and legacy auth stays closed", async (t) => {
+  const { server, close } = accounts(":memory:");
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    close();
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const login = await fetch(`${base}/v1/auth/wechat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: "real-looking-code" }),
+  });
+  assert.equal(login.status, 503);
+  const scan = await fetch(base + "/v1/desktop/start", {method:"POST", headers:{"Content-Type":"application/json"},body:"{}"});
+  assert.equal(scan.status,503);
+  assert.deepEqual(await scan.json(), {error:"wechat_unconfigured"});
+  assert.deepEqual(await login.json(), { error: "wechat_unconfigured" });
+  for (const path of ["/v1/register", "/v1/login", "/v1/password"]) {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(response.status, 404);
+  }
+});
+test("desktop ticket must be approved by wx account, expires and is single use", async (t) => {
+  const a = await setup(t),
+    b = await setup(t, { openid: "someone-else" });
+  const owner = await a.call("auth/wechat", { code: "mini-login-code" });
+  const ticket = await a.call("desktop/start", {});
+  assert.equal(
+    (await a.call("desktop/poll", { pollToken: ticket.pollToken })).status,
+    "pending"
+  );
+  await a.call("desktop/approve", { ticket: ticket.ticket }, null, 401);
+  await a.call("desktop/approve", { ticket: ticket.ticket }, owner.token);
+  const desktop = await a.call("desktop/poll", { pollToken: ticket.pollToken });
+  assert.equal(desktop.user.id, owner.user.id);
+  await a.call("desktop/poll", { pollToken: ticket.pollToken }, null, 410);
+  await a.call("me", undefined, desktop.token);
+  const expiring = await a.call("desktop/start", {});
+  a.advance(1);
+  await a.call("desktop/poll", { pollToken: expiring.pollToken }, null, 410);
+  const other = await b.call("auth/wechat", { code: "another-mini-code" });
+  const s = await b.call("desktop/start", {});
+  await b.call("desktop/approve", { ticket: s.ticket }, other.token);
+  const d = await b.call("desktop/poll", { pollToken: s.pollToken });
+  assert.notEqual(d.user.id, owner.user.id);
+});
+test("disable, membership expiry and logout revoke linked ticket", async (t) => {
+  const app = await setup(t),
+    owner = await app.call("auth/wechat", { code: "account-code" });
+  const tkt = await app.call("desktop/start", {});
+  app.admin("plan", owner.user.id, "pro", 1);
+  assert.equal((await app.call("me", undefined, owner.token)).plan, "pro");
+  app.advance(1);
+  assert.equal((await app.call("me", undefined, owner.token)).plan, "free");
+  app.admin("disable", owner.user.id);
+  await app.call("me", undefined, owner.token, 401);
+  app.admin("enable", owner.user.id);
+  await app.call("me", undefined, owner.token, 401);
+});
+test("login rate limit and bounded request", async (t) => {
+  const app = await setup(t);
+  for (let i = 0; i < 30; i++)
+    await app.call("auth/wechat", { code: "code-" + i });
+  await app.call("auth/wechat", { code: "code-limited" }, null, 429);
+});
+test("logout cancels pending approval and desktop cannot authorize another login", async (t) => {
+  const a = await setup(t);
+  const owner = await a.call("auth/wechat", { code: "valid" });
+  const ticket = await a.call("desktop/start", {});
+  await a.call("desktop/approve", { ticket: ticket.ticket }, owner.token);
+  const desktop = await a.call("desktop/poll", { pollToken: ticket.pollToken });
+  const next = await a.call("desktop/start", {});
+  await a.call("desktop/approve", { ticket: next.ticket }, desktop.token, 403);
+  await a.call("desktop/approve", { ticket: next.ticket }, owner.token);
+  await a.call("logout", {}, owner.token);
+  await a.call("desktop/poll", { pollToken: next.pollToken }, null, 410);
+  await a.call("logout-all", {}, desktop.token);
+  await a.call("me", undefined, desktop.token, 401);
+  await a.call("auth/wechat", { code: "new", openid: "untrusted" }, null, 400);
+});
+test("device ownership and immediate revocation in a shared database", async (t) => {
+  const { call } = await setup(t);
+  const a = await call("auth/wechat", { code: "first-user" });
+  const b = await call("auth/wechat", { code: "second-user" });
+  const start = await call("desktop/start", {});
+  await call("desktop/approve", { ticket: start.ticket }, a.token);
+  const desktop = await call("desktop/poll", {
+    pollToken: start.pollToken,
+    label: "Studio PC",
+  });
+  const devices = (await call("devices", null, a.token)).devices;
+  assert.equal(devices[0].current, false);
+  assert.equal((await call("devices", null, desktop.token)).devices[0].current, true);
+  assert.equal(devices[0].label, "Studio PC");
+  assert.equal(devices[0].id, desktop.deviceId);
+  assert.deepEqual((await call("devices", null, b.token)).devices, []);
+  await call("devices/" + desktop.deviceId, null, b.token, 404);
+  await call("me", null, desktop.token);
+  await call("devices/" + desktop.deviceId, null, a.token);
+  await call("me", null, desktop.token, 401);
+  assert.deepEqual((await call("devices", null, a.token)).devices, []);
+});

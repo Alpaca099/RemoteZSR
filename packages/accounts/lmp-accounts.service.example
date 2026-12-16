@@ -1,0 +1,21 @@
+[Unit]
+Description=LMP WeChat Account API
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=lmp
+Group=lmp
+WorkingDirectory=/opt/lmp/accounts
+EnvironmentFile=/etc/lmp/accounts.env
+ExecStart=/opt/lmp/accounts/node main.mjs serve
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/lmp/data
+MemoryMax=512M
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,365 @@
+import { readFileSync } from "node:fs";
+const assets = new Map(
+  ["index.html", "ui.js", "qr.js"].map((f) => [
+    f === "index.html" ? "/account" : "/account/" + f,
+    readFileSync(new URL(f, import.meta.url)),
+  ])
+);
+import { DatabaseSync } from "node:sqlite";
+import { randomBytes, randomUUID, createHash } from "node:crypto";
+import { createServer } from "node:http";
+const random = () => randomBytes(32).toString("base64url"),
+  digest = (x) => createHash("sha256").update(x).digest("hex");
+const day = 86400000;
+function fail(status, error) {
+  throw Object.assign(new Error(error), { status });
+}
+function days(n) {
+  if (!Number.isInteger(n) || n < 1 || n > 3650) fail(400, "invalid_days");
+  return n * day;
+}
+export function accounts(
+  path,
+  { now = Date.now, appId, secret, request = globalThis.fetch } = {}
+) {
+  const db = new DatabaseSync(path);
+  db.exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
+ CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,hash TEXT NOT NULL,created INTEGER NOT NULL,disabled INTEGER DEFAULT 0,plan TEXT DEFAULT 'free',expires INTEGER DEFAULT 0);
+
+ CREATE TABLE IF NOT EXISTS wx_identity(subject TEXT PRIMARY KEY,uid TEXT UNIQUE NOT NULL REFERENCES users(id));
+ CREATE TABLE IF NOT EXISTS wx_sessions(key TEXT PRIMARY KEY,uid TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL,kind TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS wx_uid ON wx_sessions(uid);
+ CREATE INDEX IF NOT EXISTS wx_exp ON wx_sessions(expires);
+ CREATE TABLE IF NOT EXISTS wx_codes(key TEXT PRIMARY KEY,expires INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS wx_scan(ticket TEXT PRIMARY KEY,poll TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL,approved TEXT REFERENCES wx_sessions(key) ON DELETE CASCADE);
+ CREATE TABLE IF NOT EXISTS desktop_devices(id TEXT PRIMARY KEY,session_key TEXT UNIQUE NOT NULL REFERENCES wx_sessions(key) ON DELETE CASCADE,label TEXT NOT NULL,created INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS audit(at INTEGER,uid TEXT,event TEXT);`);
+  const run = (sql, ...args) => db.prepare(sql).run(...args),
+    get = (sql, ...args) => db.prepare(sql).get(...args);
+  function tx(fn) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      let result = fn();
+      db.exec("COMMIT");
+      return result;
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  const audit = (uid, event) =>
+    run("INSERT INTO audit VALUES(?,?,?)", now(), uid, event);
+  const profile = (u) => ({
+    id: u.id,
+    provider: "wechat",
+    createdAt: u.created,
+    plan: u.expires > now() ? u.plan : "free",
+    planExpiresAt: u.expires || null,
+    disabled: !!u.disabled,
+  });
+  function admin(action, id, plan, n) {
+    return tx(() => {
+      const u = get("SELECT * FROM users WHERE id=?", id);
+      if (!u) fail(404, "not_found");
+      if (action === "show") return profile(u);
+      if (action === "plan") {
+        if (!["free", "pro", "business"].includes(plan))
+          fail(400, "invalid_plan");
+        const until = plan === "free" ? 0 : now() + days(n);
+        run("UPDATE users SET plan=?,expires=? WHERE id=?", plan, until, u.id);
+        audit(u.id, "plan " + plan + " " + until);
+      } else if (["disable", "enable", "revoke"].includes(action)) {
+        if (action !== "revoke")
+          run(
+            "UPDATE users SET disabled=? WHERE id=?",
+            Number(action === "disable"),
+            u.id
+          );
+        run("DELETE FROM wx_sessions WHERE uid=?", u.id);
+        audit(u.id, action);
+      } else fail(400, "invalid_action");
+      return profile(get("SELECT * FROM users WHERE id=?", u.id));
+    });
+  }
+  const buckets = new Map();
+  function limit(key, max) {
+    const t = now();
+    if (buckets.size >= 10000) {
+      for (const [k, b] of buckets) if (b.end <= t) buckets.delete(k);
+      if (buckets.size >= 10000) fail(429, "busy");
+    }
+    let b = buckets.get(key);
+    if (!b || b.end <= t) {
+      b = { end: t + 60000, n: 0 };
+      buckets.set(key, b);
+    }
+    if (++b.n > max) fail(429, "rate_limited");
+  }
+  function session(key) {
+    const u = get(
+      "SELECT u.*,s.kind FROM wx_sessions s JOIN users u ON s.uid=u.id WHERE s.key=? AND s.expires>? AND u.disabled=0",
+      key,
+      now()
+    );
+    if (!u) fail(401, "unauthorized");
+    return u;
+  }
+  function issue(u, kind, label) {
+    const token = random(),
+      expiresAt = now() + 7 * day;
+    run("DELETE FROM wx_sessions WHERE expires<=?", now());
+    run(
+      "DELETE FROM wx_sessions WHERE uid=? AND rowid NOT IN (SELECT rowid FROM wx_sessions WHERE uid=? ORDER BY rowid DESC LIMIT 4)",
+      u.id,
+      u.id
+    );
+    run(
+      "INSERT INTO wx_sessions VALUES(?,?,?,?)",
+      digest(token),
+      u.id,
+      expiresAt,
+      kind
+    );
+    let deviceId;
+    if (kind === "desktop") {
+      deviceId = randomUUID();
+      run(
+        "INSERT INTO desktop_devices VALUES(?,?,?,?)",
+        deviceId,
+        digest(token),
+        label,
+        now()
+      );
+      audit(u.id, "desktop_login " + deviceId);
+    }
+    return { token, expiresAt, user: profile(u), deviceId };
+  }
+  async function route(req) {
+    const route = req.method + " " + req.url;
+    if (route === "GET /health") {
+      get("SELECT 1");
+      return { status: "ok" };
+    }
+
+    const remove = /^DELETE \/v1\/devices\/([0-9a-f-]{36})$/.exec(route);
+    const login = route === "POST /v1/auth/wechat",
+      start = route === "POST /v1/desktop/start",
+      poll = route === "POST /v1/desktop/poll",
+      approve = route === "POST /v1/desktop/approve";
+    if (
+      ![login, start, poll, approve, remove, route === "GET /v1/devices"].some(
+        Boolean
+      ) &&
+      !["GET /v1/me", "POST /v1/logout", "POST /v1/logout-all"].includes(route)
+    )
+      fail(404, "not_found");
+    const ip = req.socket.remoteAddress;
+    limit("all:" + ip, 240);
+    let key, u;
+    if (!login && !start && !poll) {
+      const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(
+        req.headers.authorization ?? ""
+      );
+      if (!match) fail(401, "unauthorized");
+      key = digest(match[1]);
+      u = session(key);
+      if (route === "GET /v1/devices") {
+        const devices = db
+          .prepare(
+            "SELECT d.id,d.label,d.created AS createdAt,s.expires AS expiresAt,d.session_key=? AS current FROM desktop_devices d JOIN wx_sessions s ON d.session_key=s.key WHERE s.uid=? AND s.expires>? ORDER BY d.created DESC"
+          )
+          .all(key, u.id, now());
+        return { devices: devices.map(d => ({ ...d, current: Boolean(d.current) })) };
+      }
+      if (remove)
+        return tx(() => {
+          const changed = run(
+            "DELETE FROM wx_sessions WHERE uid=? AND kind='desktop' AND key=(SELECT session_key FROM desktop_devices WHERE id=?)",
+            u.id,
+            remove[1]
+          );
+          if (!changed.changes) fail(404, "not_found");
+          audit(u.id, "desktop_revoked " + remove[1]);
+          return { ok: true };
+        });
+      if (route === "GET /v1/me") return profile(u);
+      if (route === "POST /v1/logout") {
+        run("DELETE FROM wx_sessions WHERE key=?", key);
+        return { ok: true };
+      }
+      if (route === "POST /v1/logout-all") {
+        run("DELETE FROM wx_sessions WHERE uid=?", u.id);
+        return { ok: true };
+      }
+    }
+    if (start || login) limit("auth:" + ip, 30);
+    if (start) {
+      if (!appId || !secret) fail(503, "wechat_unconfigured");
+      const ticket = random(),
+        pollToken = random(),
+        expiresAt = now() + 120000;
+      run("DELETE FROM wx_scan WHERE expires<=?", now());
+      run(
+        "INSERT INTO wx_scan VALUES(?,?,?,NULL)",
+        digest(ticket),
+        digest(pollToken),
+        expiresAt
+      );
+      return { ticket, pollToken, expiresAt };
+    }
+    if (req.headers["content-type"]?.split(";")[0] !== "application/json")
+      fail(415, "json_required");
+    const chunks = [];
+    let size = 0;
+    for await (const buf of req) {
+      size += buf.length;
+      if (size > 4096) fail(413, "too_large");
+      chunks.push(buf);
+    }
+    let data;
+    try {
+      data = JSON.parse(Buffer.concat(chunks));
+    } catch {
+      fail(400, "invalid_json");
+    }
+    if (!data || Array.isArray(data) || typeof data !== "object")
+      fail(400, "invalid_json");
+    if (poll || approve) {
+      const field = poll ? "pollToken" : "ticket";
+      if (
+        Object.keys(data).some(
+          (k) => k !== field && !(poll && k === "label")
+        ) ||
+        (data.label !== undefined &&
+          (typeof data.label !== "string" ||
+            !data.label.trim() ||
+            data.label.length > 40 ||
+            /[\x00-\x1f]/.test(data.label))) ||
+        typeof data[field] !== "string" ||
+        !/^[\w-]{43}$/.test(data[field])
+      )
+        fail(400, "invalid_request");
+      return tx(() => {
+        if (approve) {
+          const actor = session(key);
+          if (actor.kind !== "wechat") fail(403, "wechat_required");
+          const ok = run(
+            "UPDATE wx_scan SET approved=? WHERE ticket=? AND approved IS NULL AND expires>?",
+            key,
+            digest(data.ticket),
+            now()
+          );
+          if (!ok.changes) fail(410, "invalid_ticket");
+          audit(actor.id, "desktop_approved");
+          return { ok: true };
+        }
+        const row = get(
+          "SELECT * FROM wx_scan WHERE poll=? AND expires>?",
+          digest(data.pollToken),
+          now()
+        );
+        if (!row) fail(410, "invalid_ticket");
+        if (!row.approved) return { status: "pending" };
+        const actor = session(row.approved);
+        run("DELETE FROM wx_scan WHERE ticket=?", row.ticket);
+        return issue(actor, "desktop", data.label?.trim() || "LMP Desktop");
+      });
+    }
+    if (
+      Object.keys(data).length !== 1 ||
+      typeof data.code !== "string" ||
+      !/^[A-Za-z0-9_-]{1,256}$/.test(data.code)
+    )
+      fail(400, "invalid_code");
+    if (!appId || !secret) fail(503, "wechat_unconfigured");
+    const codeKey = digest(data.code);
+    run("DELETE FROM wx_codes WHERE expires<=?", now());
+    if (
+      !run(
+        "INSERT OR IGNORE INTO wx_codes VALUES(?,?)",
+        codeKey,
+        now() + 600000
+      ).changes
+    )
+      fail(401, "code_used");
+    const url = new URL("https://api.weixin.qq.com/sns/jscode2session");
+    url.search = new URLSearchParams({
+      appid: appId,
+      secret,
+      js_code: data.code,
+      grant_type: "authorization_code",
+    });
+    let result;
+    try {
+      const response = await request(url, {
+        redirect: "error",
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok) throw Error();
+      result = await response.json();
+    } catch {
+      fail(502, "wechat_unavailable");
+    }
+    if ([40029, 40163].includes(result?.errcode)) fail(401, "invalid_code");
+    if (result?.errcode === 45011) fail(429, "wechat_busy");
+    if (
+      (result?.errcode !== undefined && result.errcode !== 0) ||
+      typeof result?.openid !== "string" ||
+      !result.openid.trim() ||
+      typeof result.session_key !== "string" ||
+      !result.session_key
+    )
+      fail(502, "wechat_unavailable");
+    const subject = digest(JSON.stringify([appId, result.openid]));
+    return tx(() => {
+      let id = get("SELECT uid FROM wx_identity WHERE subject=?", subject)?.uid;
+      if (!id) {
+        id = randomUUID();
+        run(
+          "INSERT INTO users(id,name,salt,hash,created) VALUES(?,?,?,?,?)",
+          id,
+          "wx:" + id,
+          "",
+          "",
+          now()
+        );
+        run("INSERT INTO wx_identity VALUES(?,?)", subject, id);
+        audit(id, "wechat_created");
+      }
+      const user = get("SELECT * FROM users WHERE id=?", id);
+      if (user.disabled) fail(403, "disabled");
+      return issue(user, "wechat");
+    });
+  }
+  const server = createServer(
+    { requestTimeout: 15000, headersTimeout: 10000 },
+    async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      if (req.method === "GET" && assets.has(req.url)) {
+        res.setHeader(
+          "Content-Type",
+          req.url === "/account"
+            ? "text/html; charset=utf-8"
+            : "text/javascript; charset=utf-8"
+        );
+        res.setHeader(
+          "Content-Security-Policy",
+          "default-src 'self'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        );
+        res.end(assets.get(req.url));
+        return;
+      }
+      try {
+        res.end(JSON.stringify(await route(req)));
+      } catch (e) {
+        res.statusCode = e.status ?? 500;
+        res.end(
+          JSON.stringify({ error: e.status ? e.message : "internal_error" })
+        );
+      }
+    }
+  );
+  return { server, admin, close: () => db.close() };
+}
