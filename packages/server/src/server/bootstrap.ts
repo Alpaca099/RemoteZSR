@@ -2112,7 +2112,22 @@ async function assemblePaseoDaemon({
       }
       // Start main HTTP server
       await new Promise<void>((resolve, reject) => {
-        const onError = (err: Error) => {
+        // A second desktop profile can share the machine with a standalone daemon.
+        // Let the OS allocate a free loopback port atomically. The PID record
+        // already publishes the actual bound address to the desktop client.
+        let retriedOnLoopback = false;
+        const onError = (err: NodeJS.ErrnoException) => {
+          if (
+            !retriedOnLoopback &&
+            err.code === "EADDRINUSE" &&
+            config.desktopManaged === true &&
+            config.listen === "127.0.0.1:6767"
+          ) {
+            retriedOnLoopback = true;
+            httpServer.once("error", onError);
+            httpServer.listen(0, "127.0.0.1");
+            return;
+          }
           httpServer.off("listening", onListening);
           reject(err);
         };
