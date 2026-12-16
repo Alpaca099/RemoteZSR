@@ -12,6 +12,7 @@ afterSign: ./scripts/after-sign.js
 directories:
   output: release
 files:
+  - assets/lmp.png
   - dist/**/*
   - "!**/*.map"
   - "!node_modules/@getpaseo/*/src/**"

@@ -1,5 +1,50 @@
-import { shell, app, Menu, BrowserWindow, ipcMain } from "electron";
+import { dialog, app, Menu, BrowserWindow, ipcMain } from "electron";
 import { getActivePaseoBrowserWebContentsForHostWindow } from "./browser-webviews/index.js";
+
+const accountUrl = "https://api.letmeplay.cn:8446/account";
+let accountWindow: BrowserWindow | undefined;
+
+function openAccountCenter(): void {
+  if (accountWindow && !accountWindow.isDestroyed()) {
+    if (accountWindow.isMinimized()) accountWindow.restore();
+    accountWindow.show();
+    accountWindow.focus();
+    return;
+  }
+  const win = new BrowserWindow({
+    width: 500,
+    height: 730,
+    minWidth: 360,
+    minHeight: 480,
+    title: "Let Me Play · 账号中心",
+    backgroundColor: "#f3f6f3",
+    webPreferences: {
+      partition: "lmp-account",
+      sandbox: true,
+      nodeIntegration: false,
+      contextIsolation: true,
+    },
+  });
+  accountWindow = win;
+  win.setMenu(null);
+  win.once("closed", () => {
+    if (accountWindow === win) accountWindow = undefined;
+  });
+  win.on("page-title-updated", (event) => event.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) =>
+    callback(false),
+  );
+  win.webContents.on("will-navigate", (event, url) => {
+    if (url !== accountUrl) event.preventDefault();
+  });
+  win.webContents.on("will-redirect", (event) => event.preventDefault());
+  void win.loadURL(accountUrl).catch(() => {
+    if (win.isDestroyed()) return;
+    win.close();
+    dialog.showErrorBox("Let Me Play · 账号中心", "暂时无法打开账号中心，请检查网络连接后重试。");
+  });
+}
 
 interface ShowContextMenuInput {
   kind?: "terminal";
@@ -79,11 +124,8 @@ function buildApplicationMenuTemplate(
             submenu: [
               {
                 label: "微信登录与设备管理",
-                click: () => {
-                  void shell
-                    .openExternal("https://api.letmeplay.cn:8446/account")
-                    .catch(() => console.error("Cannot open LMP account page"));
-                },
+                accelerator: "Ctrl+Alt+L",
+                click: openAccountCenter,
               },
             ],
           },
@@ -108,10 +150,10 @@ function buildApplicationMenuTemplate(
         ]
       : []),
     {
-      label: "File",
+      label: "文件",
       submenu: [
         {
-          label: "New Window",
+          label: "新建窗口",
           accelerator: "CmdOrCtrl+Shift+N",
           click: () => {
             options.onNewWindow();
@@ -120,22 +162,22 @@ function buildApplicationMenuTemplate(
       ],
     },
     {
-      label: "Edit",
+      label: "编辑",
       submenu: [
-        { role: "undo" },
-        { role: "redo" },
+        { label: "撤销", role: "undo" },
+        { label: "重做", role: "redo" },
         { type: "separator" },
-        { role: "cut" },
-        { role: "copy" },
-        { role: "paste" },
-        { role: "selectAll" },
+        { label: "剪切", role: "cut" },
+        { label: "复制", role: "copy" },
+        { label: "粘贴", role: "paste" },
+        { label: "全选", role: "selectAll" },
       ],
     },
     {
-      label: "View",
+      label: "视图",
       submenu: [
         {
-          label: "Zoom In",
+          label: "放大",
           accelerator: "CmdOrCtrl+=",
           enabled: zoomEnabled,
           click: withBrowserWindow((win) => {
@@ -143,7 +185,7 @@ function buildApplicationMenuTemplate(
           }),
         },
         {
-          label: "Zoom Out",
+          label: "缩小",
           accelerator: "CmdOrCtrl+-",
           enabled: zoomEnabled,
           click: withBrowserWindow((win) => {
@@ -151,7 +193,7 @@ function buildApplicationMenuTemplate(
           }),
         },
         {
-          label: "Actual Size",
+          label: "实际大小",
           accelerator: "CmdOrCtrl+0",
           enabled: zoomEnabled,
           click: withBrowserWindow((win) => {
@@ -160,7 +202,7 @@ function buildApplicationMenuTemplate(
         },
         { type: "separator" },
         {
-          label: "Reload",
+          label: "重新加载",
           accelerator: "CmdOrCtrl+R",
           click: withBrowserWindow((win) => {
             reloadActiveBrowserOrWindow({
@@ -170,7 +212,7 @@ function buildApplicationMenuTemplate(
           }),
         },
         {
-          label: "Force Reload",
+          label: "强制重新加载",
           accelerator: "CmdOrCtrl+Shift+R",
           click: withBrowserWindow((win) => {
             reloadActiveBrowserOrWindow({
@@ -180,19 +222,19 @@ function buildApplicationMenuTemplate(
             });
           }),
         },
-        { role: "toggleDevTools" },
+        { label: "开发者工具", role: "toggleDevTools" },
         { type: "separator" },
-        { role: "togglefullscreen" },
+        { label: "切换全屏", role: "togglefullscreen" },
       ],
     },
     {
-      label: "Window",
+      label: "窗口",
       submenu: [
-        { role: "minimize" },
-        { role: "zoom" },
+        { label: "最小化", role: "minimize" },
+        { label: "缩放窗口", role: "zoom" },
         ...(isMac
           ? [{ type: "separator" as const }, { role: "front" as const }]
-          : [{ role: "close" as const }]),
+          : [{ label: "关闭窗口", role: "close" as const }]),
       ],
     },
   ];
@@ -225,19 +267,19 @@ export function setupApplicationMenu(options: ApplicationMenuOptions): void {
 
     const contextMenu = Menu.buildFromTemplate([
       {
-        label: "Copy",
+        label: "复制",
         role: "copy",
         enabled: input.hasSelection === true,
       },
       {
-        label: "Paste",
+        label: "粘贴",
         role: "paste",
       },
       {
         type: "separator",
       },
       {
-        label: "Select All",
+        label: "全选",
         role: "selectAll",
       },
     ]);
