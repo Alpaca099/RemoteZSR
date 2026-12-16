@@ -84,8 +84,8 @@ function resolveBuildProfile(isFdroidBuild) {
 function resolveVariant(appVariant, isAndroidNightly) {
   if (isAndroidNightly) {
     return {
-      name: "Paseo Nightly",
-      packageId: "sh.paseo.nightly",
+      name: "LMP Nightly",
+      packageId: "com.letmeplay.nightly",
       googleServicesFile: resolveSecretFile({
         envKey: "GOOGLE_SERVICES_FILE_NIGHTLY",
         fallbackRelativePath: "./.secrets/google-services.nightly.json",
@@ -96,8 +96,8 @@ function resolveVariant(appVariant, isAndroidNightly) {
 
   const variants = {
     production: {
-      name: "Paseo",
-      packageId: "sh.paseo",
+      name: "Let Me Play",
+      packageId: "com.letmeplay.app",
       googleServicesFile: resolveSecretFile({
         envKey: "GOOGLE_SERVICES_FILE_PROD",
         fallbackRelativePath: "./.secrets/google-services.prod.json",
@@ -108,8 +108,8 @@ function resolveVariant(appVariant, isAndroidNightly) {
       }),
     },
     development: {
-      name: "Paseo Debug",
-      packageId: "sh.paseo.debug",
+      name: "LMP Debug",
+      packageId: "com.letmeplay.debug",
       googleServicesFile: resolveSecretFile({
         envKey: "GOOGLE_SERVICES_FILE_DEBUG",
         fallbackRelativePath: "./.secrets/google-services.debug.json",
@@ -147,11 +147,11 @@ module.exports = ({ config } = {}) => {
 
   return {
     name: variant.name,
-    slug: "voice-mobile",
+    slug: "let-me-play",
     version: appConfigVersion.version,
     orientation: "default",
     icon: "./assets/images/icon.png",
-    scheme: "paseo",
+    scheme: "lmp",
     userInterfaceStyle: "automatic",
     newArchEnabled: true,
     ios: {
@@ -171,7 +171,7 @@ module.exports = ({ config } = {}) => {
     },
     android: {
       adaptiveIcon: {
-        backgroundColor: "#000000",
+        backgroundColor: "#11131A",
         foregroundImage: "./assets/images/android-icon-foreground.png",
         monochromeImage: "./assets/images/android-icon-monochrome.png",
       },

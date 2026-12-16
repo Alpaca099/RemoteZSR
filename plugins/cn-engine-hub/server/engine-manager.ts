@@ -1,0 +1,1386 @@
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { PaseoApi } from "@getpaseo/client";
+import {
+  execCommand,
+  spawnProcess,
+  type PluginTerminalCreateRequest,
+} from "@getpaseo/plugin/server";
+import {
+  ENGINE_CATALOG,
+  type EngineCatalogItem,
+  type EngineId,
+  type EngineStatusView,
+} from "../shared/contracts.js";
+import { resolveHubDataDir } from "./store.js";
+
+export interface EngineInstallLogEvent {
+  engineId: EngineId;
+  phase: "started" | "stdout" | "stderr" | "configuring" | "completed" | "failed";
+  line: string;
+  timestamp: number;
+}
+
+export interface EngineLoginEvent {
+  sessionId: string;
+  engineId: EngineId;
+  phase: "started" | "url" | "output" | "completed" | "failed" | "canceled";
+  url?: string | null;
+  line: string;
+  timestamp: number;
+}
+
+type LogListener = (event: EngineInstallLogEvent) => void;
+type LoginListener = (event: EngineLoginEvent) => void;
+
+interface ActiveLoginSession {
+  sessionId: string;
+  engineId: EngineId;
+  child: ChildProcess;
+  canceled: boolean;
+  emittedUrls: Set<string>;
+  timeoutTimer: ReturnType<typeof setTimeout>;
+}
+
+interface PendingTuiLaunch {
+  id: string;
+  workspaceId: string;
+  name: string;
+  command: string;
+  env: Record<string, string>;
+  expiresAt: number;
+}
+
+interface ManagedTuiSession {
+  terminalId: string;
+  workspaceId: string;
+  engineId: EngineId;
+  agentId: string | null;
+  name: string;
+  createdAt: number;
+  lastUsedAt: number;
+  paseo: PaseoApi;
+}
+
+const IS_WIN = process.platform === "win32";
+const VERSION_CACHE_TTL_MS = 60_000;
+const LOGIN_SESSION_TIMEOUT_MS = 10 * 60_000;
+const TUI_IDLE_TIMEOUT_MS = 30 * 60_000;
+const TUI_REAP_INTERVAL_MS = 60_000;
+
+interface CachedDetection {
+  checkedAt: number;
+  installed: boolean;
+  installSource: "managed" | "system" | "none";
+  binaryPath: string | null;
+  version: string | null;
+  authStatus: "logged_in" | "logged_out" | "unknown";
+  authSummary: string | null;
+}
+
+function getManagedEngineDir(engineId: EngineId): string {
+  return path.join(resolveHubDataDir(), "engines", engineId);
+}
+
+function resolveManagedBinPath(item: EngineCatalogItem): string | null {
+  const binDir = path.join(getManagedEngineDir(item.id), "node_modules", ".bin");
+  const candidates = IS_WIN
+    ? [
+        path.join(binDir, `${item.binName}.cmd`),
+        path.join(binDir, `${item.binName}.exe`),
+        path.join(binDir, item.binName),
+      ]
+    : [path.join(binDir, item.binName)];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function resolveKnownSystemBinPath(item: EngineCatalogItem): string | null {
+  if (!IS_WIN) return null;
+  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+  const extraCandidates: string[] = [
+    path.join(appData, "npm", `${item.binName}.cmd`),
+    path.join(appData, "npm", `${item.binName}.exe`),
+    path.join(os.homedir(), ".local", "bin", `${item.binName}.exe`),
+  ];
+  if (item.id === "antigravity") {
+    extraCandidates.unshift(path.join(localAppData, "agy", "bin", "agy.exe"));
+  }
+  for (const candidate of extraCandidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+async function resolveOnSystemPath(binName: string): Promise<string | null> {
+  try {
+    const cmd = IS_WIN ? "where.exe" : "which";
+    const { stdout } = await execCommand(cmd, [binName], { timeout: 4_000 });
+    const lines = stdout
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && existsSync(l));
+    if (lines.length === 0) return null;
+    if (IS_WIN) {
+      // Prefer .exe / .cmd / .bat over extensionless shims on Windows
+      const preferred = lines.find((l) => /\.(exe|cmd|bat)$/iu.test(l));
+      return preferred ?? lines[0] ?? null;
+    }
+    return lines[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function probeVersion(binPath: string): Promise<string | null> {
+  try {
+    const { stdout, stderr } = await execCommand(binPath, ["--version"], {
+      timeout: 8_000,
+    });
+    const combined = `${stdout}\n${stderr}`.trim();
+    const semver = /\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\b/.exec(combined);
+    if (semver) return semver[0];
+    const firstLine = combined.split(/\r?\n/)[0]?.trim();
+    return firstLine ? firstLine.slice(0, 48) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function runProbeCommand(
+  binPath: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+  timeoutMs = 6_000,
+): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+  let resolveResult!: (result: { exitCode: number; stdout: string; stderr: string }) => void;
+  const promise = new Promise<{ exitCode: number; stdout: string; stderr: string }>((resolve) => {
+    resolveResult = resolve;
+  });
+
+  let stdout = "";
+  let stderr = "";
+  let settled = false;
+  const child = spawn(binPath, [...args], {
+    env,
+    shell: IS_WIN && /\.(cmd|bat)$/iu.test(binPath),
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const finish = (result: { exitCode: number; stdout: string; stderr: string }) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    resolveResult(result);
+  };
+  const timer = setTimeout(() => {
+    try {
+      child.kill();
+    } catch {
+      // Ignore kill error
+    }
+    finish({ exitCode: -1, stdout, stderr });
+  }, timeoutMs);
+
+  child.stdout?.on("data", (d: Buffer) => {
+    stdout += d.toString("utf8");
+  });
+  child.stderr?.on("data", (d: Buffer) => {
+    stderr += d.toString("utf8");
+  });
+  child.once("error", (err) => {
+    finish({ exitCode: -1, stdout, stderr: err.message });
+  });
+  child.once("close", (code) => {
+    finish({ exitCode: code ?? 1, stdout, stderr });
+  });
+  return promise;
+}
+
+function buildCleanOfficialEnv(binaryPath: string, proxyUrl?: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const nodeDir = resolveNodeBinDir();
+  const binDir = path.dirname(binaryPath);
+  const sep = IS_WIN ? ";" : ":";
+  const currentPath = env.PATH || env.Path || "";
+  const prefix = nodeDir ? `${nodeDir}${sep}${binDir}` : binDir;
+  const nextPath = `${prefix}${sep}${currentPath}`;
+  env.PATH = nextPath;
+  if (IS_WIN) env.Path = nextPath;
+
+  // Strip third-party gateway env vars so official login / auth probes reflect real official login
+  delete env.ANTHROPIC_BASE_URL;
+  delete env.ANTHROPIC_API_KEY;
+  delete env.ANTHROPIC_AUTH_TOKEN;
+  delete env.OPENAI_BASE_URL;
+  delete env.OPENAI_API_BASE;
+  delete env.OPENAI_API_KEY;
+  delete env.CODEX_HOME;
+
+  if (proxyUrl?.trim()) {
+    env.HTTP_PROXY = proxyUrl.trim();
+    env.HTTPS_PROXY = proxyUrl.trim();
+  }
+  return env;
+}
+
+async function probeOfficialAuth(
+  item: EngineCatalogItem,
+  binPath: string,
+): Promise<{ authStatus: "logged_in" | "logged_out" | "unknown"; authSummary: string | null }> {
+  const env = buildCleanOfficialEnv(binPath);
+
+  if (item.id === "claude") {
+    const res = await runProbeCommand(binPath, ["auth", "status"], env, 6_000);
+    const combined = `${res.stdout}\n${res.stderr}`.trim();
+    try {
+      const parsed = JSON.parse(res.stdout.trim()) as { loggedIn?: boolean; authMethod?: string };
+      if (parsed.loggedIn === true) {
+        return {
+          authStatus: "logged_in",
+          authSummary: `已登录官方账号 (${parsed.authMethod || "Anthropic"})`,
+        };
+      }
+      if (parsed.loggedIn === false) {
+        return {
+          authStatus: "logged_out",
+          authSummary: "未登录官方账号（可点击「登录官方账号」，或免登录直接选用「其他厂商 API」）",
+        };
+      }
+    } catch {
+      if (/"loggedIn"\s*:\s*true/i.test(combined)) {
+        return { authStatus: "logged_in", authSummary: "已登录官方 Anthropic" };
+      }
+      if (/"loggedIn"\s*:\s*false/i.test(combined)) {
+        return {
+          authStatus: "logged_out",
+          authSummary: "未登录官方账号（可点击「登录官方账号」，或免登录直接选用「其他厂商 API」）",
+        };
+      }
+    }
+    return { authStatus: "unknown", authSummary: null };
+  }
+
+  if (item.id === "codex") {
+    const res = await runProbeCommand(binPath, ["login", "status"], env, 6_000);
+    const combined = `${res.stdout}\n${res.stderr}`.trim();
+    if (res.exitCode === 0 && /logged in/i.test(combined)) {
+      return {
+        authStatus: "logged_in",
+        authSummary: combined.split(/\r?\n/)[0]?.trim() || "已登录官方 ChatGPT",
+      };
+    }
+    if (combined.length > 0) {
+      return {
+        authStatus: "logged_out",
+        authSummary: "未登录官方 ChatGPT（可点击「登录官方账号」，或免登录选用「其他厂商 API」）",
+      };
+    }
+    return { authStatus: "unknown", authSummary: null };
+  }
+
+  if (item.id === "antigravity") {
+    const res = await runProbeCommand(binPath, ["login", "--status"], env, 6_000);
+    const combined = `${res.stdout}\n${res.stderr}`.trim();
+    const firstLine = combined.split(/\r?\n/)[0]?.trim() || "";
+    if (res.exitCode === 0 && firstLine) {
+      return {
+        authStatus: "logged_in",
+        authSummary: firstLine,
+      };
+    }
+    if (res.exitCode !== 0) {
+      return {
+        authStatus: "logged_out",
+        authSummary: "未登录 Google / Antigravity 官方账号（可点击「登录官方账号」）",
+      };
+    }
+    return { authStatus: "unknown", authSummary: null };
+  }
+
+  return { authStatus: "unknown", authSummary: null };
+}
+
+function getOfficialLoginCommand(engineId: EngineId): {
+  args: string[];
+  description: string;
+} {
+  switch (engineId) {
+    case "claude":
+      return {
+        args: ["auth", "login", "--claudeai"],
+        description: "Claude Code 官方 Anthropic 账号登录（浏览器授权）",
+      };
+    case "codex":
+      return {
+        args: ["login"],
+        description: "OpenAI Codex 官方 ChatGPT 账号登录（浏览器授权）",
+      };
+    case "opencode":
+      return {
+        args: ["auth", "login"],
+        description: "OpenCode 官方账号 / 渠道登录向导",
+      };
+    case "antigravity":
+      return {
+        args: ["login", "--no-browser"],
+        description: "Antigravity (Google) 官方账号登录（浏览器授权 + 粘贴授权码/回调链接）",
+      };
+    case "qwen-code":
+      return {
+        args: [],
+        description: "Qwen Code 官方账号授权",
+      };
+    case "gemini":
+      return {
+        args: [],
+        description: "Gemini CLI Google 账号授权",
+      };
+    case "dsh":
+      return {
+        args: [],
+        description: "DeepSeek Harness (DSH) 登录向导",
+      };
+  }
+}
+
+const ANSI_ESCAPE_RE = new RegExp(
+  `${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]|${String.fromCharCode(27)}\\][^${String.fromCharCode(7)}]*(?:${String.fromCharCode(7)}|${String.fromCharCode(27)}\\\\)`,
+  "g",
+);
+
+function stripAnsi(input: string): string {
+  return input.replace(ANSI_ESCAPE_RE, "");
+}
+
+function extractAuthUrls(text: string): string[] {
+  const matches = text.match(/https?:\/\/[^\s"'<>)\]]+/gi);
+  if (!matches) return [];
+  const out: string[] = [];
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[.,;]+$/, "");
+    try {
+      const parsed = new URL(cleaned);
+      const host = parsed.hostname.toLowerCase();
+      if (host === "localhost" || host === "127.0.0.1" || host === "::1") {
+        continue;
+      }
+      if (!out.includes(cleaned)) out.push(cleaned);
+    } catch {
+      // Ignore malformed URL fragment
+    }
+  }
+  return out;
+}
+
+function killProcessTree(pid: number | undefined, sync = false): void {
+  if (!pid) return;
+  if (IS_WIN) {
+    try {
+      if (sync) {
+        execFileSync("taskkill", ["/pid", String(pid), "/t", "/f"], {
+          windowsHide: true,
+          stdio: "ignore",
+          timeout: 3_000,
+        });
+      } else {
+        const killer = spawn("taskkill", ["/pid", String(pid), "/t", "/f"], {
+          windowsHide: true,
+          stdio: "ignore",
+        });
+        killer.unref();
+      }
+    } catch {
+      // Process may have already exited
+    }
+  } else {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      // Ignore cleanup error
+    }
+  }
+}
+
+function resolveNodeBinDir(): string | null {
+  const execBase = path.basename(process.execPath).toLowerCase();
+  if (execBase === "node.exe" || execBase === "node") {
+    return path.dirname(process.execPath);
+  }
+  const sep = IS_WIN ? ";" : ":";
+  const pathEnv = process.env.PATH || process.env.Path || "";
+  for (const dir of pathEnv.split(sep)) {
+    const clean = dir.trim();
+    if (!clean) continue;
+    const candidate = path.join(clean, IS_WIN ? "node.exe" : "node");
+    if (existsSync(candidate)) return clean;
+  }
+  if (IS_WIN) {
+    const knownDirs = ["D:\\forfun\\tools\\node-v22.20.0-win-x64", "C:\\Program Files\\nodejs"];
+    for (const dir of knownDirs) {
+      if (existsSync(path.join(dir, "node.exe"))) return dir;
+    }
+  }
+  return null;
+}
+
+function resolveNpmExecutable(): string {
+  const nodeDir = resolveNodeBinDir();
+  if (nodeDir) {
+    const sibling = path.join(nodeDir, IS_WIN ? "npm.cmd" : "npm");
+    if (existsSync(sibling)) return sibling;
+  }
+  return IS_WIN ? "npm.cmd" : "npm";
+}
+
+/**
+ * Resolves a CLI binary (including Windows npm `.cmd` shims) into a direct,
+ * shell-free `[command, ...prefixArgs]` pair for ConPTY/node-pty so wrapped
+ * TUI sessions NEVER expose a `cmd.exe` or `powershell.exe` prompt.
+ */
+export function resolveDirectExecutable(
+  binaryPath: string,
+  nodeDirOverride?: string | null,
+): { command: string; prefixArgs: string[] } {
+  if (!/\.(cmd|bat)$/iu.test(binaryPath)) {
+    return { command: binaryPath, prefixArgs: [] };
+  }
+
+  try {
+    const content = readFileSync(binaryPath, "utf8");
+    const binDir = path.dirname(binaryPath);
+    const refs: string[] = [];
+    const pattern = /"%~?dp0%?\\?([^"]+)"/giu;
+    let match: RegExpExecArray | null = pattern.exec(content);
+    while (match !== null) {
+      const rel = match[1]?.trim();
+      if (rel) refs.push(rel);
+      match = pattern.exec(content);
+    }
+
+    // Prefer native `.exe` target (e.g. `@anthropic-ai/claude-code/bin/claude.exe`)
+    for (const rel of refs) {
+      if (!/\.exe$/iu.test(rel)) continue;
+      if (/^node\.exe$/iu.test(path.basename(rel))) continue;
+      const candidate = path.resolve(binDir, rel);
+      if (existsSync(candidate)) {
+        return { command: candidate, prefixArgs: [] };
+      }
+    }
+
+    // Otherwise unwrap JS entry (e.g. `@openai/codex/bin/codex.js`) with direct `node.exe`
+    for (const rel of refs) {
+      if (!/\.(?:[cm]?js)$/iu.test(rel)) continue;
+      const candidate = path.resolve(binDir, rel);
+      if (!existsSync(candidate)) continue;
+      const nodeDir = nodeDirOverride !== undefined ? nodeDirOverride : resolveNodeBinDir();
+      if (nodeDir) {
+        const nodeExe = path.join(nodeDir, IS_WIN ? "node.exe" : "node");
+        if (existsSync(nodeExe)) {
+          return { command: nodeExe, prefixArgs: [candidate] };
+        }
+      }
+    }
+  } catch {
+    // Fall through to original path
+  }
+
+  return { command: binaryPath, prefixArgs: [] };
+}
+
+function buildWrappedTuiEnv(
+  binaryPath: string,
+  options?: {
+    proxyUrl?: string;
+    noProxy?: string;
+    extraEnv?: Record<string, string>;
+  },
+): Record<string, string> {
+  const sep = IS_WIN ? ";" : ":";
+  const binDir = path.dirname(binaryPath);
+  const nodeDir = resolveNodeBinDir();
+  const currentPath = process.env.PATH || process.env.Path || "";
+  const mergedPath = [nodeDir, binDir, currentPath]
+    .filter((entry): entry is string => Boolean(entry && entry.trim()))
+    .join(sep);
+
+  const env: Record<string, string> = {
+    PATH: mergedPath,
+    ...options?.extraEnv,
+  };
+
+  const proxy = options?.proxyUrl?.trim();
+  if (proxy) {
+    env.HTTP_PROXY = proxy;
+    env.HTTPS_PROXY = proxy;
+    if (options?.noProxy?.trim()) {
+      env.NO_PROXY = options.noProxy.trim();
+    }
+  }
+
+  return env;
+}
+
+export class EngineManager {
+  private readonly installing = new Set<EngineId>();
+  private readonly listeners = new Set<LogListener>();
+  private readonly loginListeners = new Set<LoginListener>();
+  private readonly activeLogins = new Map<string, ActiveLoginSession>();
+  private readonly pendingTuiLaunches: PendingTuiLaunch[] = [];
+  private readonly managedTuis = new Map<string, ManagedTuiSession>();
+  private tuiReapTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly cache = new Map<EngineId, CachedDetection>();
+
+  subscribeLogs(listener: LogListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  subscribeLoginEvents(listener: LoginListener): () => void {
+    this.loginListeners.add(listener);
+    return () => {
+      this.loginListeners.delete(listener);
+    };
+  }
+
+  dispose(): void {
+    if (this.tuiReapTimer) {
+      clearInterval(this.tuiReapTimer);
+      this.tuiReapTimer = null;
+    }
+    this.pendingTuiLaunches.length = 0;
+    for (const tui of this.managedTuis.values()) {
+      void tui.paseo.terminals
+        .ref(tui.terminalId)
+        .kill()
+        .catch(() => undefined);
+    }
+    this.managedTuis.clear();
+    for (const session of this.activeLogins.values()) {
+      session.canceled = true;
+      clearTimeout(session.timeoutTimer);
+      killProcessTree(session.child.pid, true);
+    }
+    this.activeLogins.clear();
+  }
+
+  private ensureTuiReaper(): void {
+    if (this.tuiReapTimer) return;
+    this.tuiReapTimer = setInterval(() => {
+      void this.reapIdleTuis();
+    }, TUI_REAP_INTERVAL_MS);
+    this.tuiReapTimer.unref?.();
+  }
+
+  private async reapIdleTuis(): Promise<void> {
+    if (this.managedTuis.size === 0) return;
+    const now = Date.now();
+    const byWorkspace = new Map<string, ManagedTuiSession[]>();
+    for (const session of this.managedTuis.values()) {
+      const list = byWorkspace.get(session.workspaceId) ?? [];
+      list.push(session);
+      byWorkspace.set(session.workspaceId, list);
+    }
+
+    for (const [workspaceId, sessions] of byWorkspace.entries()) {
+      let liveIds: Set<string> | null = null;
+      try {
+        const listed = await sessions[0]!.paseo.terminals.list({ workspaceId });
+        liveIds = new Set(listed.entries.map((entry) => entry.id));
+      } catch {
+        // Ignore transient daemon error during background sweep
+      }
+
+      for (const session of sessions) {
+        if (liveIds && !liveIds.has(session.terminalId)) {
+          this.managedTuis.delete(session.terminalId);
+          continue;
+        }
+        if (now - session.lastUsedAt > TUI_IDLE_TIMEOUT_MS) {
+          this.managedTuis.delete(session.terminalId);
+          await session.paseo.terminals
+            .ref(session.terminalId)
+            .kill()
+            .catch(() => undefined);
+        }
+      }
+    }
+  }
+
+  /**
+   * Called from `terminal.create.before` hook to inject isolated PATH, proxy,
+   * and optional local-gateway token env ONLY into wrapped TUI terminals we spawn.
+   */
+  consumePendingTerminalEnv(
+    request: PluginTerminalCreateRequest,
+  ): PluginTerminalCreateRequest | undefined {
+    const now = Date.now();
+    for (let i = this.pendingTuiLaunches.length - 1; i >= 0; i -= 1) {
+      if (this.pendingTuiLaunches[i]!.expiresAt < now) {
+        this.pendingTuiLaunches.splice(i, 1);
+      }
+    }
+    const idx = this.pendingTuiLaunches.findIndex(
+      (pending) =>
+        pending.workspaceId === request.workspaceId &&
+        pending.name === request.name &&
+        pending.command === request.command,
+    );
+    if (idx < 0) return undefined;
+    const [matched] = this.pendingTuiLaunches.splice(idx, 1);
+    return {
+      ...request,
+      env: {
+        ...request.env,
+        ...matched!.env,
+      },
+    };
+  }
+
+  /**
+   * Opens (or reuses) a branded, shell-free in-app TUI session inside Paseo's
+   * embedded PTY for an installed official CLI. Never opens an external console
+   * and never exposes raw `cmd.exe` / `powershell.exe`.
+   */
+  async openWrappedTui(
+    paseo: PaseoApi,
+    input: {
+      workspaceId: string;
+      cwd?: string;
+      engineId: EngineId;
+      agentId?: string | null;
+      initialCommand?: string | null;
+      title?: string | null;
+    },
+    options?: {
+      proxyUrl?: string;
+      noProxy?: string;
+      extraEnv?: Record<string, string>;
+    },
+  ): Promise<{
+    ok: boolean;
+    terminalId: string | null;
+    reused: boolean;
+    title: string;
+    message: string;
+  }> {
+    const item = ENGINE_CATALOG.find((e) => e.id === input.engineId);
+    if (!item) {
+      return {
+        ok: false,
+        terminalId: null,
+        reused: false,
+        title: "高级交互",
+        message: `未知引擎: ${input.engineId}`,
+      };
+    }
+
+    const detected = await this.detectEngine(item, false);
+    if (!detected.installed || !detected.binaryPath) {
+      return {
+        ok: false,
+        terminalId: null,
+        reused: false,
+        title: `${item.name} · 高级交互`,
+        message: `${item.name} 尚未安装，请先到「CLI 引擎」一键安装`,
+      };
+    }
+
+    const cleanCmd = input.initialCommand?.trim() || null;
+    const displayTitle =
+      input.title?.trim() || (cleanCmd ? `${item.name} · ${cleanCmd}` : `${item.name} · 高级交互`);
+
+    // Check if this (workspaceId, engineId) already has a live wrapped TUI to avoid duplicate memory usage
+    try {
+      const listed = await paseo.terminals.list({ workspaceId: input.workspaceId });
+      const liveIds = new Set(listed.entries.map((entry) => entry.id));
+      for (const [tid, session] of this.managedTuis.entries()) {
+        if (session.workspaceId === input.workspaceId && !liveIds.has(tid)) {
+          this.managedTuis.delete(tid);
+        }
+      }
+      const existing = [...this.managedTuis.values()].find(
+        (s) => s.workspaceId === input.workspaceId && s.engineId === input.engineId,
+      );
+      if (existing && liveIds.has(existing.terminalId)) {
+        existing.lastUsedAt = Date.now();
+        if (cleanCmd) {
+          try {
+            paseo.terminals.ref(existing.terminalId).sendKeys(["Escape", cleanCmd, "Enter"]);
+          } catch {
+            // Ignore transient input error
+          }
+        }
+        return {
+          ok: true,
+          terminalId: existing.terminalId,
+          reused: true,
+          title: existing.name,
+          message: cleanCmd
+            ? `已复用「${existing.name}」并发送 ${cleanCmd}`
+            : `已切换到运行中的「${existing.name}」`,
+        };
+      }
+    } catch {
+      // Proceed to create fresh terminal
+    }
+
+    const direct = resolveDirectExecutable(detected.binaryPath);
+    const launchArgs = [...direct.prefixArgs];
+    const pendingId = `tui_${randomUUID().slice(0, 10)}`;
+    const env = buildWrappedTuiEnv(detected.binaryPath, options);
+    this.pendingTuiLaunches.push({
+      id: pendingId,
+      workspaceId: input.workspaceId,
+      name: displayTitle,
+      command: direct.command,
+      env,
+      expiresAt: Date.now() + 15_000,
+    });
+
+    try {
+      const handle = await paseo.terminals.create({
+        workspaceId: input.workspaceId,
+        ...(input.cwd ? { cwd: input.cwd } : {}),
+        name: displayTitle,
+        command: direct.command,
+        args: launchArgs,
+      });
+
+      const session: ManagedTuiSession = {
+        terminalId: handle.id,
+        workspaceId: input.workspaceId,
+        engineId: input.engineId,
+        agentId: input.agentId ?? null,
+        name: displayTitle,
+        createdAt: Date.now(),
+        lastUsedAt: Date.now(),
+        paseo,
+      };
+      this.managedTuis.set(handle.id, session);
+      this.ensureTuiReaper();
+
+      if (cleanCmd) {
+        const targetId = handle.id;
+        setTimeout(() => {
+          const active = this.managedTuis.get(targetId);
+          if (!active) return;
+          active.lastUsedAt = Date.now();
+          try {
+            paseo.terminals.ref(targetId).sendKeys([cleanCmd, "Enter"]);
+          } catch {
+            // User may have closed the panel early
+          }
+        }, 1_800).unref?.();
+      }
+
+      return {
+        ok: true,
+        terminalId: handle.id,
+        reused: false,
+        title: displayTitle,
+        message: cleanCmd
+          ? `已在应用内打开「${displayTitle}」，正在自动进入 ${cleanCmd}…`
+          : `已在应用内打开「${displayTitle}」（退出 CLI 时面板自动结束，闲置 30 分钟自动回收）`,
+      };
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        terminalId: null,
+        reused: false,
+        title: displayTitle,
+        message: `无法拉起内置高级交互面板：${rawMsg}`,
+      };
+    } finally {
+      const idx = this.pendingTuiLaunches.findIndex((p) => p.id === pendingId);
+      if (idx >= 0) this.pendingTuiLaunches.splice(idx, 1);
+    }
+  }
+
+  async closeWrappedTui(paseo: PaseoApi, terminalId: string): Promise<boolean> {
+    this.managedTuis.delete(terminalId);
+    try {
+      await paseo.terminals.ref(terminalId).kill();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private emitLogin(event: Omit<EngineLoginEvent, "timestamp">): void {
+    const full: EngineLoginEvent = { ...event, timestamp: Date.now() };
+    for (const listener of this.loginListeners) {
+      try {
+        listener(full);
+      } catch {
+        // Ignore subscriber error
+      }
+    }
+  }
+
+  private emit(engineId: EngineId, phase: EngineInstallLogEvent["phase"], line: string): void {
+    const event: EngineInstallLogEvent = {
+      engineId,
+      phase,
+      line,
+      timestamp: Date.now(),
+    };
+    for (const listener of this.listeners) {
+      try {
+        listener(event);
+      } catch {
+        // Ignore subscriber error
+      }
+    }
+  }
+
+  private async detectEngine(
+    item: EngineCatalogItem,
+    forceRefresh: boolean,
+  ): Promise<CachedDetection> {
+    const existing = this.cache.get(item.id);
+    if (!forceRefresh && existing && Date.now() - existing.checkedAt < VERSION_CACHE_TTL_MS) {
+      return existing;
+    }
+
+    let installSource: "managed" | "system" | "none" = "none";
+    let binaryPath = resolveManagedBinPath(item);
+    if (binaryPath) {
+      installSource = "managed";
+    } else {
+      binaryPath = (await resolveOnSystemPath(item.binName)) ?? resolveKnownSystemBinPath(item);
+      if (binaryPath) {
+        installSource = "system";
+      }
+    }
+
+    const version = binaryPath ? await probeVersion(binaryPath) : null;
+    const auth = binaryPath
+      ? await probeOfficialAuth(item, binaryPath)
+      : { authStatus: "unknown" as const, authSummary: null };
+    const result: CachedDetection = {
+      checkedAt: Date.now(),
+      installed: binaryPath !== null,
+      installSource,
+      binaryPath,
+      version,
+      authStatus: auth.authStatus,
+      authSummary: auth.authSummary,
+    };
+    this.cache.set(item.id, result);
+    return result;
+  }
+
+  async listStatuses(
+    paseo: PaseoApi,
+    options?: { refreshVersions?: boolean },
+  ): Promise<EngineStatusView[]> {
+    const force = options?.refreshVersions === true;
+
+    let providerStatuses = new Map<string, { status: string; enabled: boolean }>();
+    try {
+      const [availRes, cfgRes] = await Promise.all([
+        paseo.providers.listAvailable(),
+        paseo.config.get(),
+      ]);
+      const providersCfg = cfgRes.config.providers ?? {};
+      for (const entry of availRes.providers) {
+        const override = providersCfg[entry.provider];
+        const enabled = typeof override?.enabled === "boolean" ? override.enabled : true;
+        providerStatuses.set(entry.provider, {
+          status: entry.available ? "available" : "unavailable",
+          enabled,
+        });
+      }
+      for (const [providerId, override] of Object.entries(providersCfg)) {
+        if (!providerStatuses.has(providerId)) {
+          providerStatuses.set(providerId, {
+            status: "configured",
+            enabled: override?.enabled !== false,
+          });
+        }
+      }
+    } catch {
+      providerStatuses = new Map();
+    }
+
+    const detections = await Promise.all(
+      ENGINE_CATALOG.map((item) => this.detectEngine(item, force)),
+    );
+
+    return ENGINE_CATALOG.map((item, idx) => {
+      const detected = detections[idx]!;
+      const pInfo = providerStatuses.get(item.id);
+      const authStatus =
+        detected.authStatus !== "unknown"
+          ? detected.authStatus
+          : item.id === "antigravity" && pInfo?.status === "available"
+            ? "logged_in"
+            : "unknown";
+      const authSummary =
+        detected.authSummary ??
+        (item.id === "antigravity" && pInfo?.status === "available"
+          ? "已识别本机 Antigravity 官方登录"
+          : null);
+      return {
+        id: item.id,
+        name: item.name,
+        tagline: item.tagline,
+        category: item.category,
+        installMethod: item.installMethod,
+        npmPackage: item.npmPackage ?? null,
+        authHint: item.authHint,
+        docsUrl: item.docsUrl,
+        supportsGatewayEnv: item.supportsGatewayEnv,
+        wireProtocol: item.wireProtocol,
+        installed: detected.installed,
+        installSource: detected.installSource,
+        binaryPath: detected.binaryPath,
+        version: detected.version,
+        paseoEnabled: pInfo?.enabled ?? false,
+        paseoStatus: pInfo?.status ?? null,
+        authStatus,
+        authSummary,
+        installing: this.installing.has(item.id),
+      };
+    });
+  }
+
+  async bindToPaseo(
+    paseo: PaseoApi,
+    engineId: EngineId,
+    enabled: boolean,
+  ): Promise<{ ok: boolean; message: string }> {
+    const item = ENGINE_CATALOG.find((e) => e.id === engineId);
+    if (!item) return { ok: false, message: `未知引擎: ${engineId}` };
+    if (engineId === "dsh") {
+      return {
+        ok: true,
+        message: "DSH 已由本插件独立管理，可通过模型路由同步配置并在终端或独立进程中使用",
+      };
+    }
+
+    const detected = await this.detectEngine(item, true);
+    if (enabled && !detected.binaryPath) {
+      return { ok: false, message: `${item.name} 尚未安装，请先点击一键安装` };
+    }
+
+    const providerPatch: Record<string, unknown> = {
+      enabled,
+    };
+    if (detected.binaryPath) {
+      providerPatch.command = [detected.binaryPath, ...item.paseoLaunchArgs];
+    }
+    if (item.extendsAcp) {
+      providerPatch.extends = "acp";
+      providerPatch.label = item.name;
+      providerPatch.description = item.tagline;
+    }
+
+    await paseo.config.patch({
+      providers: {
+        [engineId]: providerPatch,
+      },
+    });
+    try {
+      await paseo.providers.refresh({ providers: [engineId] });
+    } catch {
+      // Refresh can take a moment or fail if user hasn't signed in yet; config patch succeeded.
+    }
+
+    return {
+      ok: true,
+      message: enabled
+        ? `${item.name} 已绑定并启用（路径: ${detected.binaryPath ?? "默认"}）`
+        : `${item.name} 已在 LMP 中禁用`,
+    };
+  }
+
+  /**
+   * Starts a clean headless in-app OAuth login session for an official CLI.
+   * Captures the exact OAuth authorization URL from stdout/stderr, streams it to
+   * Paseo's built-in modal (so the user can open it directly in Paseo's built-in
+   * browser or system browser), and supports piping pasted auth codes to stdin.
+   * Zero external terminal windows required!
+   */
+  async startInAppLogin(
+    paseo: PaseoApi,
+    engineId: EngineId,
+    options?: { proxyUrl?: string },
+  ): Promise<{ ok: boolean; sessionId: string | null; message: string }> {
+    const item = ENGINE_CATALOG.find((e) => e.id === engineId);
+    if (!item) return { ok: false, sessionId: null, message: `未知引擎: ${engineId}` };
+
+    const detected = await this.detectEngine(item, true);
+    if (!detected.installed || !detected.binaryPath) {
+      return {
+        ok: false,
+        sessionId: null,
+        message: `${item.name} 尚未安装，请先点击一键安装`,
+      };
+    }
+
+    // Terminate any previous unfinished login session for the same engine to free local callback ports
+    for (const existing of Array.from(this.activeLogins.values())) {
+      if (existing.engineId === engineId) {
+        this.cancelLogin(existing.sessionId);
+      }
+    }
+
+    const sessionId = `login_${randomUUID().slice(0, 10)}`;
+    const loginSpec = getOfficialLoginCommand(engineId);
+    const env = buildCleanOfficialEnv(detected.binaryPath, options?.proxyUrl);
+    // Prevent CLI from failing on headless browser launch; our Paseo UI will open the captured URL cleanly
+    env.BROWSER = "echo";
+    env.FORCE_COLOR = "0";
+    env.NO_COLOR = "1";
+
+    this.emitLogin({
+      sessionId,
+      engineId,
+      phase: "started",
+      line: `正在启动 ${item.name} 官方授权流程（${item.binName}${loginSpec.args.length > 0 ? ` ${loginSpec.args.join(" ")}` : ""}）…`,
+    });
+
+    const direct = resolveDirectExecutable(detected.binaryPath);
+    const launchArgs = [...direct.prefixArgs, ...loginSpec.args];
+    const child = spawn(direct.command, launchArgs, {
+      env,
+      shell: IS_WIN && /\.(cmd|bat)$/iu.test(direct.command),
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+
+    const timeoutTimer = setTimeout(() => {
+      const active = this.activeLogins.get(sessionId);
+      if (!active) return;
+      active.canceled = true;
+      this.activeLogins.delete(sessionId);
+      killProcessTree(active.child.pid);
+      this.emitLogin({
+        sessionId,
+        engineId,
+        phase: "failed",
+        line: "登录等待已超过 10 分钟，后台进程已自动清理回收。如需登录请重新点击「重新获取链接」。",
+      });
+    }, LOGIN_SESSION_TIMEOUT_MS);
+    timeoutTimer.unref?.();
+
+    const session: ActiveLoginSession = {
+      sessionId,
+      engineId,
+      child,
+      canceled: false,
+      emittedUrls: new Set<string>(),
+      timeoutTimer,
+    };
+    this.activeLogins.set(sessionId, session);
+
+    const emitTextLine = (rawLine: string) => {
+      const line = stripAnsi(rawLine).trim();
+      if (!line) return;
+      for (const url of extractAuthUrls(line)) {
+        if (!session.emittedUrls.has(url)) {
+          session.emittedUrls.add(url);
+          this.emitLogin({
+            sessionId,
+            engineId,
+            phase: "url",
+            url,
+            line: `已获取官方登录链接：${url}`,
+          });
+        }
+      }
+      this.emitLogin({
+        sessionId,
+        engineId,
+        phase: "output",
+        line,
+      });
+    };
+
+    const createLineReader = () => {
+      let buf = "";
+      let flushTimer: ReturnType<typeof setTimeout> | null = null;
+      const flushRemainder = () => {
+        if (flushTimer) {
+          clearTimeout(flushTimer);
+          flushTimer = null;
+        }
+        if (buf.length > 0) {
+          const rest = buf;
+          buf = "";
+          emitTextLine(rest);
+        }
+      };
+      const push = (raw: Buffer | string) => {
+        buf += typeof raw === "string" ? raw : raw.toString("utf8");
+        const parts = buf.split(/\r?\n/);
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          emitTextLine(part);
+        }
+        if (flushTimer) {
+          clearTimeout(flushTimer);
+          flushTimer = null;
+        }
+        if (buf.length > 0) {
+          flushTimer = setTimeout(flushRemainder, 150);
+        }
+      };
+      return { push, flushRemainder };
+    };
+
+    const stdoutReader = createLineReader();
+    const stderrReader = createLineReader();
+    child.stdout?.on("data", stdoutReader.push);
+    child.stderr?.on("data", stderrReader.push);
+
+    child.once("error", (err) => {
+      clearTimeout(session.timeoutTimer);
+      stdoutReader.flushRemainder();
+      stderrReader.flushRemainder();
+      this.activeLogins.delete(sessionId);
+      if (session.canceled) return;
+      this.emitLogin({
+        sessionId,
+        engineId,
+        phase: "failed",
+        line: `启动登录进程失败：${err.message}`,
+      });
+    });
+
+    child.once("close", (code) => {
+      clearTimeout(session.timeoutTimer);
+      stdoutReader.flushRemainder();
+      stderrReader.flushRemainder();
+      this.activeLogins.delete(sessionId);
+      if (session.canceled) return;
+      this.cache.delete(engineId);
+      if (code === 0) {
+        this.emitLogin({
+          sessionId,
+          engineId,
+          phase: "completed",
+          line: `${item.name} 官方账号登录成功！正在同步可用模型列表…`,
+        });
+        void paseo.providers.refresh({ providers: [engineId] }).catch(() => undefined);
+      } else {
+        this.emitLogin({
+          sessionId,
+          engineId,
+          phase: "failed",
+          line: `登录流程已结束（退出码 ${code ?? "未知"}）。如尚未完成，可点击「重新获取链接」重试。`,
+        });
+      }
+    });
+
+    return {
+      ok: true,
+      sessionId,
+      message: `正在获取 ${item.name} 官方登录链接…`,
+    };
+  }
+
+  sendLoginInput(sessionId: string, text: string): { ok: boolean; message: string } {
+    const session = this.activeLogins.get(sessionId);
+    if (!session || !session.child.stdin || session.child.stdin.destroyed) {
+      return { ok: false, message: "当前登录会话已结束，请重新点击登录" };
+    }
+    try {
+      session.child.stdin.write(`${text.trim()}\n`);
+      this.emitLogin({
+        sessionId,
+        engineId: session.engineId,
+        phase: "output",
+        line: text.trim() ? "→ 已提交授权码，等待官方校验…" : "→ 已发送回车确认…",
+      });
+      return { ok: true, message: "已提交到登录进程，请稍候校验结果" };
+    } catch (err) {
+      return {
+        ok: false,
+        message: `发送失败：${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+
+  cancelLogin(sessionId: string): boolean {
+    const session = this.activeLogins.get(sessionId);
+    if (!session) return false;
+    session.canceled = true;
+    clearTimeout(session.timeoutTimer);
+    this.activeLogins.delete(sessionId);
+    killProcessTree(session.child.pid);
+    this.emitLogin({
+      sessionId,
+      engineId: session.engineId,
+      phase: "canceled",
+      line: "已取消本次登录流程",
+    });
+    return true;
+  }
+
+  async installEngine(
+    paseo: PaseoApi,
+    engineId: EngineId,
+    options: { registry: string; proxyUrl?: string },
+  ): Promise<{
+    ok: boolean;
+    engineId: EngineId;
+    binaryPath: string | null;
+    version: string | null;
+    message: string;
+  }> {
+    const item = ENGINE_CATALOG.find((e) => e.id === engineId);
+    if (!item) {
+      return {
+        ok: false,
+        engineId,
+        binaryPath: null,
+        version: null,
+        message: `未知引擎: ${engineId}`,
+      };
+    }
+
+    if (item.installMethod === "manual") {
+      const detected = await this.detectEngine(item, true);
+      if (detected.installed && detected.binaryPath) {
+        const bind = await this.bindToPaseo(paseo, engineId, true);
+        return {
+          ok: bind.ok,
+          engineId,
+          binaryPath: detected.binaryPath,
+          version: detected.version,
+          message: `检测到本机已安装 ${item.name} (${detected.version ?? "已就绪"})，${bind.message}`,
+        };
+      }
+      return {
+        ok: false,
+        engineId,
+        binaryPath: null,
+        version: null,
+        message: `${item.name} 为官方独立安装包，请先访问 ${item.docsUrl} 安装后再点击「重新检测并绑定」`,
+      };
+    }
+
+    if (this.installing.has(engineId)) {
+      return {
+        ok: false,
+        engineId,
+        binaryPath: null,
+        version: null,
+        message: `${item.name} 正在安装中，请稍候…`,
+      };
+    }
+
+    this.installing.add(engineId);
+    const engineDir = getManagedEngineDir(engineId);
+    const pkgSpec = `${item.npmPackage!}@latest`;
+    const registry = options.registry.trim() || "https://registry.npmmirror.com";
+    const npmBin = resolveNpmExecutable();
+
+    try {
+      mkdirSync(engineDir, { recursive: true });
+      const pkgJsonPath = path.join(engineDir, "package.json");
+      if (!existsSync(pkgJsonPath)) {
+        writeFileSync(
+          pkgJsonPath,
+          `${JSON.stringify({ name: `cn-hub-engine-${engineId}`, private: true }, null, 2)}\n`,
+          "utf8",
+        );
+      }
+
+      this.emit(engineId, "started", `开始安装 ${item.name} (${pkgSpec})，镜像源: ${registry}`);
+
+      const env: NodeJS.ProcessEnv = { ...process.env };
+      if (options.proxyUrl?.trim()) {
+        env.HTTP_PROXY = options.proxyUrl.trim();
+        env.HTTPS_PROXY = options.proxyUrl.trim();
+      }
+
+      const child = spawnProcess(
+        npmBin,
+        [
+          "install",
+          "--prefix",
+          engineDir,
+          "--no-audit",
+          "--no-fund",
+          "--registry",
+          registry,
+          pkgSpec,
+        ],
+        {
+          cwd: engineDir,
+          env,
+        },
+      );
+
+      let stderrTail = "";
+      const forwardChunk = (phase: "stdout" | "stderr", chunk: Buffer | string) => {
+        const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+        for (const rawLine of text.split(/\r?\n/)) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          if (phase === "stderr") {
+            stderrTail = `${stderrTail}\n${line}`.slice(-600);
+          }
+          this.emit(engineId, phase, line);
+        }
+      };
+
+      child.stdout?.on("data", (chunk: Buffer) => forwardChunk("stdout", chunk));
+      child.stderr?.on("data", (chunk: Buffer) => forwardChunk("stderr", chunk));
+
+      const exitCode = await new Promise<number>((resolve, reject) => {
+        child.once("error", reject);
+        child.once("close", (code) => resolve(code ?? 1));
+      });
+
+      if (exitCode !== 0) {
+        const msg = `安装失败 (退出码 ${exitCode})${stderrTail ? `: ${stderrTail.trim()}` : ""}`;
+        this.emit(engineId, "failed", msg);
+        return { ok: false, engineId, binaryPath: null, version: null, message: msg };
+      }
+
+      this.cache.delete(engineId);
+      const detected = await this.detectEngine(item, true);
+      if (!detected.binaryPath) {
+        const msg = `npm 安装已完成，但未在 ${engineDir} 中找到可执行文件 ${item.binName}`;
+        this.emit(engineId, "failed", msg);
+        return { ok: false, engineId, binaryPath: null, version: null, message: msg };
+      }
+
+      this.emit(
+        engineId,
+        "configuring",
+        `已安装 ${item.name} ${detected.version ?? ""}，正在自动绑定到 LMP…`,
+      );
+      const bindResult = await this.bindToPaseo(paseo, engineId, true);
+      const finalMsg = `${item.name} ${detected.version ?? ""} 安装完成！${bindResult.message}`;
+      this.emit(engineId, "completed", finalMsg);
+      return {
+        ok: true,
+        engineId,
+        binaryPath: detected.binaryPath,
+        version: detected.version,
+        message: finalMsg,
+      };
+    } catch (err) {
+      const msg = `安装异常: ${err instanceof Error ? err.message : String(err)}`;
+      this.emit(engineId, "failed", msg);
+      return { ok: false, engineId, binaryPath: null, version: null, message: msg };
+    } finally {
+      this.installing.delete(engineId);
+    }
+  }
+}

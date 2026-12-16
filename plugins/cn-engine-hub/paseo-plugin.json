@@ -1,0 +1,8 @@
+{
+  "id": "cn-engine-hub",
+  "name": "引擎与模型中枢",
+  "description": "一键安装管理各厂商原版 CLI 引擎，内置 cc-switch 风格国产/中转模型路由、故障转移网关与全局 MCP 同步。",
+  "requirements": {
+    "paseo": ">=0.21.5"
+  }
+}

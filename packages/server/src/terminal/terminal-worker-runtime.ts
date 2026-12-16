@@ -143,6 +143,43 @@ function isCompleteRuntime(directory: string): boolean {
   return existsSync(path.join(directory, RUNTIME_MARKER));
 }
 
+function sleepSyncMs(ms: number): void {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+    // Fallback if SharedArrayBuffer is unavailable
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      // spin briefly
+    }
+  }
+}
+
+function safeRmSyncBestEffort(target: string): void {
+  try {
+    rmSync(target, { recursive: true, force: true, maxRetries: 4, retryDelay: 60 });
+  } catch {
+    // Windows Defender or an exiting worker may hold a brief handle; pruneTerminalWorkerRuntimes cleans leftovers later.
+  }
+}
+
+function renameSyncWithWindowsRetry(source: string, destination: string): void {
+  const maxAttempts = process.platform === "win32" ? 8 : 1;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      renameSync(source, destination);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt < maxAttempts && code && TRANSIENT_REMOVE_ERRORS.has(code)) {
+        sleepSyncMs(60 * attempt);
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
 /**
  * Copies the worker bundle, its shell integration and node-pty into this home, unless a finished
  * copy of the same content is already there. Returns the entry to launch from the copy.
@@ -165,7 +202,8 @@ export function prepareTerminalWorkerRuntime(input: {
   if (isCompleteRuntime(directory)) return entry;
 
   // An interrupted copy left behind: no worker can be running from it.
-  rmSync(directory, { recursive: true, force: true });
+  safeRmSyncBestEffort(directory);
+  if (isCompleteRuntime(directory)) return entry;
   const temporary = path.join(root, `${TEMP_PREFIX}${name}-${randomUUID()}`);
   try {
     mkdirSync(temporary, { recursive: true });
@@ -182,9 +220,9 @@ export function prepareTerminalWorkerRuntime(input: {
       path.join(temporary, RUNTIME_MARKER),
       `${JSON.stringify({ paseoVersion: input.paseoVersion, copiedAt: new Date().toISOString() })}\n`,
     );
-    renameSync(temporary, directory);
+    renameSyncWithWindowsRetry(temporary, directory);
   } catch (error) {
-    rmSync(temporary, { recursive: true, force: true });
+    safeRmSyncBestEffort(temporary);
     if (isCompleteRuntime(directory)) return entry;
     throw new TerminalWorkerRuntimeError(
       `Cannot copy the terminal worker into ${directory}: ${error instanceof Error ? error.message : String(error)}`,

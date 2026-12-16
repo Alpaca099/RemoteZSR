@@ -382,8 +382,22 @@ export function useSelectedModelLabels({
     const isPlaceholder =
       selectedModelLabel === t("modelSelector.loading") ||
       selectedModelLabel === t("modelSelector.selectModel");
-    return isPlaceholder ? selectedModelLabel : buildSelectedTriggerLabel(selectedModelLabel);
-  }, [selectedModelLabel, t]);
+    if (isPlaceholder) {
+      return selectedModelLabel;
+    }
+    const provider = providers.find((entry) => entry.id === selectedProvider.trim());
+    if (!provider) {
+      return buildSelectedTriggerLabel(selectedModelLabel);
+    }
+    const matchedRow =
+      provider.modelSelection.kind === "models"
+        ? (provider.modelSelection.rows.find((row) => row.modelId === selectedModel) ??
+          provider.modelSelection.rows.find((row) => row.isDefault) ??
+          provider.modelSelection.rows[0])
+        : undefined;
+    const sourceBadge = matchedRow?.sourceTag ? `（${matchedRow.sourceTag}）` : "";
+    return `${provider.label} · ${buildSelectedTriggerLabel(selectedModelLabel)}${sourceBadge}`;
+  }, [providers, selectedModel, selectedModelLabel, selectedProvider, t]);
   return { selectedModelLabel, triggerLabel };
 }
 

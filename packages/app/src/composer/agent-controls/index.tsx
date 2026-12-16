@@ -21,6 +21,17 @@ import {
   type ProviderSelectorProvider,
 } from "@/provider-selection/provider-selection";
 import { filterSelectableModels } from "@/provider-selection/model-catalog";
+import {
+  CN_HUB_DIRECT_TARGET,
+  CN_HUB_ROUTE_META_KEY,
+  enrichProvidersWithCnHubModels,
+  fromCnHubModelId,
+  isCnHubModelId,
+  readCnHubRouteTarget,
+  resolveDisplaySelectedModelId,
+  syncCnHubSessionRoute,
+  useCnHubRouteModels,
+} from "@/provider-selection/cn-hub-routes";
 import { useSessionStore } from "@/stores/session-store";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { useDraftProviderOptions } from "@/hooks/use-draft-provider-options";
@@ -383,6 +394,7 @@ type AgentControlsSlice = {
   controls: AgentOptionControl[] | undefined;
   runtimeThinkingOptionId: string | null;
   thinkingOptionId: string | null | undefined;
+  metadata: Record<string, JsonValue> | undefined;
 } | null;
 
 function selectAgentControlsSlice(
@@ -403,6 +415,7 @@ function selectAgentControlsSlice(
     controls: currentAgent.controls,
     runtimeThinkingOptionId: currentAgent.runtimeInfo?.thinkingOptionId ?? null,
     thinkingOptionId: currentAgent.thinkingOptionId,
+    metadata: currentAgent.metadata,
   };
 }
 
@@ -1169,6 +1182,45 @@ function resolveControlledAgentControlsProps(input: {
   };
 }
 
+function resolveBaseAgentSelectorProviders(input: {
+  supportsProviderSwitching: boolean;
+  snapshotEntries:
+    | Parameters<typeof buildSelectableProviderSelectorProviders>[0]
+    | null
+    | undefined;
+  snapshotSelectedEntry: Parameters<typeof buildSelectorProvider>[0] | null | undefined;
+  effectiveProvider: AgentProvider | null | undefined;
+  agentProviderDefinitions: Parameters<
+    typeof buildProviderSelectorProviders
+  >[0]["providerDefinitions"];
+  agentProviderModels: Parameters<typeof buildProviderSelectorProviders>[0]["modelsByProvider"];
+}): ProviderSelectorProvider[] {
+  if (
+    input.supportsProviderSwitching &&
+    input.snapshotEntries &&
+    input.snapshotEntries.length > 0
+  ) {
+    const selectable = buildSelectableProviderSelectorProviders(input.snapshotEntries, {
+      selectedProvider: input.effectiveProvider ?? null,
+    });
+    if (selectable.length > 0) return selectable;
+  }
+  if (input.snapshotSelectedEntry) {
+    return [buildSelectorProvider(input.snapshotSelectedEntry)];
+  }
+  return buildProviderSelectorProviders({
+    providerDefinitions: input.agentProviderDefinitions,
+    modelsByProvider: input.agentProviderModels,
+  });
+}
+
+function resolveAgentEffectiveProvider(
+  activeStagedSwitch: { provider: AgentProvider } | null,
+  agentProvider: AgentProvider | undefined,
+): AgentProvider | undefined {
+  return activeStagedSwitch ? activeStagedSwitch.provider : agentProvider;
+}
+
 export const AgentControls = memo(function AgentControls({
   showToolbar,
   agentId,
@@ -1181,9 +1233,10 @@ export const AgentControls = memo(function AgentControls({
     useShallow((state) => selectAgentControlsSlice(state, serverId, agentId)),
   );
   const client = useSessionStore((state) => state.sessions[serverId]?.client ?? null);
-  const supportsProviderSwitching = useSessionStore(
-    (state) => state.sessions[serverId]?.serverInfo?.features?.providerSwitching === true,
-  );
+  // Lock CLI after conversation creation ("CLI 选完不能换，模型仍可随时换").
+  const supportsProviderSwitching = false;
+  const { routeModels: cnHubRouteModels, refetch: refetchCnHubRoutes } =
+    useCnHubRouteModels(serverId);
   const rawStagedSwitch = useStagedProviderSwitch(serverId, agentId);
   const activeStagedSwitch = resolveActiveStagedSwitch(
     supportsProviderSwitching,
@@ -1201,8 +1254,7 @@ export const AgentControls = memo(function AgentControls({
     refetchIfStale: refetchSnapshotIfStale,
   } = useProvidersSnapshot(serverId, { cwd: agent?.cwd });
 
-  const stagedProvider = activeStagedSwitch ? activeStagedSwitch.provider : null;
-  const effectiveProvider = stagedProvider ?? agent?.provider;
+  const effectiveProvider = resolveAgentEffectiveProvider(activeStagedSwitch, agent?.provider);
 
   const snapshotSelectedEntry = useMemo(
     () => resolveProviderSnapshotEntry(snapshotEntries, effectiveProvider),
@@ -1222,22 +1274,19 @@ export const AgentControls = memo(function AgentControls({
     [effectiveProvider, models],
   );
   const agentModelSelectorProviders = useMemo(() => {
-    if (supportsProviderSwitching && snapshotEntries && snapshotEntries.length > 0) {
-      const selectable = buildSelectableProviderSelectorProviders(snapshotEntries, {
-        selectedProvider: effectiveProvider ?? null,
-      });
-      if (selectable.length > 0) return selectable;
-    }
-    if (snapshotSelectedEntry) {
-      return [buildSelectorProvider(snapshotSelectedEntry)];
-    }
-    return buildProviderSelectorProviders({
-      providerDefinitions: agentProviderDefinitions,
-      modelsByProvider: agentProviderModels,
+    const base = resolveBaseAgentSelectorProviders({
+      supportsProviderSwitching,
+      snapshotEntries,
+      snapshotSelectedEntry,
+      effectiveProvider,
+      agentProviderDefinitions,
+      agentProviderModels,
     });
+    return enrichProvidersWithCnHubModels(base, cnHubRouteModels);
   }, [
     agentProviderDefinitions,
     agentProviderModels,
+    cnHubRouteModels,
     effectiveProvider,
     snapshotEntries,
     snapshotSelectedEntry,
@@ -1263,6 +1312,10 @@ export const AgentControls = memo(function AgentControls({
 
   const agentProvider = agent?.provider;
   const activeModelId = modelSelection.activeModelId;
+  const displayActiveModelId = useMemo(
+    () => resolveDisplaySelectedModelId(agent?.metadata, activeModelId) || activeModelId,
+    [activeModelId, agent?.metadata],
+  );
 
   const stagedModeOptions = useMemo<AgentMode[]>(() => {
     if (!activeStagedSwitch || !snapshotSelectedEntry?.modes) return [];
@@ -1317,32 +1370,88 @@ export const AgentControls = memo(function AgentControls({
     thinkingOptionId: modelSelection.selectedThinkingId,
   });
 
+  const applyCnHubLiveRoute = useCallback(
+    async (routeTarget: string, prevTarget: string | null, onDirectReady?: () => void) => {
+      if (!client || !agentProvider) return;
+      try {
+        await client.setAgentMetadata(agentId, { [CN_HUB_ROUTE_META_KEY]: routeTarget });
+        const res = await syncCnHubSessionRoute(client, routeTarget, agentProvider);
+        if (res.action === "codex_boundary") {
+          const rollbackTarget = prevTarget ?? CN_HUB_DIRECT_TARGET;
+          try {
+            await client.setAgentMetadata(agentId, { [CN_HUB_ROUTE_META_KEY]: rollbackTarget });
+          } catch {
+            // Ignore rollback failure
+          }
+          toast.show(res.message, { variant: "warning" });
+          return;
+        }
+        const variant =
+          res.action === "hot_switched" || res.action === "reloaded" ? "success" : "info";
+        toast.show(res.message, { variant });
+        onDirectReady?.();
+      } catch (error) {
+        console.warn("[AgentControls] cn-hub live route switch failed", error);
+        toast.error(toErrorMessage(error));
+      }
+    },
+    [agentId, agentProvider, client, toast],
+  );
+
   const applyLiveModel = useCallback(
     (modelId: string) => {
       if (!client || !agentProvider) {
         return;
       }
-      const persistModel = () =>
-        updatePreferences((current) =>
-          mergeProviderPreferences({
-            preferences: current,
-            provider: agentProvider,
-            updates: { model: modelId },
-          }),
-        );
-      void setLiveAgentModel({
-        serverId,
-        agentId,
-        modelId,
-        expectedProvider: agentProvider,
-      })
-        .then((applied) => (applied ? persistModel() : undefined))
-        .catch((error) => {
-          console.warn("[AgentControls] setAgentModel or persist preference failed", error);
-          toast.error(toErrorMessage(error));
-        });
+
+      const prevTarget = readCnHubRouteTarget(agent?.metadata);
+      if (isCnHubModelId(modelId)) {
+        const routeTarget = fromCnHubModelId(modelId);
+        if (routeTarget) {
+          void applyCnHubLiveRoute(routeTarget, prevTarget);
+        }
+        return;
+      }
+
+      const applyNative = () => {
+        const persistModel = () =>
+          updatePreferences((current) =>
+            mergeProviderPreferences({
+              preferences: current,
+              provider: agentProvider,
+              updates: { model: modelId },
+            }),
+          );
+        void setLiveAgentModel({
+          serverId,
+          agentId,
+          modelId,
+          expectedProvider: agentProvider,
+        })
+          .then((applied) => (applied ? persistModel() : undefined))
+          .catch((error) => {
+            console.warn("[AgentControls] setAgentModel or persist preference failed", error);
+            toast.error(toErrorMessage(error));
+          });
+      };
+
+      if (prevTarget?.startsWith("route:")) {
+        void applyCnHubLiveRoute(CN_HUB_DIRECT_TARGET, prevTarget, applyNative);
+        return;
+      }
+
+      applyNative();
     },
-    [agentId, agentProvider, client, serverId, toast, updatePreferences],
+    [
+      agent?.metadata,
+      agentId,
+      agentProvider,
+      applyCnHubLiveRoute,
+      client,
+      serverId,
+      toast,
+      updatePreferences,
+    ],
   );
 
   const handleSelectModel = useCallback(
@@ -1605,7 +1714,7 @@ export const AgentControls = memo(function AgentControls({
       models: {
         providers: agentModelSelectorProviders,
         selectedProvider: effectiveProvider,
-        selectedModelId: activeModelId,
+        selectedModelId: displayActiveModelId,
         select: handleSelectCommandCenterModel,
       },
       thinking: {
@@ -1617,12 +1726,12 @@ export const AgentControls = memo(function AgentControls({
       optionControls: client ? agentOptionControls : null,
     }),
     [
-      activeModelId,
       agentOptionControls,
       agentProfiles,
       client,
       agentId,
       agentModelSelectorProviders,
+      displayActiveModelId,
       effectiveProvider,
       commandCenterModes,
       handleSelectCommandCenterModel,
@@ -1643,8 +1752,9 @@ export const AgentControls = memo(function AgentControls({
   );
 
   const handleModelSelectorOpen = useCallback(() => {
+    refetchCnHubRoutes();
     refetchSnapshotIfStale(supportsProviderSwitching ? undefined : effectiveProvider);
-  }, [effectiveProvider, refetchSnapshotIfStale, supportsProviderSwitching]);
+  }, [effectiveProvider, refetchCnHubRoutes, refetchSnapshotIfStale, supportsProviderSwitching]);
 
   const handleRetryModelProvider = useCallback(
     (provider: AgentProvider) => {
@@ -1660,7 +1770,7 @@ export const AgentControls = memo(function AgentControls({
   const resolvedControlProps = resolveControlledAgentControlsProps({
     effectiveProvider,
     liveProvider: agent.provider,
-    selectedModelId: modelSelection.activeModelId,
+    selectedModelId: displayActiveModelId,
     selectedThinkingId: modelSelection.selectedThinkingId,
     thinkingOptions,
     supportsProviderSwitching,
@@ -1737,6 +1847,53 @@ export function DraftAgentControls({
   metadata,
   onSetMetadata,
 }: DraftAgentControlsProps & { draftId: string; serverId: string; showToolbar: boolean }) {
+  const { routeModels: cnHubRouteModels, refetch: refetchCnHubRoutes } = useCnHubRouteModels(
+    modelSelectorServerId ?? serverId,
+  );
+  const enrichedModelSelectorProviders = useMemo(
+    () => enrichProvidersWithCnHubModels(modelSelectorProviders, cnHubRouteModels),
+    [cnHubRouteModels, modelSelectorProviders],
+  );
+  const displaySelectedModel = useMemo(
+    () => resolveDisplaySelectedModelId(metadata, selectedModel),
+    [metadata, selectedModel],
+  );
+  const handleDraftSelectProviderAndModel = useCallback(
+    (nextProvider: string, nextModelId: string): boolean => {
+      if (isCnHubModelId(nextModelId)) {
+        const routeTarget = fromCnHubModelId(nextModelId);
+        if (routeTarget) {
+          onSetMetadata({ [CN_HUB_ROUTE_META_KEY]: routeTarget });
+        }
+        if (nextProvider !== selectedProvider) {
+          return onSelectProviderAndModel(nextProvider, "");
+        }
+        return true;
+      }
+      onSetMetadata({ [CN_HUB_ROUTE_META_KEY]: CN_HUB_DIRECT_TARGET });
+      return onSelectProviderAndModel(nextProvider, nextModelId);
+    },
+    [onSelectProviderAndModel, onSetMetadata, selectedProvider],
+  );
+  const handleDraftSelectModel = useCallback(
+    (nextModelId: string) => {
+      if (isCnHubModelId(nextModelId)) {
+        const routeTarget = fromCnHubModelId(nextModelId);
+        if (routeTarget) {
+          onSetMetadata({ [CN_HUB_ROUTE_META_KEY]: routeTarget });
+        }
+        return;
+      }
+      onSetMetadata({ [CN_HUB_ROUTE_META_KEY]: CN_HUB_DIRECT_TARGET });
+      onSelectModel(nextModelId);
+    },
+    [onSelectModel, onSetMetadata],
+  );
+  const handleDraftModelSelectorOpen = useCallback(() => {
+    refetchCnHubRoutes();
+    onModelSelectorOpen?.();
+  }, [onModelSelectorOpen, refetchCnHubRoutes]);
+
   const mappedThinkingOptions = useMemo<AgentControlOption[]>(() => {
     return toThinkingControlOptions(thinkingOptions);
   }, [thinkingOptions]);
@@ -1852,11 +2009,11 @@ export function DraftAgentControls({
       providerDefinitions,
       profiles: agentProfiles,
       models: {
-        providers: modelSelectorProviders,
+        providers: enrichedModelSelectorProviders,
         selectedProvider,
-        selectedModelId: effectiveModelId,
+        selectedModelId: displaySelectedModel || effectiveModelId,
         select: (provider, modelId) => {
-          onSelectProviderAndModel(provider, modelId);
+          handleDraftSelectProviderAndModel(provider, modelId);
         },
       },
       thinking: {
@@ -1873,9 +2030,10 @@ export function DraftAgentControls({
       selectedProvider,
       providerDefinitions,
       agentProfiles,
-      modelSelectorProviders,
+      enrichedModelSelectorProviders,
+      displaySelectedModel,
       effectiveModelId,
-      onSelectProviderAndModel,
+      handleDraftSelectProviderAndModel,
       thinkingOptions,
       selectedThinkingOptionId,
       onSelectThinkingOption,
@@ -1897,11 +2055,11 @@ export function DraftAgentControls({
             {profileEditor.element}
             <ControlledAgentControls
               provider={selectedProvider ?? ""}
-              modelSelectorProviders={modelSelectorProviders}
+              modelSelectorProviders={enrichedModelSelectorProviders}
               modelOptions={modelOptions}
-              selectedModelId={selectedModel}
-              onSelectModel={onSelectModel}
-              onSelectProviderAndModel={onSelectProviderAndModel}
+              selectedModelId={displaySelectedModel}
+              onSelectModel={handleDraftSelectModel}
+              onSelectProviderAndModel={handleDraftSelectProviderAndModel}
               isModelLoading={isAllModelsLoading}
               agentProfiles={agentProfiles}
               onApplyAgentProfile={agentProfiles?.applyProfile}
@@ -1913,7 +2071,7 @@ export function DraftAgentControls({
               onSelectThinkingOption={onSelectThinkingOption}
               optionControls={optionControls}
               onDropdownClose={onDropdownClose}
-              onModelSelectorOpen={onModelSelectorOpen}
+              onModelSelectorOpen={handleDraftModelSelectorOpen}
               onRetryModelProvider={onRetryModelProvider}
               isRetryingModelProvider={isRetryingModelProvider}
               disabled={disabled}

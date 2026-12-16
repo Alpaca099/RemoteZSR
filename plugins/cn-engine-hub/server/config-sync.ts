@@ -1,0 +1,586 @@
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { PluginSessionOpenRequest } from "@getpaseo/plugin/server";
+import {
+  COMPOSER_ROUTE_META_KEY,
+  ENGINE_CATALOG,
+  ROUTE_TARGET_AUTO,
+  ROUTE_TARGET_DIRECT,
+  type EngineId,
+  type GlobalMcpServer,
+} from "../shared/contracts.js";
+import type { LocalModelGateway, SessionRouteTarget } from "./gateway.js";
+import { resolveHubDataDir, resolvePaseoHomeDir, type HubStore } from "./store.js";
+
+export interface RuntimeHubSettings {
+  npmRegistry: string;
+  gatewayEnabled: boolean;
+  gatewayPort: number;
+  autoInjectGatewayEnv: boolean;
+  autoInjectGlobalMcp: boolean;
+  autoInjectSystemPrompt: boolean;
+  proxyUrl: string;
+  noProxy: string;
+  circuitBreakerThreshold: number;
+  circuitBreakerCooldownSec: number;
+}
+
+export interface SyncTargetResult {
+  target: string;
+  path: string;
+  ok: boolean;
+  message: string;
+}
+
+export function parseRouteTarget(raw: unknown): SessionRouteTarget | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const trimmed = raw.trim();
+  if (trimmed === ROUTE_TARGET_DIRECT) return { kind: "direct" };
+  if (trimmed === ROUTE_TARGET_AUTO) return { kind: "auto" };
+  if (trimmed.startsWith("route:")) {
+    const payload = trimmed.slice("route:".length);
+    const sep = payload.indexOf("::");
+    if (sep > 0) {
+      return {
+        kind: "pinned",
+        routeId: payload.slice(0, sep),
+        modelId: payload.slice(sep + 2) || null,
+      };
+    }
+    if (payload.length > 0) {
+      return { kind: "pinned", routeId: payload, modelId: null };
+    }
+  }
+  return null;
+}
+
+const INHERITED_CODEX_DIRS = ["skills", "plugins", "rules", "prompts", "agents"] as const;
+const INHERITED_CODEX_FILES = ["AGENTS.md", "AGENTS.override.md", "instructions.md"] as const;
+
+function pathExistsRaw(targetPath: string): boolean {
+  try {
+    lstatSync(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Mirrors user-level Codex skills, plugins, rules, prompts, and AGENTS.md into an
+ * isolated gateway `CODEX_HOME`, while strictly isolating `auth.json`, `config.toml`,
+ * and session/sqlite state so official ChatGPT logins are never affected.
+ */
+function inheritUserCodexAssets(isolatedDir: string, userCodexHome: string): void {
+  if (!existsSync(userCodexHome)) return;
+  const resolvedIsolated = path.resolve(isolatedDir);
+  const resolvedUser = path.resolve(userCodexHome);
+  if (resolvedIsolated === resolvedUser) return;
+
+  const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+  for (const dirName of INHERITED_CODEX_DIRS) {
+    const src = path.join(resolvedUser, dirName);
+    const dst = path.join(resolvedIsolated, dirName);
+    try {
+      if (!existsSync(src) || !statSync(src).isDirectory()) continue;
+      if (pathExistsRaw(dst)) continue;
+      symlinkSync(src, dst, dirLinkType);
+    } catch {
+      // Best-effort: never block session startup if a symlink/junction cannot be created
+    }
+  }
+
+  for (const fileName of INHERITED_CODEX_FILES) {
+    const src = path.join(resolvedUser, fileName);
+    const dst = path.join(resolvedIsolated, fileName);
+    try {
+      if (existsSync(src) && statSync(src).isFile()) {
+        copyFileSync(src, dst);
+      } else if (pathExistsRaw(dst)) {
+        unlinkSync(dst);
+      }
+    } catch {
+      // Best-effort
+    }
+  }
+}
+
+/**
+ * Creates an isolated per-agent `CODEX_HOME` directory with a `config.toml`
+ * pointing Codex CLI (`wire_api = "responses"`) at our dynamic local session URL
+ * `/s/<agentId>/openai/v1`, without ever touching the user's `~/.codex` official login.
+ * Inherits user-level `skills/`, `plugins/`, `rules/`, `prompts/`, `agents/`, and `AGENTS.md`.
+ */
+export function ensureIsolatedCodexHome(
+  agentId: string,
+  baseUrl: string,
+  model: string,
+  hubDataDir: string = resolveHubDataDir(),
+  userCodexHome: string = path.join(os.homedir(), ".codex"),
+): string {
+  const safeId = agentId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "session";
+  const dir = path.join(hubDataDir, "codex-sessions", safeId);
+  mkdirSync(dir, { recursive: true });
+  inheritUserCodexAssets(dir, userCodexHome);
+  const safeModel = model.replace(/"/g, '\\"');
+  const safeUrl = baseUrl.replace(/"/g, '\\"');
+  const toml = [
+    "# Managed by Paseo cn-engine-hub (isolated per-session Codex config; never modifies ~/.codex)",
+    `model = "${safeModel}"`,
+    'approval_policy = "on-request"',
+    'sandbox_mode = "workspace-write"',
+    'model_provider = "cn_hub"',
+    "",
+    "[model_providers.cn_hub]",
+    'name = "CN Engine Hub"',
+    `base_url = "${safeUrl}"`,
+    'env_key = "OPENAI_API_KEY"',
+    'wire_api = "responses"',
+    "requires_openai_auth = false",
+    "",
+  ].join("\n");
+  writeFileSync(path.join(dir, "config.toml"), toml, "utf8");
+  return dir;
+}
+
+function backupOnce(filePath: string): void {
+  const backupPath = `${filePath}.cnhub.bak`;
+  if (existsSync(filePath) && !existsSync(backupPath)) {
+    copyFileSync(filePath, backupPath);
+  }
+}
+
+function readJsonObject(filePath: string): Record<string, unknown> {
+  if (!existsSync(filePath)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, "utf8")) as unknown;
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeJsonObject(filePath: string, data: Record<string, unknown>): void {
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  backupOnce(filePath);
+  writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+}
+
+function buildPaseoMcpMap(
+  servers: readonly GlobalMcpServer[],
+): PluginSessionOpenRequest["mcpServers"] {
+  const out: PluginSessionOpenRequest["mcpServers"] = {};
+  for (const srv of servers) {
+    if (!srv.enabled) continue;
+    if (srv.transport === "http" && srv.url?.trim()) {
+      out[srv.id] = {
+        type: "http",
+        url: srv.url.trim(),
+        ...(Object.keys(srv.headers).length > 0 ? { headers: srv.headers } : {}),
+      };
+    } else if (srv.transport === "stdio" && srv.command?.trim()) {
+      out[srv.id] = {
+        type: "stdio",
+        command: srv.command.trim(),
+        ...(srv.args.length > 0 ? { args: srv.args } : {}),
+        ...(Object.keys(srv.env).length > 0 ? { env: srv.env } : {}),
+      };
+    }
+  }
+  return out;
+}
+
+/**
+ * Dynamic per-conversation cc-switch injection on `agent.open.before`.
+ * Reads `request.metadata["cn-engine-hub.routeTarget"]` set by the Composer picker.
+ *
+ * - Official logins stay 100% untouched unless the user explicitly selected an API route/model
+ *   (or explicitly opted this CLI engine into `routedEngines`).
+ * - Gateway-routed sessions get a LIVE per-agent URL `/s/<agentId>/...`, so switching models
+ *   mid-conversation updates the gateway target with 0ms delay and zero process restarts!
+ * - Codex sessions routed through the gateway also receive an isolated `CODEX_HOME` so
+ *   official `~/.codex` ChatGPT accounts are never overwritten.
+ */
+export function applyAgentOpenHook(
+  request: PluginSessionOpenRequest,
+  store: HubStore,
+  gateway: LocalModelGateway,
+  settings: RuntimeHubSettings,
+  sessionModes?: Map<string, "gateway" | "direct">,
+): PluginSessionOpenRequest | undefined {
+  if (request.background) return undefined;
+
+  const state = store.getState();
+  const nextEnv: Record<string, string> = { ...request.env };
+  let changed = false;
+
+  // 1. Optional network proxy (useful for overseas official CLIs like agy / codex / claude / gemini)
+  const proxyUrl = settings.proxyUrl.trim();
+  if (proxyUrl) {
+    if (!nextEnv.HTTP_PROXY) nextEnv.HTTP_PROXY = proxyUrl;
+    if (!nextEnv.HTTPS_PROXY) nextEnv.HTTPS_PROXY = proxyUrl;
+    if (settings.noProxy.trim() && !nextEnv.NO_PROXY) {
+      nextEnv.NO_PROXY = settings.noProxy.trim();
+    }
+    changed = true;
+  }
+
+  // 2. Per-session gateway routing env (supports arbitrary CLI x Model combination!)
+  const engineSpec = ENGINE_CATALOG.find((e) => e.id === request.provider);
+  const engineSupportsGateway = engineSpec ? engineSpec.supportsGatewayEnv : true;
+  const gwStatus = gateway.getStatus();
+  const explicitTarget = parseRouteTarget(request.metadata?.[COMPOSER_ROUTE_META_KEY]);
+  const isOptedInEngine = state.routedEngines.includes(request.provider as EngineId);
+  const hasAnyEnabledRoute = store.getOrderedRoutes().some((r) => r.enabled && r.apiKey.trim());
+
+  const shouldInjectGateway =
+    engineSupportsGateway &&
+    gwStatus.running &&
+    hasAnyEnabledRoute &&
+    (explicitTarget?.kind === "pinned" ||
+      (explicitTarget?.kind === "auto" && settings.autoInjectGatewayEnv) ||
+      (explicitTarget === null && settings.autoInjectGatewayEnv && isOptedInEngine));
+
+  sessionModes?.set(request.agentId, shouldInjectGateway ? "gateway" : "direct");
+
+  if (shouldInjectGateway) {
+    const localToken = gateway.getLocalToken();
+    const effectiveTarget: SessionRouteTarget =
+      explicitTarget?.kind === "pinned" ? explicitTarget : { kind: "auto" };
+    gateway.setSessionTarget(request.agentId, effectiveTarget);
+
+    const pinnedRoute =
+      explicitTarget?.kind === "pinned" ? store.getRouteById(explicitTarget.routeId) : undefined;
+    const pinnedModel =
+      explicitTarget?.kind === "pinned"
+        ? (explicitTarget.modelId ?? pinnedRoute?.model ?? null)
+        : null;
+
+    // Use dynamic `/s/<agentId>/...` so mid-conversation model switching takes effect live!
+    const urls = gateway.buildAgentSessionUrls(request.agentId);
+    nextEnv.OPENAI_BASE_URL = urls.openaiBaseUrl;
+    nextEnv.OPENAI_API_BASE = urls.openaiBaseUrl;
+    nextEnv.OPENAI_API_KEY = localToken;
+    nextEnv.ANTHROPIC_BASE_URL = urls.anthropicBaseUrl;
+    nextEnv.ANTHROPIC_API_KEY = localToken;
+    // Avoid Claude Code "Auth conflict" warning when both ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN are set;
+    // ANTHROPIC_API_KEY cleanly puts Claude Code into api_key mode without requiring Anthropic OAuth!
+    delete nextEnv.ANTHROPIC_AUTH_TOKEN;
+
+    const effectiveModel =
+      pinnedModel ??
+      store.getFailoverChain(engineSpec?.wireProtocol === "anthropic" ? "anthropic" : "openai")[0]
+        ?.model;
+    if (effectiveModel) {
+      nextEnv.OPENAI_MODEL = effectiveModel;
+      nextEnv.ANTHROPIC_MODEL = effectiveModel;
+    }
+
+    const tierRef =
+      pinnedRoute ?? store.getFailoverChain("anthropic")[0] ?? store.getFailoverChain("openai")[0];
+    if (tierRef) {
+      if (tierRef.tierMapping.opus) nextEnv.ANTHROPIC_DEFAULT_OPUS_MODEL = tierRef.tierMapping.opus;
+      if (tierRef.tierMapping.sonnet) {
+        nextEnv.ANTHROPIC_DEFAULT_SONNET_MODEL = tierRef.tierMapping.sonnet;
+      }
+      if (tierRef.tierMapping.haiku) {
+        nextEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL = tierRef.tierMapping.haiku;
+      }
+    }
+
+    // Isolate CODEX_HOME for gateway-routed Codex sessions so official ~/.codex login stays untouched
+    // AND Codex uses wire_api="responses" against our local Responses->Chat/Anthropic translator!
+    if (request.provider === "codex") {
+      const codexHome = ensureIsolatedCodexHome(
+        request.agentId,
+        urls.openaiBaseUrl,
+        effectiveModel || "deepseek-chat",
+      );
+      nextEnv.CODEX_HOME = codexHome;
+    }
+
+    changed = true;
+  } else {
+    gateway.setSessionTarget(request.agentId, { kind: "direct" });
+  }
+
+  // 3. Global MCP servers injection
+  let nextMcp = request.mcpServers;
+  if (settings.autoInjectGlobalMcp && request.capabilities.mcpServers) {
+    const globalMcp = buildPaseoMcpMap(state.mcpServers);
+    if (Object.keys(globalMcp).length > 0) {
+      nextMcp = { ...request.mcpServers, ...globalMcp };
+      changed = true;
+    }
+  }
+
+  // 4. Global system prompt injection
+  let nextPrompt = request.appendSystemPrompt;
+  const trimmedPrompt = state.globalSystemPrompt.trim();
+  if (settings.autoInjectSystemPrompt && trimmedPrompt && request.capabilities.appendSystemPrompt) {
+    nextPrompt = [...(request.appendSystemPrompt ?? []), trimmedPrompt];
+    changed = true;
+  }
+
+  if (!changed) return undefined;
+
+  return {
+    ...request,
+    env: nextEnv,
+    mcpServers: nextMcp,
+    ...(nextPrompt ? { appendSystemPrompt: nextPrompt } : {}),
+  };
+}
+
+/**
+ * Syncs active cc-switch gateway + multi-model catalog + MCP configs to native CLI config files
+ * (OpenCode, Claude Code, Codex, DSH) so they also work seamlessly outside Paseo.
+ */
+export function syncNativeConfigs(
+  store: HubStore,
+  gateway: LocalModelGateway,
+  targets: readonly ("opencode" | "claude" | "codex" | "dsh")[] = [
+    "opencode",
+    "claude",
+    "codex",
+    "dsh",
+  ],
+): { ok: boolean; summary: string; results: SyncTargetResult[] } {
+  const state = store.getState();
+  const gwStatus = gateway.getStatus();
+  const token = gateway.getLocalToken();
+  const allEnabledRoutes = store.getOrderedRoutes().filter((r) => r.enabled && r.apiKey.trim());
+  const primaryOpenai = store.getFailoverChain("openai")[0];
+  const primaryAnthropic = store.getFailoverChain("anthropic")[0];
+  const enabledMcps = state.mcpServers.filter((m) => m.enabled);
+
+  const results: SyncTargetResult[] = [];
+
+  for (const target of targets) {
+    if (target === "opencode") {
+      const paths = [
+        path.join(resolvePaseoHomeDir(), "opencode-home", "opencode.json"),
+        path.join(os.homedir(), ".config", "opencode", "opencode.json"),
+      ];
+      for (const filePath of paths) {
+        try {
+          const doc = readJsonObject(filePath);
+          const providerMap =
+            typeof doc.provider === "object" && doc.provider !== null
+              ? { ...(doc.provider as Record<string, unknown>) }
+              : {};
+
+          if (allEnabledRoutes.length > 0) {
+            // Expose EVERY enabled route (including Anthropic ones via protocol translation!) as selectable models in OpenCode!
+            const modelsObj: Record<string, { name: string }> = {};
+            for (const route of allEnabledRoutes) {
+              for (const modelId of route.models) {
+                modelsObj[modelId] = { name: `${route.name} · ${modelId}` };
+              }
+            }
+            providerMap["cn-hub"] = {
+              npm: "@ai-sdk/openai-compatible",
+              name: "CN Engine Hub (本地聚合网关)",
+              options: {
+                baseURL: gwStatus.running
+                  ? gwStatus.openaiBaseUrl
+                  : (primaryOpenai?.baseUrl ?? allEnabledRoutes[0]!.baseUrl),
+                apiKey: gwStatus.running
+                  ? token
+                  : (primaryOpenai?.apiKey ?? allEnabledRoutes[0]!.apiKey),
+              },
+              models: modelsObj,
+            };
+            const firstModel = primaryOpenai?.model ?? allEnabledRoutes[0]!.model;
+            doc.model = `cn-hub/${firstModel}`;
+          }
+
+          if (enabledMcps.length > 0) {
+            const mcpObj =
+              typeof doc.mcp === "object" && doc.mcp !== null
+                ? { ...(doc.mcp as Record<string, unknown>) }
+                : {};
+            for (const srv of enabledMcps) {
+              if (srv.transport === "http" && srv.url) {
+                mcpObj[srv.id] = {
+                  type: "remote",
+                  url: srv.url,
+                  ...(Object.keys(srv.headers).length > 0 ? { headers: srv.headers } : {}),
+                  enabled: true,
+                };
+              } else if (srv.transport === "stdio" && srv.command) {
+                mcpObj[srv.id] = {
+                  type: "local",
+                  command: [srv.command, ...srv.args],
+                  ...(Object.keys(srv.env).length > 0 ? { environment: srv.env } : {}),
+                  enabled: true,
+                };
+              }
+            }
+            doc.mcp = mcpObj;
+          }
+
+          doc.provider = providerMap;
+          writeJsonObject(filePath, doc);
+          results.push({
+            target: "opencode",
+            path: filePath,
+            ok: true,
+            message: `已同步 ${allEnabledRoutes.length} 条渠道全部模型与 ${enabledMcps.length} 个 MCP`,
+          });
+        } catch (err) {
+          results.push({
+            target: "opencode",
+            path: filePath,
+            ok: false,
+            message: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    } else if (target === "claude") {
+      const filePath = path.join(os.homedir(), ".claude", "settings.json");
+      try {
+        const doc = readJsonObject(filePath);
+        const envObj =
+          typeof doc.env === "object" && doc.env !== null
+            ? { ...(doc.env as Record<string, unknown>) }
+            : {};
+        const effective = primaryAnthropic ?? primaryOpenai;
+        if (effective) {
+          envObj.ANTHROPIC_BASE_URL = gwStatus.running
+            ? gwStatus.anthropicBaseUrl
+            : effective.baseUrl;
+          envObj.ANTHROPIC_AUTH_TOKEN = gwStatus.running ? token : effective.apiKey;
+          envObj.ANTHROPIC_MODEL = effective.model;
+          if (effective.tierMapping.opus) {
+            envObj.ANTHROPIC_DEFAULT_OPUS_MODEL = effective.tierMapping.opus;
+          }
+          if (effective.tierMapping.sonnet) {
+            envObj.ANTHROPIC_DEFAULT_SONNET_MODEL = effective.tierMapping.sonnet;
+          }
+          if (effective.tierMapping.haiku) {
+            envObj.ANTHROPIC_DEFAULT_HAIKU_MODEL = effective.tierMapping.haiku;
+          }
+        }
+        doc.env = envObj;
+        writeJsonObject(filePath, doc);
+        results.push({
+          target: "claude",
+          path: filePath,
+          ok: true,
+          message: effective
+            ? `已同步 Claude 路由 (${effective.name}${effective.protocol === "openai" ? " · 经网关自动协议转换" : ""})`
+            : "暂无已启用的 API 线路，保持原配置",
+        });
+      } catch (err) {
+        results.push({
+          target: "claude",
+          path: filePath,
+          ok: false,
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    } else if (target === "codex") {
+      const filePath = path.join(os.homedir(), ".codex", "cn-hub-provider.toml");
+      try {
+        mkdirSync(path.dirname(filePath), { recursive: true });
+        const effective = primaryOpenai ?? primaryAnthropic;
+        if (effective) {
+          const baseUrl = gwStatus.running ? gwStatus.openaiBaseUrl : effective.baseUrl;
+          const toml = [
+            "# Generated by Paseo cn-engine-hub (cc-switch V2)",
+            `model = "${effective.model}"`,
+            `model_provider = "cn_hub"`,
+            "",
+            "[model_providers.cn_hub]",
+            `name = "CN Engine Hub (${effective.name})"`,
+            `base_url = "${baseUrl}"`,
+            `env_key = "OPENAI_API_KEY"`,
+            `wire_api = "chat"`,
+            "",
+          ].join("\n");
+          writeFileSync(filePath, toml, "utf8");
+          results.push({
+            target: "codex",
+            path: filePath,
+            ok: true,
+            message: `已同步 Codex 路由片段 (${effective.model})`,
+          });
+        } else {
+          results.push({
+            target: "codex",
+            path: filePath,
+            ok: true,
+            message: "暂无已启用的 API 线路，跳过写入",
+          });
+        }
+      } catch (err) {
+        results.push({
+          target: "codex",
+          path: filePath,
+          ok: false,
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    } else if (target === "dsh") {
+      const filePath = path.join(os.homedir(), ".dsh", "cn-hub-providers.json");
+      try {
+        const payload: Record<string, unknown> = {
+          generatedBy: "cn-engine-hub",
+          updatedAt: new Date().toISOString(),
+          gateway: {
+            running: gwStatus.running,
+            openaiBaseUrl: gwStatus.openaiBaseUrl,
+            anthropicBaseUrl: gwStatus.anthropicBaseUrl,
+          },
+          routes: allEnabledRoutes.map((r) => ({
+            id: r.id,
+            name: r.name,
+            protocol: r.protocol,
+            defaultModel: r.model,
+            models: r.models,
+            tierMapping: r.tierMapping,
+            gatewayOpenaiUrl: gateway.buildSessionUrls(r.id).openaiBaseUrl,
+          })),
+          mcpServers: enabledMcps,
+        };
+        writeJsonObject(filePath, payload);
+        results.push({
+          target: "dsh",
+          path: filePath,
+          ok: true,
+          message: `已导出 ${allEnabledRoutes.length} 条模型路由与 ${enabledMcps.length} 个 MCP`,
+        });
+      } catch (err) {
+        results.push({
+          target: "dsh",
+          path: filePath,
+          ok: false,
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  }
+
+  const okCount = results.filter((r) => r.ok).length;
+  const summary = `同步完成：${okCount}/${results.length} 个配置目标成功 (${new Date().toLocaleTimeString()})`;
+  store.setLastSyncSummary(summary);
+  return {
+    ok: okCount === results.length,
+    summary,
+    results,
+  };
+}

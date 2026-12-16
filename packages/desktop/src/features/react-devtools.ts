@@ -64,39 +64,55 @@ async function patchReactDevToolsForElectron(extensionPath: string): Promise<voi
 }
 
 export async function loadReactDevTools(): Promise<void> {
+  if (process.env.PASEO_SKIP_REACT_DEVTOOLS === "1") {
+    return;
+  }
   const extensionsDir = path.join(app.getPath("userData"), "extensions");
   const extensionPath = path.join(extensionsDir, REACT_DEVTOOLS_EXTENSION_ID);
 
-  if (!existsSync(extensionPath)) {
-    await mkdir(extensionsDir, { recursive: true });
-    const crxUrl = `https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx2,crx3&x=id%3D${REACT_DEVTOOLS_EXTENSION_ID}%26uc&prodversion=${process.versions.chrome}`;
-    const crxPath = `${extensionPath}.crx`;
-
-    const buffer = await new Promise<Buffer>((resolve, reject) => {
-      const request = net.request(crxUrl);
-      request.on("response", (response) => {
-        const chunks: Buffer[] = [];
-        response.on("data", (chunk) => chunks.push(chunk));
-        response.on("end", () => resolve(Buffer.concat(chunks)));
-        response.on("error", reject);
-      });
-      request.on("error", reject);
-      request.end();
-    });
-
-    await writeFile(crxPath, buffer);
-    const unzipCrx = (await import("unzip-crx-3")).default;
-    await unzipCrx(crxPath, extensionPath);
-    await unlink(crxPath);
-  }
-
   try {
+    if (!existsSync(extensionPath)) {
+      await mkdir(extensionsDir, { recursive: true });
+      const crxUrl = `https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx2,crx3&x=id%3D${REACT_DEVTOOLS_EXTENSION_ID}%26uc&prodversion=${process.versions.chrome}`;
+      const crxPath = `${extensionPath}.crx`;
+
+      const buffer = await new Promise<Buffer>((resolve, reject) => {
+        const request = net.request(crxUrl);
+        const timer = setTimeout(() => {
+          request.abort();
+          reject(new Error("React DevTools download timed out"));
+        }, 8_000);
+        request.on("response", (response) => {
+          const chunks: Buffer[] = [];
+          response.on("data", (chunk) => chunks.push(chunk));
+          response.on("end", () => {
+            clearTimeout(timer);
+            resolve(Buffer.concat(chunks));
+          });
+          response.on("error", (err) => {
+            clearTimeout(timer);
+            reject(err);
+          });
+        });
+        request.on("error", (err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+        request.end();
+      });
+
+      await writeFile(crxPath, buffer);
+      const unzipCrx = (await import("unzip-crx-3")).default;
+      await unzipCrx(crxPath, extensionPath);
+      await unlink(crxPath);
+    }
+
     await patchReactDevToolsForElectron(extensionPath);
     const ext = await session.defaultSession.extensions.loadExtension(extensionPath, {
       allowFileAccess: true,
     });
     console.log(`[DevTools] Loaded: ${ext.name}`);
   } catch (err) {
-    console.warn("[DevTools] Failed to load React DevTools:", err);
+    console.warn("[DevTools] Failed to load React DevTools (continuing without it):", err);
   }
 }

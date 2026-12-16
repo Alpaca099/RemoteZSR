@@ -520,13 +520,17 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 1,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "transparent",
+    backgroundColor: theme.colors.surface2,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
     gap: theme.spacing[1],
     ...toolbarContentSlot(),
+    paddingHorizontal: theme.spacing[2],
     borderRadius: theme.borderRadius.full,
   },
   triggerHovered: {
-    backgroundColor: theme.colors.surface2,
+    backgroundColor: theme.colors.surface3,
+    borderColor: theme.colors.borderAccent,
   },
   glyph: {
     width: ICON_SIZE.md,
@@ -539,7 +543,7 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 0,
   },
   triggerPressed: {
-    backgroundColor: theme.colors.surface2,
+    backgroundColor: theme.colors.surface3,
   },
   triggerDisabled: {
     opacity: 0.5,
@@ -547,9 +551,9 @@ const styles = StyleSheet.create((theme) => ({
   triggerText: {
     minWidth: 0,
     flexShrink: 1,
-    color: theme.colors.foregroundMuted,
+    color: theme.colors.foreground,
     fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.normal,
+    fontWeight: theme.fontWeight.medium,
   },
   // A custom trigger, such as a form field, owns its own box: none of the toolbar slot applies.
   customTriggerWrapper: {

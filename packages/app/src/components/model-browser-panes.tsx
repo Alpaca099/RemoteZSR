@@ -75,9 +75,9 @@ import type { ProviderSelectorProvider } from "@/provider-selection/provider-sel
 import { useProviderSettingsStore } from "@/stores/provider-settings-store";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 
-const TWO_PANE_WIDTH = 560;
-const SINGLE_PANE_WIDTH = 360;
-const RAIL_WIDTH = 192;
+const TWO_PANE_WIDTH = 620;
+const SINGLE_PANE_WIDTH = 400;
+const RAIL_WIDTH = 200;
 const PICKER_KEYS = ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Enter"] as const;
 const NO_OPTIONS: never[] = [];
 
@@ -374,6 +374,11 @@ function Rail({
   });
   return (
     <View style={styles.rail} testID="model-picker-rail">
+      <View style={styles.paneHeader}>
+        <Text style={styles.paneTitle} numberOfLines={1}>
+          1. 选择 CLI
+        </Text>
+      </View>
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}
@@ -497,7 +502,44 @@ function paneHasInlineProfiles(pane: ModelPickerPane<AgentProfilePickerRow>): bo
   );
 }
 
-/** Search results and single-pane profiles+models carry section headings; every other pane is flat. */
+const SOURCE_GROUP_TITLES: Record<"official" | "vendor" | "relay", string> = {
+  official: "官方订阅（直连）",
+  vendor: "其他厂商 API",
+  relay: "第三方中转站",
+};
+
+function groupProviderModelsBySource(
+  items: readonly ModelPickerListItem<AgentProfilePickerRow>[],
+  toEntry: (item: ModelPickerListItem<AgentProfilePickerRow>) => ListEntry,
+): ListEntry[] {
+  const hasGroupedSources = items.some(
+    (item) =>
+      item.kind === "model" &&
+      (item.row.sourceGroup === "vendor" || item.row.sourceGroup === "relay"),
+  );
+  if (!hasGroupedSources) {
+    return items.map(toEntry);
+  }
+  const entries: ListEntry[] = [];
+  let currentGroup: "official" | "vendor" | "relay" | null = null;
+  for (const item of items) {
+    if (item.kind === "model") {
+      const nextGroup = item.row.sourceGroup ?? "official";
+      if (nextGroup !== currentGroup) {
+        currentGroup = nextGroup;
+        entries.push({
+          kind: "heading",
+          key: `heading:source:${nextGroup}`,
+          title: SOURCE_GROUP_TITLES[nextGroup],
+        });
+      }
+    }
+    entries.push(toEntry(item));
+  }
+  return entries;
+}
+
+/** Search results, single-pane profiles+models, and multi-source API groups carry section headings. */
 function useListEntries(pane: ModelPickerPane<AgentProfilePickerRow>): ListEntry[] {
   const { t } = useTranslation();
   return useMemo(() => {
@@ -525,15 +567,18 @@ function useListEntries(pane: ModelPickerPane<AgentProfilePickerRow>): ListEntry
         {
           kind: "heading",
           key: `heading:provider:${pane.providerId}`,
-          title: pane.label,
+          title: `${pane.label} · CLI 已锁定`,
           action: {
             kind: "customizeProvider",
             providerId: pane.providerId,
             providerLabel: pane.label,
           },
         },
-        ...(pane.kind === "provider" ? pane.models.map(toEntry) : []),
+        ...(pane.kind === "provider" ? groupProviderModelsBySource(pane.models, toEntry) : []),
       ];
+    }
+    if (pane.kind === "provider") {
+      return groupProviderModelsBySource(pane.items, toEntry);
     }
     if (pane.kind !== "search") return pane.items.map(toEntry);
     const entries: ListEntry[] = [];
@@ -683,7 +728,12 @@ function ListPane({
 
   return (
     <View style={styles.listPane} testID="model-picker-list">
-      <ListPaneHeader pane={pane} serverId={serverId} onEditProfiles={actions.onEditProfiles} />
+      <ListPaneHeader
+        pane={pane}
+        layout={projection.layout}
+        serverId={serverId}
+        onEditProfiles={actions.onEditProfiles}
+      />
       {entries.length > 0 ? (
         <PaneFlatList
           key={paneListKey}
@@ -774,10 +824,12 @@ function PaneFlatList({
 
 function ListPaneHeader({
   pane,
+  layout,
   serverId,
   onEditProfiles,
 }: {
   pane: ModelPickerPane<AgentProfilePickerRow>;
+  layout: "twoPane" | "singlePane";
   serverId: string | null;
   onEditProfiles?: () => void;
 }) {
@@ -794,10 +846,14 @@ function ListPaneHeader({
     );
   }
   if (pane.kind === "search" || pane.kind === "noMatches") return null;
+  const paneHeaderLabel =
+    layout === "twoPane"
+      ? `2. 选择模型 · ${pane.label}`
+      : `${pane.label} · CLI 已锁定（可切换模型）`;
   return (
     <View style={styles.paneHeader}>
       <Text style={styles.paneTitle} numberOfLines={1}>
-        {pane.label}
+        {paneHeaderLabel}
       </Text>
       {serverId ? (
         <CustomizeProviderButton
@@ -947,6 +1003,7 @@ export function ModelPickerItemRow({
   }, [item, onApplyProfile, onEditProfiles, onSelect, onToggleFold]);
 
   if (item.kind === "model") {
+    const isExternalRoute = item.row.sourceGroup === "vendor" || item.row.sourceGroup === "relay";
     return (
       <ModelRow
         row={item.row}
@@ -954,13 +1011,13 @@ export function ModelPickerItemRow({
         isSelected={selected}
         isActive={active}
         showProviderLabel={inSearch}
-        tag={tag}
+        tag={tag ?? item.row.sourceTag}
         onPress={handlePress}
         onFocus={handleFocus}
         profiledRows={profiledLookup.get(`${item.row.provider}:${item.row.modelId}`) ?? []}
-        onCreateProfile={onCreateProfile}
-        onEditProfile={onEditProfile}
-        onEditProfiles={onEditProfiles}
+        onCreateProfile={isExternalRoute ? undefined : onCreateProfile}
+        onEditProfile={isExternalRoute ? undefined : onEditProfile}
+        onEditProfiles={isExternalRoute ? undefined : onEditProfiles}
       />
     );
   }

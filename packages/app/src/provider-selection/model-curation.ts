@@ -19,33 +19,40 @@ export interface ProviderModelPartition {
  * Picked models win; otherwise previous releases fold behind the current ones.
  * The primary list is never empty while the provider has models.
  */
+function isExternalRouteRow(row: ProviderSelectionModelRow): boolean {
+  return row.sourceGroup === "vendor" || row.sourceGroup === "relay";
+}
+
 export function partitionProviderModels(
   rows: readonly ProviderSelectionModelRow[],
   shownModels: readonly string[] | undefined,
   selectedModelId: string,
 ): ProviderModelPartition {
-  const picked = pickShownRows(rows, shownModels);
+  const externalRows = rows.filter(isExternalRouteRow);
+  const nativeRows = externalRows.length > 0 ? rows.filter((r) => !isExternalRouteRow(r)) : rows;
+
+  const picked = pickShownRows(nativeRows, shownModels);
   if (picked.length > 0) {
     const pickedIds = new Set(picked.map((row) => row.modelId));
     return withFold(
-      picked,
-      rows.filter((row) => !pickedIds.has(row.modelId)),
+      [...picked, ...externalRows],
+      nativeRows.filter((row) => !pickedIds.has(row.modelId)),
       "all",
       selectedModelId,
     );
   }
 
-  const current = rows.filter((row) => row.legacy !== true);
-  if (current.length > 0 && current.length < rows.length) {
+  const current = nativeRows.filter((row) => row.legacy !== true);
+  if (current.length > 0 && current.length < nativeRows.length) {
     return withFold(
-      current,
-      rows.filter((row) => row.legacy === true),
+      [...current, ...externalRows],
+      nativeRows.filter((row) => row.legacy === true),
       "older",
       selectedModelId,
     );
   }
 
-  return withFold([...rows], [], null, selectedModelId);
+  return withFold([...nativeRows, ...externalRows], [], null, selectedModelId);
 }
 
 function pickShownRows(

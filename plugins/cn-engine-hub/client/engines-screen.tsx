@@ -1,0 +1,773 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, Text, View } from "react-native";
+import {
+  openExternalUrl,
+  useRpc,
+  useSubscription,
+  useWorkspaces,
+  type PluginScreenProps,
+} from "@getpaseo/plugin/client";
+import { Icon, Modal, ScrollView, TextInput, copyText, useToast } from "@getpaseo/plugin/client/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ENGINE_CATALOG,
+  bindEngineRpc,
+  engineInstallLogsSub,
+  engineLoginEventsSub,
+  getHubSnapshotRpc,
+  installEngineRpc,
+  loginCancelRpc,
+  loginEngineRpc,
+  loginInputRpc,
+  openTuiRpc,
+  type EngineId,
+  type EngineStatusView,
+} from "../shared/contracts.js";
+import { useHubStyles } from "./styles.js";
+
+const EMPTY_SUB_INPUT = {};
+
+type LoginModalPhase = "idle" | "starting" | "url" | "completed" | "failed" | "canceled";
+
+interface LoginModalState {
+  open: boolean;
+  engineId: EngineId | null;
+  engineName: string;
+  sessionId: string | null;
+  phase: LoginModalPhase;
+  authUrl: string | null;
+  logs: string[];
+  codeInput: string;
+}
+
+const INITIAL_LOGIN_STATE: LoginModalState = {
+  open: false,
+  engineId: null,
+  engineName: "",
+  sessionId: null,
+  phase: "idle",
+  authUrl: null,
+  logs: [],
+  codeInput: "",
+};
+
+function isEngineId(value: string | undefined): value is EngineId {
+  return Boolean(value && ENGINE_CATALOG.some((item) => item.id === value));
+}
+
+function getEngineDisplayName(engineId: EngineId): string {
+  return ENGINE_CATALOG.find((item) => item.id === engineId)?.name ?? engineId;
+}
+
+export interface EnginesScreenProps extends PluginScreenProps {
+  onOpenWorkspaceTerminal?: (workspaceId: string, terminalId: string) => void;
+}
+
+/**
+ * Screen 1: CLI Engine Center — manages installing, updating, enabling, and signing in to
+ * official vendor CLIs right inside Paseo without touching external terminals.
+ */
+export function EnginesScreen({
+  theme,
+  layout,
+  host,
+  params,
+  openScreen,
+  navigation,
+  onOpenWorkspaceTerminal,
+}: EnginesScreenProps) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const workspaces = useWorkspaces();
+  const [installLogs, setInstallLogs] = useState<string[]>([]);
+  const [loginState, setLoginState] = useState<LoginModalState>(INITIAL_LOGIN_STATE);
+  const autoLoginHandledRef = useRef<string | null>(null);
+
+  const getSnapshot = useRpc(getHubSnapshotRpc);
+  const installEngine = useRpc(installEngineRpc);
+  const bindEngine = useRpc(bindEngineRpc);
+  const loginEngine = useRpc(loginEngineRpc);
+  const loginInput = useRpc(loginInputRpc);
+  const loginCancel = useRpc(loginCancelRpc);
+  const openTui = useRpc(openTuiRpc);
+
+  const activeWorkspace = useMemo(
+    () => workspaces.find((ws) => ws.hostId === host.id) ?? workspaces[0] ?? null,
+    [workspaces, host.id],
+  );
+
+  const queryKey = useMemo(() => ["cn-engine-hub", "snapshot", host.id], [host.id]);
+  const snapshotQuery = useQuery({
+    queryKey,
+    queryFn: () => getSnapshot({ refreshVersions: false }),
+  });
+
+  const refreshSnapshot = useCallback(
+    async (refreshVersions = false) => {
+      const fresh = await getSnapshot({ refreshVersions });
+      queryClient.setQueryData(queryKey, fresh);
+      void queryClient.invalidateQueries({ queryKey: ["cn-engine-hub", "composer-options"] });
+    },
+    [getSnapshot, queryClient, queryKey],
+  );
+
+  useSubscription(engineInstallLogsSub, EMPTY_SUB_INPUT, (event) => {
+    const tag = `[${event.engineId}] ${event.line}`;
+    setInstallLogs((prev) => [...prev.slice(-39), tag]);
+    if (event.phase === "completed" || event.phase === "failed") {
+      void refreshSnapshot(true);
+    }
+  });
+
+  useSubscription(engineLoginEventsSub, EMPTY_SUB_INPUT, (event) => {
+    let completedNow = false;
+    setLoginState((prev) => {
+      if (!prev.open || prev.engineId !== event.engineId) {
+        return prev;
+      }
+      if (prev.sessionId && prev.sessionId !== event.sessionId) {
+        return prev;
+      }
+      if (!prev.sessionId && event.phase === "canceled") {
+        return prev;
+      }
+
+      const nextSessionId = prev.sessionId ?? event.sessionId;
+      const nextLogs = event.line ? [...prev.logs.slice(-39), event.line] : prev.logs;
+      const nextUrl = event.url ? event.url : prev.authUrl;
+
+      let nextPhase = prev.phase;
+      if (event.phase === "url") {
+        nextPhase = "url";
+      } else if (event.phase === "completed") {
+        nextPhase = "completed";
+        completedNow = true;
+      } else if (event.phase === "failed") {
+        nextPhase = "failed";
+      } else if (event.phase === "canceled") {
+        nextPhase = "canceled";
+      } else if (event.phase === "started" && prev.phase === "idle") {
+        nextPhase = "starting";
+      }
+
+      return {
+        ...prev,
+        sessionId: nextSessionId,
+        phase: nextPhase,
+        authUrl: nextUrl,
+        logs: nextLogs,
+      };
+    });
+
+    if (completedNow) {
+      toast.show(`${getEngineDisplayName(event.engineId)} 官方账号登录成功！`, {
+        variant: "success",
+      });
+      void refreshSnapshot(true);
+    }
+  });
+
+  const installMutation = useMutation({
+    mutationFn: (engineId: EngineId) => installEngine({ engineId }),
+    onSuccess: (res) => {
+      toast.show(res.message, { variant: res.ok ? "success" : "warning" });
+      void refreshSnapshot(true);
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+  });
+
+  const bindMutation = useMutation({
+    mutationFn: (vars: { engineId: EngineId; enabled: boolean }) => bindEngine(vars),
+    onSuccess: (res) => {
+      toast.show(res.message, { variant: res.ok ? "success" : "warning" });
+      void refreshSnapshot(true);
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+  });
+
+  const loginStartMutation = useMutation({
+    mutationFn: (engineId: EngineId) => loginEngine({ engineId }),
+    onSuccess: (res, engineId) => {
+      setLoginState((prev) => {
+        if (!prev.open || prev.engineId !== engineId) return prev;
+        if (!res.ok) {
+          return {
+            ...prev,
+            phase: "failed",
+            logs: [...prev.logs, res.message],
+          };
+        }
+        return {
+          ...prev,
+          sessionId: prev.sessionId ?? res.sessionId,
+        };
+      });
+      if (!res.ok) {
+        toast.show(res.message, { variant: "warning" });
+      }
+    },
+    onError: (err, engineId) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLoginState((prev) => {
+        if (!prev.open || prev.engineId !== engineId) return prev;
+        return {
+          ...prev,
+          phase: "failed",
+          logs: [...prev.logs, `请求启动登录失败：${msg}`],
+        };
+      });
+      toast.error(msg);
+    },
+  });
+
+  const loginInputMutation = useMutation({
+    mutationFn: (vars: { sessionId: string; text: string }) => loginInput(vars),
+    onSuccess: (res) => {
+      toast.show(res.message, { variant: res.ok ? "info" : "warning" });
+      if (res.ok) {
+        setLoginState((prev) => ({ ...prev, codeInput: "" }));
+      }
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+  });
+
+  const openTuiMutation = useMutation({
+    mutationFn: (engineId: EngineId) => {
+      if (!activeWorkspace) {
+        return Promise.resolve({
+          ok: false,
+          terminalId: null,
+          reused: false,
+          title: "高级交互",
+          message: "请先打开或新建一个工作区，再启动应用内高级交互面板",
+        });
+      }
+      return openTui({
+        workspaceId: activeWorkspace.id,
+        engineId,
+      });
+    },
+    onSuccess: (res) => {
+      toast.show(res.message, { variant: res.ok ? "info" : "warning" });
+      if (res.ok && res.terminalId && activeWorkspace) {
+        onOpenWorkspaceTerminal?.(activeWorkspace.id, res.terminalId);
+        navigation?.openWorkspace({
+          workspaceId: activeWorkspace.id,
+          serverId: activeWorkspace.hostId,
+        });
+      }
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+  });
+
+  const triggerStartLogin = loginStartMutation.mutate;
+
+  const startInAppLogin = useCallback(
+    (engineId: EngineId) => {
+      const engineName = getEngineDisplayName(engineId);
+      setLoginState({
+        open: true,
+        engineId,
+        engineName,
+        sessionId: null,
+        phase: "starting",
+        authUrl: null,
+        logs: [`正在准备 ${engineName} 官方登录流程，请稍候…`],
+        codeInput: "",
+      });
+      triggerStartLogin(engineId);
+    },
+    [triggerStartLogin],
+  );
+
+  // Auto-open the In-App OAuth Login Modal when redirected from chat `/login` command
+  useEffect(() => {
+    const requested = params.loginEngine;
+    if (!isEngineId(requested)) return;
+    const key = `${requested}:${params.loginNonce ?? ""}`;
+    if (autoLoginHandledRef.current === key) return;
+    autoLoginHandledRef.current = key;
+    startInAppLogin(requested);
+  }, [params.loginEngine, params.loginNonce, startInAppLogin]);
+
+  const handleLoginModalOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (nextOpen) return;
+      const current = loginState;
+      const isActiveSession =
+        current.sessionId !== null && (current.phase === "starting" || current.phase === "url");
+      if (isActiveSession && current.sessionId) {
+        void loginCancel({ sessionId: current.sessionId }).catch(() => undefined);
+      }
+      setLoginState(INITIAL_LOGIN_STATE);
+      if (current.phase === "completed") {
+        void refreshSnapshot(true);
+      }
+    },
+    [loginCancel, loginState, refreshSnapshot],
+  );
+
+  const handleOpenInSystemBrowser = useCallback(async () => {
+    if (!loginState.authUrl) return;
+    try {
+      await openExternalUrl(loginState.authUrl);
+      toast.show("已调用系统浏览器打开官方授权页", { variant: "info" });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  }, [loginState.authUrl, toast]);
+
+  const handleOpenInBuiltinBrowser = useCallback(() => {
+    if (!loginState.authUrl || !navigation?.openBrowser || !activeWorkspace) return;
+    navigation.openBrowser({
+      url: loginState.authUrl,
+      workspaceId: activeWorkspace.id,
+      serverId: activeWorkspace.hostId,
+    });
+    toast.show(
+      "已在内置浏览器打开授权页（如国外厂商网站无法直连，请开启全局代理或改用默认浏览器打开）",
+      {
+        variant: "info",
+      },
+    );
+  }, [activeWorkspace, loginState.authUrl, navigation, toast]);
+
+  const handleCopyAuthUrl = useCallback(async () => {
+    if (!loginState.authUrl) return;
+    try {
+      await copyText(loginState.authUrl);
+      toast.show("已复制官方登录链接，可粘贴到任意浏览器打开", { variant: "success" });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  }, [loginState.authUrl, toast]);
+
+  const handleSubmitCode = useCallback(() => {
+    if (!loginState.sessionId) {
+      toast.show("登录进程尚未就绪或已结束，请先点击「重新获取链接」", { variant: "warning" });
+      return;
+    }
+    const trimmed = loginState.codeInput.trim();
+    if (!trimmed) {
+      toast.show("请先粘贴网页上生成的授权码（Code）", { variant: "warning" });
+      return;
+    }
+    loginInputMutation.mutate({ sessionId: loginState.sessionId, text: trimmed });
+  }, [loginInputMutation, loginState.codeInput, loginState.sessionId, toast]);
+
+  const styles = useHubStyles(theme, layout.compact);
+  const data = snapshotQuery.data;
+  const canUseBuiltinBrowser = Boolean(navigation?.openBrowser && activeWorkspace);
+  const canSubmitCode = Boolean(
+    loginState.sessionId &&
+    (loginState.phase === "starting" || loginState.phase === "url") &&
+    !loginInputMutation.isPending,
+  );
+
+  return (
+    <View style={styles.root}>
+      <View style={styles.header}>
+        <View style={styles.headerTextWrap}>
+          <Text style={styles.title}>CLI 引擎中心</Text>
+          <Text style={styles.subtitle}>
+            保留各厂商官方原版 CLI，隔离一键安装并绑定到 LMP，零命令行操作
+          </Text>
+        </View>
+        <View style={styles.rowInline}>
+          <Pressable
+            accessibilityRole="button"
+            style={styles.primaryBtn}
+            onPress={() => openScreen({ screenId: "routes" })}
+          >
+            <Icon name="Route" size={14} color={theme.colors.accentForeground} />
+            <Text style={styles.primaryBtnText}>管理 API 与模型路由</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            style={styles.secondaryBtn}
+            onPress={() => void refreshSnapshot(true)}
+          >
+            <Icon name="RefreshCw" size={14} color={theme.colors.foreground} />
+            <Text style={styles.secondaryBtnText}>刷新检测</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        {snapshotQuery.isLoading ? (
+          <Text style={styles.mutedText}>正在检测本机已安装的 CLI 引擎…</Text>
+        ) : snapshotQuery.isError ? (
+          <Text style={styles.dangerText}>
+            加载失败：
+            {snapshotQuery.error instanceof Error ? snapshotQuery.error.message : "未知错误"}
+          </Text>
+        ) : data ? (
+          <View style={styles.sectionStack}>
+            <View style={styles.infoBanner}>
+              <Icon name="ShieldCheck" size={16} color={theme.colors.statusSuccess} />
+              <Text style={styles.infoBannerText}>
+                有官方订阅的 CLI 可直接点下方「登录官方账号」（或在对话里输入
+                /login），在应用内获取官方授权链接并用浏览器一键登录；没有官方订阅也没关系，在「API
+                路由」配好 DeepSeek / 智谱 / Kimi / 中转站后，在新建对话模型列表里选「其他厂商 API /
+                第三方中转站」即可免登录直接使用。
+              </Text>
+            </View>
+
+            {data.engines.map((engine) => (
+              <EngineCard
+                key={engine.id}
+                engine={engine}
+                theme={theme}
+                styles={styles}
+                busy={
+                  installMutation.isPending || bindMutation.isPending || openTuiMutation.isPending
+                }
+                canOpenTui={Boolean(activeWorkspace)}
+                onInstall={() => installMutation.mutate(engine.id)}
+                onToggleEnable={() =>
+                  bindMutation.mutate({
+                    engineId: engine.id,
+                    enabled: !engine.paseoEnabled,
+                  })
+                }
+                onLogin={() => startInAppLogin(engine.id)}
+                onOpenTui={() => openTuiMutation.mutate(engine.id)}
+                onOpenDocs={() => void openExternalUrl(engine.docsUrl)}
+              />
+            ))}
+
+            {installLogs.length > 0 ? (
+              <View style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTitle}>安装与绑定实时日志</Text>
+                  <Pressable onPress={() => setInstallLogs([])}>
+                    <Text style={styles.linkText}>清空</Text>
+                  </Pressable>
+                </View>
+                <View style={styles.logBox}>
+                  {installLogs.map((line, idx) => (
+                    <Text key={`${idx}-${line.slice(0, 12)}`} style={styles.logLine}>
+                      {line}
+                    </Text>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+      </ScrollView>
+
+      {/* In-App Official OAuth Login Modal (Zero external terminal popups) */}
+      <Modal
+        title={`${loginState.engineName || "CLI"} 官方账号登录`}
+        open={loginState.open}
+        onOpenChange={handleLoginModalOpenChange}
+      >
+        <Modal.Content>
+          <View style={styles.sectionStack}>
+            {/* Live status banner */}
+            <View style={styles.infoBanner}>
+              <Icon
+                name={
+                  loginState.phase === "completed"
+                    ? "CheckCircle2"
+                    : loginState.phase === "failed"
+                      ? "AlertTriangle"
+                      : loginState.authUrl
+                        ? "Globe"
+                        : "Loader"
+                }
+                size={18}
+                color={
+                  loginState.phase === "completed"
+                    ? theme.colors.statusSuccess
+                    : loginState.phase === "failed"
+                      ? theme.colors.statusDanger
+                      : theme.colors.accent
+                }
+              />
+              <Text style={styles.infoBannerText}>
+                {loginState.phase === "completed"
+                  ? `${loginState.engineName} 官方账号已登录成功，并已自动刷新可用模型列表。`
+                  : loginState.phase === "failed"
+                    ? "登录流程未完成或异常退出。请检查网络代理后点击「重新获取链接」重试。"
+                    : loginState.authUrl
+                      ? loginState.engineId === "codex"
+                        ? "已捕获 OpenAI 官方授权链接（系统浏览器可能已自动打开；如未打开，请点击下方按钮登录）。"
+                        : "已捕获官方 OAuth 授权链接！请点击下方按钮在浏览器中完成登录。"
+                      : `正在向 ${loginState.engineName} 请求官方授权链接，通常需要 1~3 秒…`}
+              </Text>
+            </View>
+
+            {/* Captured OAuth URL & Browser Action Buttons */}
+            {loginState.authUrl ? (
+              <View style={styles.urlBox}>
+                <Text style={styles.fieldLabel}>官方授权链接</Text>
+                <Text style={styles.urlText} selectable numberOfLines={3}>
+                  {loginState.authUrl}
+                </Text>
+                <View style={styles.actionRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.primaryBtn}
+                    onPress={() => void handleOpenInSystemBrowser()}
+                  >
+                    <Icon name="ExternalLink" size={14} color={theme.colors.accentForeground} />
+                    <Text style={styles.primaryBtnText}>在系统浏览器打开登录</Text>
+                  </Pressable>
+
+                  {canUseBuiltinBrowser ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      style={styles.secondaryBtn}
+                      onPress={handleOpenInBuiltinBrowser}
+                    >
+                      <Icon name="Globe" size={14} color={theme.colors.accent} />
+                      <Text style={styles.secondaryBtnText}>在内置浏览器打开</Text>
+                    </Pressable>
+                  ) : null}
+
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.secondaryBtn}
+                    onPress={() => void handleCopyAuthUrl()}
+                  >
+                    <Icon name="Copy" size={14} color={theme.colors.foreground} />
+                    <Text style={styles.secondaryBtnText}>复制链接</Text>
+                  </Pressable>
+                </View>
+                <Text style={styles.mutedSmall}>
+                  提示：国外厂商网站取决于当前网络环境，可能无法直连；如内置浏览器无法打开，请开启全局代理或改用「在系统浏览器打开登录」。
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Optional Authorization Code / Stdin Input */}
+            {loginState.phase !== "completed" ? (
+              <View style={styles.formStack}>
+                <Text style={styles.fieldLabel}>
+                  授权码提交（可选：仅当网页授权后提示复制授权码或回调链接时使用）
+                </Text>
+                <View style={styles.codeInputRow}>
+                  <View style={styles.codeInputFlex}>
+                    <TextInput
+                      style={styles.input}
+                      value={loginState.codeInput}
+                      onChangeText={(codeInput) =>
+                        setLoginState((prev) => ({ ...prev, codeInput }))
+                      }
+                      placeholder="粘贴网页返回的授权码或完整回调链接…"
+                      placeholderTextColor={theme.colors.foregroundMuted}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      editable={canSubmitCode}
+                    />
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.primaryBtn}
+                    disabled={!canSubmitCode || !loginState.codeInput.trim()}
+                    onPress={handleSubmitCode}
+                  >
+                    <Icon name="Send" size={14} color={theme.colors.accentForeground} />
+                    <Text style={styles.primaryBtnText}>
+                      {loginInputMutation.isPending ? "提交中…" : "提交授权码"}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            {/* Live Process Output */}
+            <View style={styles.formStack}>
+              <Text style={styles.fieldLabel}>登录实时进度</Text>
+              <View style={styles.logBox}>
+                {loginState.logs.map((line, idx) => (
+                  <Text key={`${idx}-${line.slice(0, 12)}`} style={styles.logLine} selectable>
+                    {line}
+                  </Text>
+                ))}
+              </View>
+            </View>
+
+            {/* Footer Controls */}
+            <View style={styles.actionRow}>
+              {loginState.engineId && loginState.phase !== "completed" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  style={styles.secondaryBtn}
+                  disabled={loginStartMutation.isPending}
+                  onPress={() => {
+                    if (loginState.engineId) {
+                      startInAppLogin(loginState.engineId);
+                    }
+                  }}
+                >
+                  <Icon name="RefreshCw" size={14} color={theme.colors.foreground} />
+                  <Text style={styles.secondaryBtnText}>重新获取链接</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                style={loginState.phase === "completed" ? styles.primaryBtn : styles.secondaryBtn}
+                onPress={() => handleLoginModalOpenChange(false)}
+              >
+                <Text
+                  style={
+                    loginState.phase === "completed"
+                      ? styles.primaryBtnText
+                      : styles.secondaryBtnText
+                  }
+                >
+                  {loginState.phase === "completed" ? "完成并关闭" : "取消 / 关闭"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal.Content>
+      </Modal>
+    </View>
+  );
+}
+
+function EngineCard({
+  engine,
+  theme,
+  styles,
+  busy,
+  canOpenTui,
+  onInstall,
+  onToggleEnable,
+  onLogin,
+  onOpenTui,
+  onOpenDocs,
+}: {
+  engine: EngineStatusView;
+  theme: PluginScreenProps["theme"];
+  styles: ReturnType<typeof useHubStyles>;
+  busy: boolean;
+  canOpenTui: boolean;
+  onInstall: () => void;
+  onToggleEnable: () => void;
+  onLogin: () => void;
+  onOpenTui: () => void;
+  onOpenDocs: () => void;
+}) {
+  const statusColor = engine.installed ? theme.colors.statusSuccess : theme.colors.foregroundMuted;
+  const statusLabel = engine.installing
+    ? "安装中…"
+    : engine.installed
+      ? `${engine.installSource === "managed" ? "已托管安装" : "系统已安装"}${engine.version ? ` v${engine.version}` : ""}`
+      : "未安装";
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.rowBetween}>
+        <View style={styles.headerTextWrap}>
+          <View style={styles.rowInline}>
+            <Text style={styles.cardTitle}>{engine.name}</Text>
+            <View style={[styles.statusBadge, { borderColor: statusColor }]}>
+              <Text style={[styles.statusBadgeText, { color: statusColor }]}>{statusLabel}</Text>
+            </View>
+            <View style={styles.protoBadge}>
+              <Text style={styles.protoBadgeText}>
+                {engine.supportsGatewayEnv ? "支持任意 cc-switch 模型" : "官方订阅直连"}
+              </Text>
+            </View>
+            {engine.paseoStatus === "available" ? (
+              <View style={styles.primaryBadge}>
+                <Text style={styles.primaryBadgeText}>LMP 就绪</Text>
+              </View>
+            ) : null}
+            {engine.installed && engine.authStatus === "logged_in" ? (
+              <View style={[styles.statusBadge, { borderColor: theme.colors.statusSuccess }]}>
+                <Text style={[styles.statusBadgeText, { color: theme.colors.statusSuccess }]}>
+                  官方已登录
+                </Text>
+              </View>
+            ) : null}
+            {engine.installed && engine.authStatus === "logged_out" ? (
+              <View style={styles.warningBadge}>
+                <Text style={styles.warningBadgeText}>未登录官方账号</Text>
+              </View>
+            ) : null}
+          </View>
+          <Text style={styles.mutedSmall}>{engine.tagline}</Text>
+          {engine.authSummary ? (
+            <Text style={styles.mutedSmall}>官方登录状态：{engine.authSummary}</Text>
+          ) : (
+            <Text style={styles.mutedSmall}>{engine.authHint}</Text>
+          )}
+          {engine.binaryPath ? (
+            <Text style={styles.codeText} numberOfLines={1}>
+              路径: {engine.binaryPath}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+
+      <View style={styles.actionRow}>
+        <Pressable
+          accessibilityRole="button"
+          style={styles.primaryBtn}
+          disabled={busy || engine.installing}
+          onPress={onInstall}
+        >
+          <Icon name="Download" size={14} color={theme.colors.accentForeground} />
+          <Text style={styles.primaryBtnText}>
+            {engine.installing
+              ? "安装中…"
+              : engine.installMethod === "manual"
+                ? engine.installed
+                  ? "重新检测并绑定"
+                  : "检测本机安装"
+                : engine.installed
+                  ? "更新 / 重新绑定"
+                  : "一键国内镜像安装"}
+          </Text>
+        </Pressable>
+
+        {engine.installed ? (
+          <Pressable
+            accessibilityRole="button"
+            style={styles.secondaryBtn}
+            disabled={busy}
+            onPress={onLogin}
+          >
+            <Icon name="LogIn" size={14} color={theme.colors.accent} />
+            <Text style={styles.secondaryBtnText}>登录官方账号</Text>
+          </Pressable>
+        ) : null}
+
+        {engine.installed && canOpenTui ? (
+          <Pressable
+            accessibilityRole="button"
+            style={styles.secondaryBtn}
+            disabled={busy}
+            onPress={onOpenTui}
+          >
+            <Icon name="PanelRight" size={14} color={theme.colors.foreground} />
+            <Text style={styles.secondaryBtnText}>高级交互 (TUI)</Text>
+          </Pressable>
+        ) : null}
+
+        {engine.installed && engine.id !== "dsh" ? (
+          <Pressable
+            accessibilityRole="button"
+            style={styles.secondaryBtn}
+            disabled={busy}
+            onPress={onToggleEnable}
+          >
+            <Text style={styles.secondaryBtnText}>
+              {engine.paseoEnabled ? "已启用（点击停用）" : "在 LMP 中启用"}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        <Pressable accessibilityRole="button" style={styles.secondaryBtn} onPress={onOpenDocs}>
+          <Text style={styles.secondaryBtnText}>官方说明</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}

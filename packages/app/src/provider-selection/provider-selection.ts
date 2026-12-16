@@ -25,6 +25,10 @@ export interface ProviderSelectionModelRow {
   isDefault?: boolean;
   /** A previous release, folded behind the current models. */
   legacy?: boolean;
+  /** Origin grouping inside the unified CLI model picker (official subscription vs vendor API vs third-party relay). */
+  sourceGroup?: "official" | "vendor" | "relay";
+  /** Short source badge displayed right beside the model label (e.g. 官方订阅 / 其他厂商 / 第三方中转站). */
+  sourceTag?: string;
 }
 
 function buildModelRowKey(provider: string, modelId: string): string {

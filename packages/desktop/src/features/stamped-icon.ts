@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 // Stamped icons are cached under this version. Bump it when the stamp or the base icon art changes.
-const STAMP_CACHE_VERSION = "v3";
+const STAMP_CACHE_VERSION = "v4";
 
 export const MONOSPACE_FONT_CANDIDATES = [
   "Menlo-Bold",
