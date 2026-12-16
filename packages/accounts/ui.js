@@ -18,14 +18,15 @@ async function api(path, body, method = body ? "POST" : "GET") {
     ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(9000),
   });
+  if (r.status === 401 && path === "email/verify") throw Error("验证码错误或已过期，请重试。");
   if (r.status === 401) reset();
   const data = await r.json();
   if (!r.ok)
     throw Error(
       {
-        503: "微信登录尚未开放，请稍后重试。",
-        401: "登录已失效，请重新扫码。",
-        410: "二维码已失效，请重新生成。",
+        503: "邮箱服务尚未开通，请稍后再试。",
+        401: "登录已失效，请重新验证。",
+        502: "邮件发送失败，请稍后再试。",
         429: "请求较多，请稍后重试。",
       }[r.status] || "请求未完成，请重试。",
     );
@@ -36,7 +37,7 @@ async function show() {
   el("panel").hidden = false;
   el("login").hidden = true;
   el("plan").textContent =
-    "微信账号 · " + { free: "免费版", pro: "专业版", business: "企业版" }[me.plan];
+    "邮箱账号 · " + { free: "免费版", pro: "专业版", business: "企业版" }[me.plan];
   const { devices } = await api("devices");
   say("");
   el("devices").replaceChildren();
@@ -75,49 +76,47 @@ el("logout").addEventListener("click", async () => {
     say(e.message);
   }
 });
-el("start").addEventListener("click", async () => {
-  const label = el("label").value.trim();
-  if (!label) return say("请填写设备名称。");
-  el("start").disabled = el("label").disabled = true;
-  say("正在获取二维码…");
+el("send").addEventListener("click", async () => {
+  const btn = el("send");
+  if (!el("email").reportValidity()) return;
+  btn.disabled = true;
+  say("正在发送…");
   try {
-    const { url, state, verifier, expiresAt } = await api("web/start", { label });
-    const frame = el("qr");
-    say("请用微信扫一扫，二维码过期后可重新生成。");
-    const code = await new Promise((resolve, reject) => {
-      function finish(value) {
-        window.removeEventListener("message", receive);
-        clearTimeout(timer);
-        if (value) resolve(value);
-        else reject(new Error("授权已取消或已过期，请重新扫码。"));
+    await api("email/send", { email: el("email").value.trim() });
+    say("验证码已发送，5 分钟内有效。请检查收件箱和垃圾邮件。");
+    el("code").focus();
+    let left = 60;
+    btn.textContent = "60 秒后重新发送";
+    const timer = setInterval(() => {
+      left--;
+      btn.textContent = left + " 秒后重新发送";
+      if (left <= 0) {
+        clearInterval(timer);
+        btn.textContent = "重新发送";
+        btn.disabled = false;
       }
-      function receive(event) {
-        if (
-          event.source === frame.contentWindow &&
-          event.origin === location.origin &&
-          event.data?.state === state
-        )
-          finish(event.data.code);
-      }
-      const timer = setTimeout(
-        () => finish(null),
-        Math.min(300000, Math.max(0, expiresAt - Date.now())),
-      );
-      window.addEventListener("message", receive);
-      frame.hidden = false;
-      frame.src = url;
-    });
-    say("正在确认微信身份…");
-    const result = await api("web/finish", { state, verifier, code });
+    }, 1000);
+  } catch (e) {
+    btn.disabled = false;
+    say(e.message);
+  }
+});
+el("start").addEventListener("click", async () => {
+  if (!el("email").reportValidity()) return;
+  const code = el("code").value.trim(),
+    label = el("label").value.trim();
+  if (!/^\d{6}$/.test(code) || !label) return say("请填写 6 位验证码和设备名称。");
+  el("start").disabled = true;
+  try {
+    const result = await api("email/verify", { email: el("email").value.trim(), code, label });
     token = result.token;
     sessionStorage.setItem("lmpAccount", token);
+    el("code").value = "";
     await show();
   } catch (e) {
     say(e.message);
   } finally {
-    el("qr").hidden = true;
-    el("qr").removeAttribute("src");
-    el("start").disabled = el("label").disabled = false;
+    el("start").disabled = false;
   }
 });
 if (token) show().catch((e) => say(e.message));

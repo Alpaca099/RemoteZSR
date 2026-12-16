@@ -123,7 +123,7 @@ function buildApplicationMenuTemplate(
             label: "LMP 账号",
             submenu: [
               {
-                label: "微信登录与设备管理",
+                label: "账号登录与设备管理",
                 accelerator: "Ctrl+Alt+L",
                 click: openAccountCenter,
               },

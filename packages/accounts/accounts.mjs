@@ -1,3 +1,4 @@
+import { randomInt, createHmac, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 const assets = new Map(
   ["index.html", "ui.js", "qr.js"].map((f) => [
@@ -20,7 +21,7 @@ function days(n) {
 }
 export function accounts(
   path,
-  { now = Date.now, appId, secret, webId, webSecret, request = globalThis.fetch } = {},
+  { now = Date.now, appId, secret, sendMail, webId, webSecret, request = globalThis.fetch } = {},
 ) {
   const db = new DatabaseSync(path);
   db.exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
@@ -51,7 +52,7 @@ export function accounts(
   const audit = (uid, event) => run("INSERT INTO audit VALUES(?,?,?)", now(), uid, event);
   const profile = (u) => ({
     id: u.id,
-    provider: "wechat",
+    provider: u.name?.startsWith("mail:") ? "email" : "wechat",
     createdAt: u.created,
     plan: u.expires > now() ? u.plan : "free",
     planExpiresAt: u.expires || null,
@@ -117,6 +118,93 @@ export function accounts(
     }
     return { token, expiresAt, user: profile(u), deviceId };
   }
+  const mailChallenges = new Map();
+  const mailKey = randomBytes(32);
+  function proof(key, code) {
+    return createHmac("sha256", mailKey)
+      .update(key + ":" + code)
+      .digest();
+  }
+  async function emailLogin(data, send, ip) {
+    if (typeof data.email !== "string") fail(400, "invalid_email");
+    const email = data.email.trim().toLowerCase();
+    if (
+      email.length > 254 ||
+      !/^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(email) ||
+      email.split("@")[0].length > 64
+    )
+      fail(400, "invalid_email");
+    if (!sendMail) fail(503, "mail_unconfigured");
+    const key = digest(email);
+    const time = now();
+    for (const [id, c] of mailChallenges) if (c.expiry <= time) mailChallenges.delete(id);
+    const entry = mailChallenges.get(key);
+    if (send) {
+      limit("send:" + ip, 10);
+      if (entry && time < entry.retry) fail(429, "cooldown");
+      if (mailChallenges.size >= 1000) fail(429, "busy");
+      const bucket = String(Math.floor(time / day));
+      run("CREATE TABLE IF NOT EXISTS mail_usage(day TEXT PRIMARY KEY,count INTEGER NOT NULL)");
+      run("DELETE FROM mail_usage WHERE day < ?", String(Number(bucket) - 2));
+      const used = run(
+        "INSERT INTO mail_usage VALUES(?,1) ON CONFLICT(day) DO UPDATE SET count=count+1 WHERE count<95",
+        bucket,
+      );
+      if (!used.changes) fail(429, "quota");
+      const code = String(randomInt(100000, 1000000));
+      const record = {
+        hash: proof(key, code),
+        expiry: time + 300000,
+        retry: time + 60000,
+        left: 5,
+        ready: false,
+      };
+      mailChallenges.set(key, record);
+      try {
+        await sendMail(email, code);
+        record.ready = true;
+      } catch {
+        fail(502, "mail_failed");
+      }
+      return { ok: true, retryAfter: 60 };
+    }
+    if (
+      typeof data.label !== "string" ||
+      !data.label.trim() ||
+      data.label.length > 40 ||
+      /[\x00-\x1f]/.test(data.label)
+    )
+      fail(400, "invalid_label");
+    if (
+      !entry?.ready ||
+      entry.left <= 0 ||
+      typeof data.code !== "string" ||
+      !/^\d{6}$/.test(data.code)
+    )
+      fail(401, "invalid_code");
+    entry.left--;
+    if (!timingSafeEqual(entry.hash, proof(key, data.code))) fail(401, "invalid_code");
+    mailChallenges.delete(key);
+    return tx(() => {
+      const name = "mail:" + key;
+      let u = get("SELECT * FROM users WHERE name=?", name);
+      if (!u) {
+        const id = randomUUID();
+        run(
+          "INSERT INTO users(id,name,salt,hash,created) VALUES(?,?,?,?,?)",
+          id,
+          name,
+          "",
+          "",
+          time,
+        );
+        audit(id, "email_created");
+        u = get("SELECT * FROM users WHERE id=?", id);
+      }
+      if (u.disabled) fail(403, "disabled");
+      return issue(u, "desktop", data.label.trim());
+    });
+  }
   const pending = new Map();
   async function route(req) {
     const route = req.method + " " + req.url;
@@ -125,6 +213,8 @@ export function accounts(
       return { status: "ok" };
     }
 
+    const emailSend = route === "POST /v1/email/send";
+    const emailVerify = route === "POST /v1/email/verify";
     const webStart = route === "POST /v1/web/start";
     const webFinish = route === "POST /v1/web/finish";
     const remove = /^DELETE \/v1\/devices\/([0-9a-f-]{36})$/.exec(route);
@@ -133,16 +223,25 @@ export function accounts(
       poll = route === "POST /v1/desktop/poll",
       approve = route === "POST /v1/desktop/approve";
     if (
-      ![webStart, webFinish, login, start, poll, approve, remove, route === "GET /v1/devices"].some(
-        Boolean,
-      ) &&
+      ![
+        emailSend,
+        emailVerify,
+        webStart,
+        webFinish,
+        login,
+        start,
+        poll,
+        approve,
+        remove,
+        route === "GET /v1/devices",
+      ].some(Boolean) &&
       !["GET /v1/me", "POST /v1/logout", "POST /v1/logout-all"].includes(route)
     )
       fail(404, "not_found");
     const ip = req.socket.remoteAddress;
     limit("all:" + ip, 240);
     let key, u;
-    if (!webStart && !webFinish && !login && !start && !poll) {
+    if (!emailSend && !emailVerify && !webStart && !webFinish && !login && !start && !poll) {
       const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? "");
       if (!match) fail(401, "unauthorized");
       key = digest(match[1]);
@@ -202,6 +301,7 @@ export function accounts(
       fail(400, "invalid_json");
     }
     if (!data || Array.isArray(data) || typeof data !== "object") fail(400, "invalid_json");
+    if (emailSend || emailVerify) return emailLogin(data, emailSend, ip);
     if (webStart || webFinish) {
       if (!webId || !webSecret) fail(503, "wechat_web_unconfigured");
       for (const [key, value] of pending) if (value.expiry <= now()) pending.delete(key);

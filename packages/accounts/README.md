@@ -1,6 +1,14 @@
-# LMP 微信账号服务
+# LMP 邮箱验证码登录
 
-Node.js 26+，面向自有微信小程序和 LMP 桌面端。使用 SQLite。客户登录只接受后端验证过的微信身份，不提供用户名、密码或邀请码认证。10 组模拟微信接口集成测试通过。
+桌面账号中心使用邮箱验证码。小程序保留微信接口，邮箱账号独立创建，不自动继承微信会员或设备。
+
+在 Resend 验证发信域名并创建仅发信的 API Key。在服务器 /etc/lmp/accounts.env 设置 LMP_RESEND_KEY 与 LMP_MAIL_FROM（已验证域名的发件地址），重启 lmp-accounts。不配置时返回 503。不要向聊天、客户端、日志或仓库发送密钥。
+
+POST /v1/email/send 接收 JSON 字段 email。验证码 5 分钟有效，每个邮箱 60 秒后可再次发送，每个验证码最多验证 5 次。服务每日最多尝试发信 95 次，按 UTC 日期统计。重启后旧验证码失效。
+
+POST /v1/email/verify 接收 email、code（6 位数字字符串）与 label（设备名）。成功返回 token、expiresAt、deviceId 和 user。首次登录创建账号。设备管理、会员查询和退出接口沿用已有定义。验证码只在内存中保存带密钥的摘要。发信测试使用模拟服务。
+
+## 兼容微信接口说明
 
 ## 部署配置
 
@@ -33,9 +41,7 @@ LMP token 有效 7 天，可重新登录续期。微信 code 仅用一次，摘�
 
 微信错误码 40029/40163 映射 401，45011 映射 429，微信故障返回 502，缺少 AppID 或 Secret 返回 503。Token 在数据库中仅保存 SHA-256 摘要。
 
-## 桌面端直接微信扫码
-
-桌面端按 Ctrl + Alt + L 打开账号中心。使用手机微信扫一扫，直接确认网站应用登录。小程序不参与该流程。
+## 已停用的桌面微信入口（保留兼容接口）
 
 在微信开放平台配置网站应用，回调域名为 api.letmeplay.cn，当前回调地址为 https://api.letmeplay.cn:8446/v1/web/callback 。需在正式应用核验该端口和回调。仅在服务器 /etc/lmp/accounts.env 内配置 LMP_WX_WEB_APPID 和 LMP_WX_WEB_SECRET，重启 lmp-accounts 后生效。小程序的 LMP_WX_APPID 和 LMP_WX_SECRET 独立配置。网站和小程序绑定到同一开放平台账号，双方提供相同 UnionID 时共用用户。已存在的两个不同用户不会自动合并。
 

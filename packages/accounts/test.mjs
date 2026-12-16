@@ -9,6 +9,7 @@ async function setup(t, overrides = {}) {
     now: () => time,
     webId: "wx-site",
     webSecret: "test-secret",
+    sendMail: overrides.sendMail,
     appId: "wx-test",
     secret: "never-client",
     request: async (url) => {
@@ -213,4 +214,54 @@ test("website login rejects invalid codes and expired browser approvals", async 
   const b = await call("web/start", { label: "PC" });
   advance(1);
   await call("web/finish", { ...b, code: "ok" }, null, 410);
+});
+test("email verification, replay, stable identity, revocation and expiry", async (t) => {
+  let pin;
+  const { call, advance } = await setup(t, {
+    sendMail: async (email, code) => {
+      assert.equal(email, "user@qq.com");
+      pin = code;
+    },
+  });
+  const email = "User@qq.com",
+    label = "PC";
+  const send = () => call("email/send", { email });
+  const verify = (status = 200) => call("email/verify", { email, label, code: pin }, null, status);
+  const r = await send();
+  assert(!JSON.stringify(r).includes(pin));
+  await call("email/send", { email }, null, 429);
+  const a = await verify();
+  assert.equal(a.user.provider, "email");
+  await verify(401);
+  await call("devices/" + a.deviceId, null, a.token);
+  await call("me", null, a.token, 401);
+  advance(1);
+  await send();
+  advance(1);
+  await verify(401);
+  await send();
+  assert.equal((await verify()).user.id, a.user.id);
+});
+test("email rejects unconfigured, failed delivery, wrong addresses and excessive guesses", async (t) => {
+  const email = "lmp@example.org",
+    label = "test";
+  const off = await setup(t);
+  await off.call("email/send", { email }, null, 503);
+  const broken = await setup(t, {
+    sendMail: async () => {
+      throw Error("offline");
+    },
+  });
+  await broken.call("email/send", { email }, null, 502);
+  let code;
+  const { call } = await setup(t, {
+    sendMail: async (_, v) => {
+      code = v;
+    },
+  });
+  await call("email/send", { email });
+  await call("email/verify", { email: "other@example.org", code, label }, null, 401);
+  for (let i = 0; i < 5; i++)
+    await call("email/verify", { email, label, code: "000000" }, null, 401);
+  await call("email/verify", { email, label, code }, null, 401);
 });
