@@ -6,8 +6,7 @@ import { useRouter } from "expo-router";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import QrCode from "lucide-react-native/icons/qr-code";
 import Link2 from "lucide-react-native/icons/link-2";
-import ClipboardPaste from "lucide-react-native/icons/clipboard-paste";
-import ExternalLink from "lucide-react-native/icons/external-link";
+import KeyRound from "lucide-react-native/icons/key-round";
 import Settings from "lucide-react-native/icons/settings";
 import Terminal from "lucide-react-native/icons/terminal";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,9 +16,8 @@ import { resolveAppVersion } from "@/utils/app-version";
 import { formatVersionWithPrefix } from "@/desktop/updates/desktop-updates";
 import { buildNewWorkspaceRoute } from "@/utils/host-routes";
 import { PaseoLogo } from "@/components/icons/paseo-logo";
-import { openExternalUrl } from "@/utils/open-external-url";
 import { isFdroidBuild } from "@/constants/build-profile";
-import { isWeb, isNative } from "@/constants/platform";
+import { isWeb } from "@/constants/platform";
 import { isElectronRuntime } from "@/desktop/host";
 
 interface WelcomeAction {
@@ -51,10 +49,21 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
     alignItems: "center",
   },
+  logoBadge: {
+    width: 96,
+    height: 96,
+    borderRadius: 24,
+    backgroundColor: theme.colors.surface1,
+    borderWidth: 1,
+    borderColor: theme.colors.accent,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: theme.spacing[6],
+  },
   title: {
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.medium,
+    fontSize: theme.fontSize.xl,
+    fontWeight: theme.fontWeight.bold,
     textAlign: "center",
   },
   subtitle: {
@@ -65,7 +74,7 @@ const styles = StyleSheet.create((theme) => ({
   copyBlock: {
     alignItems: "center",
     gap: theme.spacing[2],
-    marginBottom: theme.spacing[12],
+    marginBottom: theme.spacing[8],
   },
   actions: {
     width: "100%",
@@ -94,17 +103,6 @@ const styles = StyleSheet.create((theme) => ({
   },
   actionTextPrimary: {
     color: theme.colors.accentForeground,
-  },
-  setupLink: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-  },
-  setupLinkText: {
-    color: theme.colors.accent,
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.medium,
   },
   versionLabel: {
     color: theme.colors.foregroundMuted,
@@ -179,10 +177,6 @@ export function WelcomeScreen() {
     [router],
   );
 
-  const handleOpenPaseoSite = useCallback(() => {
-    void openExternalUrl("https://paseo.sh");
-  }, []);
-
   const handleOpenSettings = useCallback(() => {
     router.push("/settings");
   }, [router]);
@@ -196,28 +190,36 @@ export function WelcomeScreen() {
     isWeb || isFdroidBuild
       ? [
           {
-            key: "direct-connection",
-            label: t("pairing.connectionMethods.direct.title"),
-            testID: "welcome-direct-connection",
-            primary: true,
-            icon: Link2,
-            onPress: handleOpenDirect,
-          },
-          {
             key: "paste-pairing-link",
             label: t("pairing.connectionMethods.pasteLink.title"),
             testID: "welcome-paste-pairing-link",
-            primary: false,
-            icon: ClipboardPaste,
+            primary: true,
+            icon: KeyRound,
             onPress: handleOpenPasteLink,
+          },
+          {
+            key: "direct-connection",
+            label: t("pairing.connectionMethods.direct.title"),
+            testID: "welcome-direct-connection",
+            primary: false,
+            icon: Link2,
+            onPress: handleOpenDirect,
           },
         ]
       : [
           {
+            key: "paste-pairing-link",
+            label: t("pairing.connectionMethods.pasteLink.title"),
+            testID: "welcome-paste-pairing-link",
+            primary: true,
+            icon: KeyRound,
+            onPress: handleOpenPasteLink,
+          },
+          {
             key: "scan-qr",
             label: t("pairing.connectionMethods.scanQr.title"),
             testID: "welcome-scan-qr",
-            primary: true,
+            primary: false,
             icon: QrCode,
             onPress: handleScanQr,
           },
@@ -228,14 +230,6 @@ export function WelcomeScreen() {
             primary: false,
             icon: Link2,
             onPress: handleOpenDirect,
-          },
-          {
-            key: "paste-pairing-link",
-            label: t("pairing.connectionMethods.pasteLink.title"),
-            testID: "welcome-paste-pairing-link",
-            primary: false,
-            icon: ClipboardPaste,
-            onPress: handleOpenPasteLink,
           },
         ];
 
@@ -264,16 +258,12 @@ export function WelcomeScreen() {
         testID="welcome-screen"
       >
         <View style={styles.content}>
-          <PaseoLogo size={96} />
+          <View style={styles.logoBadge}>
+            <PaseoLogo size={68} color={theme.colors.foreground} />
+          </View>
           <View style={styles.copyBlock}>
             <Text style={styles.title}>{t("onboarding.title")}</Text>
             <Text style={styles.subtitle}>{t("onboarding.subtitle")}</Text>
-            {isNative ? (
-              <Pressable style={styles.setupLink} onPress={handleOpenPaseoSite}>
-                <Text style={styles.setupLinkText}>paseo.sh</Text>
-                <ExternalLink size={14} color={theme.colors.accent} />
-              </Pressable>
-            ) : null}
           </View>
 
           <View style={styles.actions}>

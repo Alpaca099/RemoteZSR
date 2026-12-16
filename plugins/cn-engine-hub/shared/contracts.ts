@@ -21,6 +21,13 @@ export const ROUTE_TARGET_AUTO = "auto";
 // Plugin Settings
 // ---------------------------------------------------------------------------
 
+export const MobileRelayModeSchema = z.enum([
+  "lan_direct",
+  "public_reverse_proxy",
+  "outbound_wss_tunnel",
+]);
+export type MobileRelayMode = z.infer<typeof MobileRelayModeSchema>;
+
 export const hubSettings = defineSettings({
   id: "hub",
   scope: "host",
@@ -36,6 +43,15 @@ export const hubSettings = defineSettings({
     noProxy: z.string().default("127.0.0.1,localhost,::1"),
     circuitBreakerThreshold: z.number().int().min(1).max(20).default(3),
     circuitBreakerCooldownSec: z.number().int().min(5).max(600).default(60),
+    mobileBridgeEnabled: z.boolean().default(true),
+    mobileBridgePort: z.number().int().min(1024).max(65535).default(18766),
+    // [COWORKER-RELAY-HANDOFF] Switch between LAN direct, HTTPS reverse proxy (frp/nginx),
+    // or PC-outbound WSS tunnel to your own ICP-filed relay server. See docs/SERVER_RELAY_HANDOFF.md
+    mobileRelayMode: MobileRelayModeSchema.default("lan_direct"),
+    mobilePublicUrl: z.string().default(""),
+    mobileRelayServerUrl: z.string().default(""),
+    // [COWORKER-PAIR-CODE-HANDOFF] Cloud 6-digit pair-code backend URL (POST/GET/DELETE /v1/pair-codes)
+    pairCodeServiceUrl: z.string().default(""),
   }),
 });
 
@@ -531,6 +547,22 @@ export const syncSessionRouteRpc = defineRpc({
   }),
 });
 
+export const recoverSessionRpc = defineRpc({
+  name: "session.recover",
+  input: z.object({
+    agentId: z.string().min(1),
+    routeTarget: z.string().optional(),
+    resendLastPrompt: z.boolean().optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    action: z.string(),
+    routeTarget: z.string().nullable(),
+    resentText: z.string().nullable(),
+    message: z.string(),
+  }),
+});
+
 export const installEngineRpc = defineRpc({
   name: "engine.install",
   input: z.object({
@@ -632,6 +664,77 @@ export const closeTuiRpc = defineRpc({
   output: z.object({
     ok: z.boolean(),
   }),
+});
+
+export const MobileBridgeStatusSchema = z.object({
+  running: z.boolean(),
+  port: z.number().int(),
+  hostName: z.string(),
+  lanIps: z.array(z.string()),
+  primaryUrl: z.string(),
+  wsUrl: z.string(),
+  pairingUrl: z.string(),
+  tokenMasked: z.string(),
+  tokenFull: z.string(),
+  connectedClients: z.number().int(),
+  relayMode: MobileRelayModeSchema,
+  relayConnected: z.boolean(),
+  relayPublicUrl: z.string().nullable(),
+  relayMessage: z.string(),
+  qrSize: z.number().int(),
+  qrRows: z.array(z.string()),
+  lastError: z.string().nullable(),
+});
+export type MobileBridgeStatus = z.infer<typeof MobileBridgeStatusSchema>;
+
+export const getMobileBridgeStatusRpc = defineRpc({
+  name: "mobile.status",
+  input: z.object({
+    preferredIp: z.string().optional(),
+  }),
+  output: MobileBridgeStatusSchema,
+});
+
+export const rotateMobileTokenRpc = defineRpc({
+  name: "mobile.rotate_token",
+  input: z.object({}),
+  output: MobileBridgeStatusSchema,
+});
+
+export const PairCodeStatusSchema = z.object({
+  code: z.string(),
+  expiresAt: z.number(),
+  ttlSeconds: z.number().int(),
+  serviceMode: z.enum(["cloud_backend", "local_dev"]),
+  serviceUrl: z.string(),
+  nativeOfferReady: z.boolean(),
+  nativeOfferUrl: z.string().nullable(),
+  nativeDirectEndpoints: z.array(z.string()),
+  consumed: z.boolean(),
+  lastError: z.string().nullable(),
+});
+export type PairCodeStatus = z.infer<typeof PairCodeStatusSchema>;
+
+export const getPairCodeRpc = defineRpc({
+  name: "mobile.get_pair_code",
+  input: z.object({
+    preferredIp: z.string().optional(),
+  }),
+  output: PairCodeStatusSchema,
+});
+
+export const refreshPairCodeRpc = defineRpc({
+  name: "mobile.refresh_pair_code",
+  input: z.object({
+    preferredIp: z.string().optional(),
+  }),
+  output: PairCodeStatusSchema,
+});
+
+export const revokePairCodeRpc = defineRpc({
+  name: "mobile.revoke_pair_code",
+  input: z.object({}),
+  output: z.object({ ok: z.boolean() }),
 });
 
 export const engineInstallLogsSub = defineSubscription({

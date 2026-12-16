@@ -38,6 +38,7 @@ export interface StoredModelRoute {
 export interface HubState {
   version: 1;
   gatewayToken: string;
+  mobileBridgeToken: string;
   routes: StoredModelRoute[];
   activeOpenaiRouteId: string | null;
   activeAnthropicRouteId: string | null;
@@ -201,6 +202,7 @@ function defaultState(): HubState {
   return {
     version: 1,
     gatewayToken: `cnhub-${randomBytes(18).toString("hex")}`,
+    mobileBridgeToken: `lmp_${randomBytes(18).toString("hex")}`,
     routes: [],
     activeOpenaiRouteId: null,
     activeAnthropicRouteId: null,
@@ -232,12 +234,15 @@ export class HubStore {
     try {
       const raw = JSON.parse(readFileSync(this.statePath, "utf8")) as Partial<HubState>;
       const base = defaultState();
+      const hadMobileToken =
+        typeof raw.mobileBridgeToken === "string" && raw.mobileBridgeToken.length >= 12;
       const loaded: HubState = {
         version: 1,
         gatewayToken:
           typeof raw.gatewayToken === "string" && raw.gatewayToken.length >= 12
             ? raw.gatewayToken
             : base.gatewayToken,
+        mobileBridgeToken: hadMobileToken ? raw.mobileBridgeToken! : base.mobileBridgeToken,
         routes: Array.isArray(raw.routes) ? raw.routes.map((r, i) => hydrateRoute(r, i)) : [],
         activeOpenaiRouteId:
           typeof raw.activeOpenaiRouteId === "string" ? raw.activeOpenaiRouteId : null,
@@ -250,6 +255,9 @@ export class HubStore {
         lastSyncSummary: typeof raw.lastSyncSummary === "string" ? raw.lastSyncSummary : null,
       };
       this.reconcileActiveRoutes(loaded);
+      if (!hadMobileToken) {
+        this.persist(loaded);
+      }
       return loaded;
     } catch {
       const fallback = defaultState();
@@ -296,6 +304,16 @@ export class HubStore {
 
   getState(): Readonly<HubState> {
     return this.state;
+  }
+
+  getMobileBridgeToken(): string {
+    return this.state.mobileBridgeToken;
+  }
+
+  rotateMobileBridgeToken(): string {
+    this.state.mobileBridgeToken = `lmp_${randomBytes(18).toString("hex")}`;
+    this.persist(this.state);
+    return this.state.mobileBridgeToken;
   }
 
   getOrderedRoutes(): StoredModelRoute[] {

@@ -7,9 +7,14 @@ const appNodeModulesRoot = path.resolve(projectRoot, "node_modules");
 const appSrcRoot = path.resolve(projectRoot, "src");
 const isWatchdogBuild = process.env.PASEO_WATCHDOG_BUILD === "1";
 const isFdroidBuild = process.env.PASEO_FDROID_BUILD === "1";
+const isCnAndroidBuild = process.env.LMP_CN_ANDROID === "1";
 const isWebProfilingBuild = process.env.PASEO_WEB_PROFILING === "1";
 const fdroidModuleOverrides = {
   "expo-camera": path.resolve(appSrcRoot, "fdroid/expo-camera.tsx"),
+  "expo-notifications": path.resolve(appSrcRoot, "fdroid/expo-notifications.ts"),
+};
+// China GMS-free Android builds keep expo-camera (QR scanning) while shimming Firebase notifications.
+const cnAndroidModuleOverrides = {
   "expo-notifications": path.resolve(appSrcRoot, "fdroid/expo-notifications.ts"),
 };
 const customWebPlatform = (process.env.PASEO_WEB_PLATFORM ?? "")
@@ -125,6 +130,9 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   }
   if (isFdroidBuild && platform === "android" && fdroidModuleOverrides[moduleName]) {
     return resolveWithCustomWebOverlay(context, fdroidModuleOverrides[moduleName], platform);
+  }
+  if (isCnAndroidBuild && platform === "android" && cnAndroidModuleOverrides[moduleName]) {
+    return resolveWithCustomWebOverlay(context, cnAndroidModuleOverrides[moduleName], platform);
   }
 
   return resolveWithCustomWebOverlay(context, moduleName, platform);

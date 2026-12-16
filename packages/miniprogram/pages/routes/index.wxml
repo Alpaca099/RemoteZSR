@@ -1,0 +1,225 @@
+<view class="page-wrap">
+  <view class="card empty-state" wx:if="{{!hasHost}}">
+    <text class="title-md">请先连接电脑端 LMP</text>
+    <text class="text-muted">连接电脑后可远程管理 DeepSeek / 智谱 / Kimi / 第三方中转站线路</text>
+    <button class="btn btn-primary" bindtap="onOpenConnect">去扫码连接</button>
+  </view>
+
+  <block wx:else>
+    <!-- Gateway Status Card -->
+    <view class="card">
+      <view class="row-between">
+        <view class="row">
+          <text class="dot {{gateway && gateway.running ? 'dot-online' : 'dot-offline'}}"></text>
+          <text class="title-md">cc-switch 本地跨协议网关</text>
+        </view>
+        <text class="badge {{gateway && gateway.running ? 'badge-success' : 'badge-warn'}}">
+          {{gateway && gateway.running ? '运行中 :' + gateway.port : '未启动'}}
+        </text>
+      </view>
+      <text class="text-xs" style="display: block; margin-top: 8rpx;">
+        支持 Anthropic ↔ OpenAI 自动协议转换、对话级隔离、多线路容灾；添加后直接在新建对话模型列表中出现。
+      </text>
+      <view class="row-wrap" style="margin-top: 16rpx;">
+        <button class="btn btn-primary btn-sm" bindtap="onOpenAddForm">+ 添加 API 线路</button>
+        <button class="btn btn-secondary btn-sm" bindtap="onSyncConfigs" loading="{{syncing}}">
+          同步原生配置
+        </button>
+      </view>
+    </view>
+
+    <view class="card" wx:if="{{errorMsg}}">
+      <text class="text-danger">{{errorMsg}}</text>
+    </view>
+
+    <!-- Route List -->
+    <view class="card empty-state" wx:if="{{!loading && routes.length === 0}}">
+      <text class="title-md">还没有配置第三方 API 线路</text>
+      <text class="text-muted">点击上方「+ 添加 API 线路」，内置 DeepSeek / 智谱 / Kimi / 阿里云百炼 / 硅基流动一键预设</text>
+    </view>
+
+    <view class="card" wx:for="{{routes}}" wx:key="id">
+      <view class="row-between">
+        <text class="title-md ellipsis flex-1">{{item.name}}</text>
+        <view class="row" style="gap: 8rpx;">
+          <text class="badge badge-accent" wx:if="{{item.id === activeOpenaiRouteId || item.id === activeAnthropicRouteId}}">
+            默认主线
+          </text>
+          <text class="badge">{{item.sourceCategory === 'relay' ? '第三方中转站' : '其他厂商'}}</text>
+        </view>
+      </view>
+
+      <view class="row-wrap" style="margin-top: 10rpx;">
+        <text class="badge">{{item.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI'}}</text>
+        <text class="badge {{item.hasApiKey ? 'badge-success' : 'badge-warn'}}">
+          {{item.hasApiKey ? item.apiKeyMasked : '未填 Key'}}
+        </text>
+        <text class="badge" wx:if="{{item.lastLatencyMs}}">{{item.lastLatencyMs}}ms</text>
+      </view>
+
+      <text class="text-xs ellipsis" style="display: block; margin-top: 10rpx;">{{item.baseUrl}}</text>
+      <text class="text-xs" style="display: block; margin-top: 6rpx;">
+        模型：{{item.modelsText}}
+      </text>
+
+      <view class="row-wrap" style="margin-top: 16rpx;">
+        <button
+          class="btn btn-secondary btn-sm"
+          loading="{{testingId === item.id}}"
+          bindtap="onTestRoute"
+          data-id="{{item.id}}"
+        >
+          测速
+        </button>
+        <button class="btn btn-secondary btn-sm" bindtap="onActivateRoute" data-id="{{item.id}}">
+          设为主线
+        </button>
+        <button class="btn btn-secondary btn-sm" bindtap="onEditRoute" data-id="{{item.id}}">
+          编辑
+        </button>
+        <button
+          class="btn btn-danger btn-sm"
+          bindtap="onDeleteRoute"
+          data-id="{{item.id}}"
+          data-name="{{item.name}}"
+        >
+          删除
+        </button>
+      </view>
+    </view>
+
+    <!-- Recent Gateway Request Logs -->
+    <view class="card" wx:if="{{recentLogs.length > 0}}">
+      <text class="title-md" style="display: block; margin-bottom: 12rpx;">最近网关转发记录</text>
+      <view class="log-item" wx:for="{{recentLogs}}" wx:key="id">
+        <view class="row-between">
+          <text class="text-xs ellipsis flex-1">{{item.routeName}} · {{item.resolvedModel}}</text>
+          <text class="text-xs {{item.error ? 'text-danger' : 'text-success'}}">
+            {{item.statusCode || 'ERR'}} · {{item.latencyMs}}ms
+          </text>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <!-- Add / Edit Route Bottom Sheet -->
+  <view class="sheet-mask" wx:if="{{formOpen}}" bindtap="onCloseForm">
+    <view class="sheet-panel" catchtap="noop">
+      <view class="row-between">
+        <text class="title-lg">{{formId ? '编辑 API 线路' : '添加 API 线路'}}</text>
+        <text class="text-muted" bindtap="onCloseForm">取消</text>
+      </view>
+
+      <scroll-view class="sheet-scroll" scroll-y="true">
+        <view class="field-group" wx:if="{{!formId && presets.length > 0}}">
+          <text class="field-label">国内厂商 / 中转预设（点选自动填充）</text>
+          <view class="row-wrap">
+            <view
+              class="chip"
+              wx:for="{{presets}}"
+              wx:key="id"
+              bindtap="onApplyPreset"
+              data-id="{{item.id}}"
+            >
+              {{item.name}}
+            </view>
+          </view>
+        </view>
+
+        <view class="field-group">
+          <text class="field-label">线路名称</text>
+          <input
+            class="input-box"
+            placeholder="例如 DeepSeek 官方"
+            value="{{formName}}"
+            data-field="formName"
+            bindinput="onFieldInput"
+          />
+        </view>
+
+        <view class="field-group">
+          <text class="field-label">来源分组（决定新建对话时的模型列表分组）</text>
+          <view class="row-wrap">
+            <view
+              class="chip {{formCategory === 'vendor' ? 'chip-active' : ''}}"
+              bindtap="onSetCategory"
+              data-val="vendor"
+            >
+              其他厂商 API
+            </view>
+            <view
+              class="chip {{formCategory === 'relay' ? 'chip-active' : ''}}"
+              bindtap="onSetCategory"
+              data-val="relay"
+            >
+              第三方中转站
+            </view>
+          </view>
+        </view>
+
+        <view class="field-group">
+          <text class="field-label">上游协议</text>
+          <view class="row-wrap">
+            <view
+              class="chip {{formProtocol === 'openai' ? 'chip-active' : ''}}"
+              bindtap="onSetProtocol"
+              data-val="openai"
+            >
+              OpenAI 兼容
+            </view>
+            <view
+              class="chip {{formProtocol === 'anthropic' ? 'chip-active' : ''}}"
+              bindtap="onSetProtocol"
+              data-val="anthropic"
+            >
+              Anthropic 兼容
+            </view>
+          </view>
+        </view>
+
+        <view class="field-group">
+          <text class="field-label">API Base URL</text>
+          <input
+            class="input-box"
+            placeholder="https://api.deepseek.com/v1"
+            value="{{formBaseUrl}}"
+            data-field="formBaseUrl"
+            bindinput="onFieldInput"
+          />
+        </view>
+
+        <view class="field-group">
+          <text class="field-label">可用模型列表（逗号分隔，第一个为默认模型）</text>
+          <input
+            class="input-box"
+            placeholder="deepseek-chat, deepseek-reasoner"
+            value="{{formModelsText}}"
+            data-field="formModelsText"
+            bindinput="onFieldInput"
+          />
+        </view>
+
+        <view class="field-group">
+          <text class="field-label">API Key{{formId ? '（留空则保留原密钥）' : ''}}</text>
+          <input
+            class="input-box"
+            placeholder="sk-..."
+            value="{{formApiKey}}"
+            data-field="formApiKey"
+            bindinput="onFieldInput"
+          />
+        </view>
+      </scroll-view>
+
+      <button
+        class="btn btn-primary btn-block"
+        style="margin-top: 16rpx;"
+        loading="{{saving}}"
+        disabled="{{saving}}"
+        bindtap="onSaveRoute"
+      >
+        保存线路
+      </button>
+    </view>
+  </view>
+</view>

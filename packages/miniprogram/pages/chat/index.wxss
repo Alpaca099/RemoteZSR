@@ -1,0 +1,229 @@
+.chat-root {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: #181615;
+}
+
+.chat-topbar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16rpx 24rpx;
+  background: #121110;
+  border-bottom: 1rpx solid #2c2723;
+  gap: 12rpx;
+}
+
+.model-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 360rpx;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: rgba(217, 119, 87, 0.16);
+  border: 1rpx solid rgba(217, 119, 87, 0.42);
+  color: #ea967a;
+  font-size: 22rpx;
+  font-weight: 600;
+}
+
+.timeline-scroll {
+  flex: 1;
+  min-height: 0;
+}
+
+.timeline-inner {
+  padding: 20rpx 24rpx 32rpx;
+}
+
+.msg-row {
+  margin-bottom: 18rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.msg-user_message {
+  align-items: flex-end;
+}
+
+.msg-assistant_message {
+  align-items: flex-start;
+}
+
+.bubble-user {
+  max-width: 84%;
+  background: #3b241c;
+  border: 1rpx solid #6e3f2e;
+  color: #faf6f2;
+  padding: 18rpx 22rpx;
+  border-radius: 20rpx 20rpx 6rpx 20rpx;
+  font-size: 28rpx;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.bubble-assistant {
+  max-width: 94%;
+  background: #201d1b;
+  border: 1rpx solid #332e2a;
+  color: #f4efea;
+  padding: 20rpx 24rpx;
+  border-radius: 20rpx 20rpx 20rpx 6rpx;
+  font-size: 28rpx;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.card-tool {
+  width: 100%;
+  background: #1b1816;
+  border: 1rpx solid #2f2a26;
+  border-radius: 14rpx;
+  padding: 14rpx 18rpx;
+}
+
+.reasoning-text,
+.tool-detail {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 23rpx;
+  color: #ada49b;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.card-error {
+  width: 100%;
+  background: rgba(212, 85, 66, 0.12);
+  border: 1rpx solid rgba(212, 85, 66, 0.42);
+  border-radius: 14rpx;
+  padding: 14rpx 18rpx;
+  font-size: 24rpx;
+}
+
+.recovery-card {
+  width: 100%;
+  background: #221a17;
+  border: 1rpx solid rgba(217, 119, 87, 0.5);
+  border-radius: 18rpx;
+  padding: 20rpx 22rpx;
+  margin-bottom: 14rpx;
+}
+
+.recovery-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #f2a188;
+  flex: 1;
+  margin-right: 12rpx;
+}
+
+.recovery-msg {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 25rpx;
+  color: #f4efea;
+  line-height: 1.55;
+}
+
+.recovery-hint {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #ada49b;
+}
+
+.tech-toggle {
+  margin-top: 16rpx;
+  padding-top: 12rpx;
+  border-top: 1rpx solid rgba(173, 164, 155, 0.18);
+}
+
+.typing-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 10rpx 4rpx;
+}
+
+.perm-stack {
+  padding: 12rpx 24rpx;
+  background: #1b1816;
+  border-top: 1rpx solid #4a3724;
+}
+
+.perm-card {
+  background: rgba(234, 179, 84, 0.1);
+  border: 1rpx solid rgba(234, 179, 84, 0.45);
+  border-radius: 16rpx;
+  padding: 18rpx 20rpx;
+  margin-bottom: 10rpx;
+}
+
+.perm-summary {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 25rpx;
+  color: #faecc8;
+  word-break: break-all;
+}
+
+.composer-wrap {
+  background: #121110;
+  border-top: 1rpx solid #2c2723;
+  padding: 12rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));
+}
+
+.slash-row {
+  display: flex;
+  flex-direction: row;
+  gap: 12rpx;
+  margin-bottom: 12rpx;
+}
+
+.slash-pill {
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  background: #231f1d;
+  border: 1rpx solid #38322d;
+  color: #ada49b;
+  font-size: 22rpx;
+}
+
+.composer-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 14rpx;
+}
+
+.composer-input {
+  flex: 1;
+  background: #181615;
+  border: 1rpx solid #3a342f;
+  border-radius: 16rpx;
+  padding: 16rpx 20rpx;
+  color: #f4efea;
+  font-size: 27rpx;
+  min-height: 74rpx;
+  max-height: 220rpx;
+}
+
+.send-btn {
+  height: 74rpx;
+  padding: 0 28rpx;
+  flex-shrink: 0;
+}
+
+.model-group {
+  margin-bottom: 18rpx;
+}
+
+.group-title {
+  display: block;
+  font-size: 22rpx;
+  color: #8b8279;
+  margin-bottom: 10rpx;
+}

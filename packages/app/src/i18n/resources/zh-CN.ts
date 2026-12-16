@@ -2251,8 +2251,8 @@ export const zhCN: TranslationResources = {
         description: "加密 relay 连接。",
       },
       pasteLink: {
-        title: "粘贴配对链接",
-        description: "加密 relay 连接。",
+        title: "6 位配对码连接",
+        description: "输入电脑端 6 位数字配对码（兼容粘贴配对链接）。",
       },
     },
     direct: {
@@ -2319,12 +2319,13 @@ export const zhCN: TranslationResources = {
       },
     },
     link: {
-      title: "粘贴配对链接",
-      helper: "粘贴来自 server 的配对链接。",
-      label: "配对链接",
+      title: "输入 6 位配对码",
+      helper:
+        "在电脑端 LMP 左侧点击「手机连接」获取 6 位数字配对码（也兼容粘贴 #offer=... 链接）。",
+      label: "6 位配对码 / 配对链接",
       errors: {
-        required: "请粘贴配对链接（.../#offer=...）",
-        missingOffer: "链接必须包含 #offer=...",
+        required: "请输入 6 位数字配对码或配对链接",
+        missingOffer: "请输入 6 位数字配对码（如 482 917）或包含 #offer=... 的配对链接",
         emptyOffer: "Offer payload 为空",
         invalid: "无效的配对链接",
         unableToPair: "无法配对 host",
@@ -3106,11 +3107,11 @@ export const zhCN: TranslationResources = {
         title: "主题",
         accessibilityLabel: "主题：{{value}}",
         options: {
-          light: "Light",
-          dark: "Dark",
+          light: "浅色",
+          dark: "黑橙深色",
           zinc: "Zinc",
           midnight: "Midnight",
-          claude: "Claude",
+          claude: "Claude 暖灰",
           ghostty: "Ghostty",
           nikus: "Nikus",
           pureBlack: "纯黑",

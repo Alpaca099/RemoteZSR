@@ -1,0 +1,258 @@
+<view class="chat-root">
+  <!-- Top Locked CLI + Live Model Hot-Switcher Bar -->
+  <view class="chat-topbar">
+    <view class="row flex-1" style="gap: 10rpx; min-width: 0;">
+      <text class="badge">{{providerLabel || 'CLI'}} · 锁定</text>
+      <view class="model-pill ellipsis" bindtap="onOpenModelSheet">
+        <text class="ellipsis">{{modelLabel || '切换模型'}}</text>
+        <text style="margin-left: 6rpx;">▾</text>
+      </view>
+    </view>
+    <view class="row" style="gap: 10rpx;">
+      <text class="badge badge-danger" wx:if="{{isRunning}}" bindtap="onStopAgent">停止</text>
+      <text class="dot {{wsConnected ? 'dot-online' : 'dot-warn'}}"></text>
+    </view>
+  </view>
+
+  <!-- Timeline Scroll View -->
+  <scroll-view
+    class="timeline-scroll"
+    scroll-y="true"
+    scroll-into-view="{{scrollIntoId}}"
+    scroll-with-animation="true"
+  >
+    <view class="timeline-inner">
+      <view class="empty-state" wx:if="{{items.length === 0}}">
+        <text class="text-muted">发送你的第一条指令，电脑端 {{providerLabel || 'CLI'}} 将立即执行</text>
+      </view>
+
+      <view
+        wx:for="{{items}}"
+        wx:key="key"
+        id="msg_{{index}}"
+        class="msg-row msg-{{item.type}}"
+      >
+        <!-- User Message -->
+        <view class="bubble-user" wx:if="{{item.type === 'user_message'}}">
+          <text user-select="true">{{item.text}}</text>
+        </view>
+
+        <!-- Assistant Message -->
+        <view class="bubble-assistant" wx:elif="{{item.type === 'assistant_message'}}">
+          <text user-select="true">{{item.text}}</text>
+        </view>
+
+        <!-- Collapsible Reasoning -->
+        <view class="card-tool" wx:elif="{{item.type === 'reasoning'}}" bindtap="onToggleExpand" data-key="{{item.key}}">
+          <view class="row-between">
+            <text class="text-xs text-accent">思考过程</text>
+            <text class="text-xs">{{expandedMap[item.key] ? '收起 ▲' : '展开 ▼'}}</text>
+          </view>
+          <text class="reasoning-text" wx:if="{{expandedMap[item.key]}}" user-select="true">{{item.text}}</text>
+          <text class="text-xs ellipsis" wx:else style="margin-top: 6rpx;">{{item.text}}</text>
+        </view>
+
+        <!-- Collapsible Tool Call -->
+        <view class="card-tool" wx:elif="{{item.type === 'tool_call'}}" bindtap="onToggleExpand" data-key="{{item.key}}">
+          <view class="row-between">
+            <view class="row flex-1" style="gap: 10rpx;">
+              <text class="badge {{item.toolStatus === 'error' || item.toolStatus === 'failed' ? 'badge-danger' : (item.toolStatus === 'completed' || item.toolStatus === 'done' ? 'badge-success' : 'badge-accent')}}">
+                {{item.toolName}}
+              </text>
+              <text class="text-xs ellipsis flex-1">{{item.summary}}</text>
+            </view>
+            <text class="text-xs">{{expandedMap[item.key] ? '收起' : '详情'}}</text>
+          </view>
+          <text class="tool-detail" wx:if="{{expandedMap[item.key]}}" user-select="true">{{item.detailText}}</text>
+        </view>
+
+        <!-- Smart Actionable Error Recovery Card (replaces raw English stack dump) -->
+        <view class="recovery-card" wx:elif="{{item.type === 'error' && item.errorAdvice}}">
+          <view class="row-between">
+            <text class="recovery-title">{{item.errorAdvice.title}}</text>
+            <text class="badge badge-danger">自动诊断</text>
+          </view>
+          <text class="recovery-msg">{{item.errorAdvice.message}}</text>
+          <text class="recovery-hint" wx:if="{{item.errorAdvice.hint}}">{{item.errorAdvice.hint}}</text>
+          <view class="row-wrap" style="margin-top: 16rpx;" wx:if="{{item.errorAdvice.actions && item.errorAdvice.actions.length > 0}}">
+            <button
+              wx:for="{{item.errorAdvice.actions}}"
+              wx:for-item="act"
+              wx:key="id"
+              class="btn btn-sm {{act.primary ? 'btn-primary' : 'btn-secondary'}}"
+              loading="{{act.id === 'switch_route_retry' && recovering}}"
+              disabled="{{recovering}}"
+              bindtap="onErrorAction"
+              data-action="{{act.id}}"
+              data-route="{{act.routeTarget || ''}}"
+            >
+              {{act.label}}
+            </button>
+          </view>
+          <view class="tech-toggle" bindtap="onToggleExpand" data-key="{{item.key}}">
+            <text class="text-xs">{{expandedMap[item.key] ? '收起原始技术详情 ▲' : '查看原始技术详情 ▾'}}</text>
+          </view>
+          <text class="tool-detail" wx:if="{{expandedMap[item.key]}}" user-select="true">{{item.errorAdvice.rawDetail}}</text>
+        </view>
+
+        <!-- Plain Notification / Fallback Error -->
+        <view class="card-error" wx:elif="{{item.type === 'error' || item.type === 'notification'}}">
+          <text class="{{item.type === 'error' ? 'text-danger' : 'text-warn'}}" user-select="true">{{item.text}}</text>
+        </view>
+      </view>
+
+      <view class="recovery-card" wx:if="{{lastErrorAdvice && !isRunning}}">
+        <view class="row-between">
+          <text class="recovery-title">{{lastErrorAdvice.title}}</text>
+          <text class="badge badge-warn">可一键处理</text>
+        </view>
+        <text class="recovery-msg">{{lastErrorAdvice.message}}</text>
+        <view class="row-wrap" style="margin-top: 14rpx;" wx:if="{{lastErrorAdvice.actions && lastErrorAdvice.actions.length > 0}}">
+          <button
+            wx:for="{{lastErrorAdvice.actions}}"
+            wx:for-item="act"
+            wx:key="id"
+            class="btn btn-sm {{act.primary ? 'btn-primary' : 'btn-secondary'}}"
+            loading="{{act.id === 'switch_route_retry' && recovering}}"
+            disabled="{{recovering}}"
+            bindtap="onErrorAction"
+            data-action="{{act.id}}"
+            data-route="{{act.routeTarget || ''}}"
+          >
+            {{act.label}}
+          </button>
+        </view>
+      </view>
+
+      <view class="typing-row" wx:if="{{isRunning}}">
+        <text class="dot dot-busy"></text>
+        <text class="text-xs text-accent">{{providerLabel || 'AI'}} 正在执行中…</text>
+      </view>
+    </view>
+  </scroll-view>
+
+  <!-- Pinned Pending Tool Permission Approval Cards -->
+  <view class="perm-stack" wx:if="{{pendingPermissions.length > 0}}">
+    <view class="perm-card" wx:for="{{pendingPermissions}}" wx:key="requestId">
+      <view class="row-between">
+        <text class="badge badge-warn">需要权限审批</text>
+        <text class="text-xs">{{item.toolName || ''}}</text>
+      </view>
+      <text class="perm-summary">{{item.summary}}</text>
+      <view class="row" style="gap: 14rpx; margin-top: 14rpx;">
+        <button
+          class="btn btn-success btn-sm flex-1"
+          bindtap="onRespondPermission"
+          data-id="{{item.requestId || item.id}}"
+          data-behavior="allow"
+        >
+          允许执行
+        </button>
+        <button
+          class="btn btn-danger btn-sm flex-1"
+          bindtap="onRespondPermission"
+          data-id="{{item.requestId || item.id}}"
+          data-behavior="deny"
+        >
+          拒绝
+        </button>
+      </view>
+    </view>
+  </view>
+
+  <!-- Composer Area -->
+  <view class="composer-wrap">
+    <view class="slash-row">
+      <text class="slash-pill" bindtap="onQuickSlash" data-cmd="/login">官方登录</text>
+      <text class="slash-pill" bindtap="onOpenModelSheet">热切模型</text>
+      <text class="slash-pill" bindtap="onQuickSlash" data-cmd="请总结当前修改并运行测试">总结测试</text>
+    </view>
+    <view class="composer-row">
+      <textarea
+        class="composer-input"
+        placeholder="输入指令发送给电脑端 {{providerLabel || 'CLI'}}…"
+        value="{{inputText}}"
+        bindinput="onInput"
+        auto-height="true"
+        fixed="true"
+        maxlength="4000"
+        cursor-spacing="20"
+      />
+      <button
+        class="btn btn-primary send-btn"
+        loading="{{sending}}"
+        disabled="{{sending}}"
+        bindtap="onSend"
+      >
+        发送
+      </button>
+    </view>
+  </view>
+
+  <!-- Live Mid-Chat Model Hot-Switcher Sheet -->
+  <view class="sheet-mask" wx:if="{{modelSheetOpen}}" bindtap="onCloseModelSheet">
+    <view class="sheet-panel" catchtap="noop">
+      <view class="row-between">
+        <text class="title-lg">热切当前对话模型</text>
+        <text class="text-muted" bindtap="onCloseModelSheet">关闭</text>
+      </view>
+      <text class="text-xs" style="margin-top: 6rpx;">
+        当前 CLI 已锁定为 {{providerLabel}}；同一网关下的第三方模型支持 0ms 热切换并保留完整上下文
+      </text>
+
+      <scroll-view class="sheet-scroll" scroll-y="true" wx:if="{{cliModelConfig}}">
+        <view class="model-group" wx:if="{{cliModelConfig.officialModels.length > 0}}">
+          <text class="group-title">官方订阅直连</text>
+          <view class="row-wrap">
+            <view
+              class="chip"
+              wx:for="{{cliModelConfig.officialModels}}"
+              wx:key="id"
+              bindtap="onSwitchModel"
+              data-route="{{item.routeTarget}}"
+              data-model="{{item.id}}"
+            >
+              {{item.label}}
+            </view>
+          </view>
+        </view>
+
+        <view class="model-group" wx:if="{{cliModelConfig.vendorModels.length > 0}}">
+          <text class="group-title">其他厂商 API（cc-switch）</text>
+          <view class="row-wrap">
+            <view
+              class="chip {{routeTarget === item.routeTarget ? 'chip-active' : ''}}"
+              wx:for="{{cliModelConfig.vendorModels}}"
+              wx:key="id"
+              bindtap="onSwitchModel"
+              data-route="{{item.routeTarget}}"
+              data-model="{{item.id}}"
+            >
+              {{item.label}} · {{item.description}}
+            </view>
+          </view>
+        </view>
+
+        <view class="model-group" wx:if="{{cliModelConfig.relayModels.length > 0}}">
+          <text class="group-title">第三方中转站</text>
+          <view class="row-wrap">
+            <view
+              class="chip {{routeTarget === item.routeTarget ? 'chip-active' : ''}}"
+              wx:for="{{cliModelConfig.relayModels}}"
+              wx:key="id"
+              bindtap="onSwitchModel"
+              data-route="{{item.routeTarget}}"
+              data-model="{{item.id}}"
+            >
+              {{item.label}} · {{item.description}}
+            </view>
+          </view>
+        </view>
+      </scroll-view>
+
+      <view class="empty-state" wx:else>
+        <text class="text-muted">正在加载可用模型列表…</text>
+      </view>
+    </view>
+  </view>
+</view>

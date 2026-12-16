@@ -356,8 +356,8 @@ const lightSemanticColors = buildLightSemanticColors({
   foreground: "#1a1a1e",
   foregroundMuted: "#71717a",
   foregroundExtraMuted: "#a1a1aa",
-  accent: "#20744A",
-  accentBright: "#239956",
+  accent: "#C6613F",
+  accentBright: "#D97757",
   accentForeground: "#ffffff",
   primary: "#18181b",
   primaryForeground: "#fafafa",
@@ -497,21 +497,22 @@ export function buildDarkSemanticColors(tint: DarkThemeConfig) {
 // Dark tint definitions
 // ---------------------------------------------------------------------------
 
-// Paseo — subtle teal-green tint (default)
-const paseoDarkColors = buildDarkSemanticColors({
-  surface0: "#181B1A",
-  surface1: "#1E2120",
-  surface2: "#272A29",
-  surface3: "#434645",
-  surface4: "#595B5B",
-  surfaceSidebar: "#141716",
-  foregroundMuted: "#A1A5A4",
-  foregroundExtraMuted: "#717574",
-  accent: "#20744A",
-  accentBright: "#7ccba0",
-  destructive: "#c64f43", // warm red, hue ~7 — reads as red (not pink) against the green tint
-  terminalBlack: "#141716",
-  terminalBrightBlack: "#434645",
+// LMP Black-Orange (default) — warm matte obsidian charcoal with Claude Code terracotta orange
+const lmpDarkColors = buildDarkSemanticColors({
+  surface0: "#181615",
+  surface1: "#201D1B",
+  surface2: "#2A2623",
+  surface3: "#423C37",
+  surface4: "#59524C",
+  surfaceSidebar: "#121110",
+  foreground: "#F4EFEA",
+  foregroundMuted: "#ADA49B",
+  foregroundExtraMuted: "#7A726A",
+  accent: "#D97757",
+  accentBright: "#EA967A",
+  destructive: "#D45542",
+  terminalBlack: "#121110",
+  terminalBrightBlack: "#4A443F",
 });
 
 // Zinc — neutral gray, no tint
@@ -774,7 +775,7 @@ export function buildDarkTheme(semanticColors: ReturnType<typeof buildDarkSemant
   } as const;
 }
 
-export const darkTheme = buildDarkTheme(paseoDarkColors);
+export const darkTheme = buildDarkTheme(lmpDarkColors);
 export const darkZincTheme = buildDarkTheme(zincDarkColors);
 export const darkMidnightTheme = buildDarkTheme(midnightDarkColors);
 export const darkClaudeTheme = buildDarkTheme(claudeDarkColors);
@@ -793,9 +794,9 @@ const pureBlackDarkColors = buildDarkSemanticColors({
   surfaceSidebar: "#000000",
   foregroundMuted: "#a1a1aa",
   foregroundExtraMuted: "#71717a",
-  accent: "#20744A",
-  accentBright: "#7ccba0",
-  destructive: "#c44a4a",
+  accent: "#D97757",
+  accentBright: "#EA967A",
+  destructive: "#D45542",
   terminalBlack: "#595959",
   terminalBrightBlack: "#8a8a8a",
 });
@@ -854,7 +855,7 @@ export const THEME_OPTIONS = [
     group: "primary",
     unistylesName: "dark",
     theme: darkTheme,
-    swatch: "#2D8B62",
+    swatch: "#D97757",
   },
   { name: "auto", group: "primary" },
   {

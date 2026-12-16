@@ -38,7 +38,7 @@ function resolveSecretFile(params) {
   return undefined;
 }
 
-function resolveBuildProfile(isFdroidBuild) {
+function resolveBuildProfile(isFdroidBuild, isCnAndroidBuild) {
   if (isFdroidBuild) {
     return {
       androidPermissions: [
@@ -69,15 +69,18 @@ function resolveBuildProfile(isFdroidBuild) {
       ],
     ],
     fdroidPlugins: [],
-    notificationPlugins: [
-      [
-        "expo-notifications",
-        {
-          icon: "./assets/images/notification-icon.png",
-          color: "#20744A",
-        },
-      ],
-    ],
+    // China GMS-free Android builds skip Firebase/FCM push setup while retaining camera QR scanning.
+    notificationPlugins: isCnAndroidBuild
+      ? []
+      : [
+          [
+            "expo-notifications",
+            {
+              icon: "./assets/images/notification-icon.png",
+              color: "#D97757",
+            },
+          ],
+        ],
   };
 }
 
@@ -124,9 +127,26 @@ function resolveVariant(appVariant, isAndroidNightly) {
   return variants[appVariant] ?? variants.production;
 }
 
+function buildExtraConfig(input) {
+  const extra = {
+    fdroidBuild: input.isFdroidBuild,
+    cnAndroidBuild: input.isCnAndroidBuild,
+    profileBuild: input.isProfileBuild,
+    watchdogBuild: input.isWatchdogBuild,
+    diagnosticRevision: process.env.PASEO_DIAGNOSTIC_REVISION,
+    diagnosticBuildTime: process.env.PASEO_DIAGNOSTIC_BUILD_TIME,
+    router: {},
+  };
+  if (input.nightlyVersion) extra.nightlyVersion = input.nightlyVersion;
+  if (input.nightlyCommit) extra.nightlyCommit = input.nightlyCommit;
+  if (input.easProjectId) extra.eas = { projectId: input.easProjectId };
+  return extra;
+}
+
 module.exports = ({ config } = {}) => {
   const appVariant = process.env.APP_VARIANT ?? "production";
   const isFdroidBuild = process.env.PASEO_FDROID_BUILD === "1";
+  const isCnAndroidBuild = process.env.LMP_CN_ANDROID === "1";
   const isWatchdogBuild = process.env.PASEO_WATCHDOG_BUILD === "1";
   const isProfileBuild = process.env.PASEO_PROFILE_BUILD === "1";
   const isIosNightly = process.env.PASEO_IOS_NIGHTLY === "1";
@@ -138,12 +158,14 @@ module.exports = ({ config } = {}) => {
     : (config?.version ?? pkg.version);
   const nightlyCommit = readTrimmedEnv("PASEO_NIGHTLY_COMMIT");
 
-  const buildProfile = resolveBuildProfile(isFdroidBuild);
+  const buildProfile = resolveBuildProfile(isFdroidBuild, isCnAndroidBuild);
   const variant = resolveVariant(appVariant, isAndroidNightly);
+  const easProjectId = readTrimmedEnv("LMP_EAS_PROJECT_ID");
   const appConfigVersion = getAppConfigVersion(nightlyVersionInput, {
     iosNightly: isIosNightly,
     androidNightly: isAndroidNightly,
   });
+  const androidGoogleServices = isCnAndroidBuild ? undefined : variant.googleServicesFile;
 
   return {
     name: variant.name,
@@ -152,7 +174,7 @@ module.exports = ({ config } = {}) => {
     orientation: "default",
     icon: "./assets/images/icon.png",
     scheme: "lmp",
-    userInterfaceStyle: "automatic",
+    userInterfaceStyle: "dark",
     newArchEnabled: true,
     ios: {
       icon: "./assets/images/Paseo.icon",
@@ -171,7 +193,7 @@ module.exports = ({ config } = {}) => {
     },
     android: {
       adaptiveIcon: {
-        backgroundColor: "#11131A",
+        backgroundColor: "#141210",
         foregroundImage: "./assets/images/android-icon-foreground.png",
         monochromeImage: "./assets/images/android-icon-monochrome.png",
       },
@@ -185,7 +207,7 @@ module.exports = ({ config } = {}) => {
       ...(appConfigVersion.native?.androidVersionCode != null
         ? { versionCode: appConfigVersion.native.androidVersionCode }
         : {}),
-      ...(variant.googleServicesFile ? { googleServicesFile: variant.googleServicesFile } : {}),
+      ...(androidGoogleServices ? { googleServicesFile: androidGoogleServices } : {}),
     },
     web: {
       output: "single",
@@ -212,9 +234,9 @@ module.exports = ({ config } = {}) => {
           image: "./assets/images/splash-icon.png",
           imageWidth: 200,
           resizeMode: "contain",
-          backgroundColor: "#ffffff",
+          backgroundColor: "#181615",
           dark: {
-            backgroundColor: "#000000",
+            backgroundColor: "#121110",
           },
         },
       ],
@@ -251,21 +273,14 @@ module.exports = ({ config } = {}) => {
       reactCompiler: true,
       autolinkingModuleResolution: true,
     },
-    extra: {
-      fdroidBuild: isFdroidBuild,
-      profileBuild: isProfileBuild,
-      watchdogBuild: isWatchdogBuild,
-      ...(appConfigVersion.nightlyVersion
-        ? { nightlyVersion: appConfigVersion.nightlyVersion }
-        : {}),
-      ...(nightlyCommit ? { nightlyCommit } : {}),
-      diagnosticRevision: process.env.PASEO_DIAGNOSTIC_REVISION,
-      diagnosticBuildTime: process.env.PASEO_DIAGNOSTIC_BUILD_TIME,
-      router: {},
-      eas: {
-        projectId: "0e7f65ce-0367-46c8-a238-2b65963d235a",
-      },
-    },
-    owner: "getpaseo",
+    extra: buildExtraConfig({
+      isFdroidBuild,
+      isCnAndroidBuild,
+      isProfileBuild,
+      isWatchdogBuild,
+      nightlyVersion: appConfigVersion.nightlyVersion,
+      nightlyCommit,
+      easProjectId,
+    }),
   };
 };

@@ -5,7 +5,7 @@ import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import QrCode from "lucide-react-native/icons/qr-code";
 import Link2 from "lucide-react-native/icons/link-2";
-import ClipboardPaste from "lucide-react-native/icons/clipboard-paste";
+import KeyRound from "lucide-react-native/icons/key-round";
 import Terminal from "lucide-react-native/icons/terminal";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import { isFdroidBuild } from "@/constants/build-profile";
@@ -15,9 +15,10 @@ import type { Theme } from "@/styles/theme";
 
 const ThemedQrCode = withUnistyles(QrCode);
 const ThemedLink2 = withUnistyles(Link2);
-const ThemedClipboardPaste = withUnistyles(ClipboardPaste);
+const ThemedKeyRound = withUnistyles(KeyRound);
 const ThemedTerminal = withUnistyles(Terminal);
 const foregroundIconMapping = (theme: Theme) => ({ color: theme.colors.foreground });
+const accentIconMapping = (theme: Theme) => ({ color: theme.colors.accent });
 
 const styles = StyleSheet.create((theme) => ({
   option: {
@@ -90,6 +91,22 @@ export function AddHostMethodModal({
     >
       <PressHighlight
         style={styles.option}
+        onPress={handlePaste}
+        accessibilityRole="button"
+        accessibilityLabel={t("pairing.connectionMethods.pasteLink.title")}
+        testID="add-host-method-pair-link"
+      >
+        <ThemedKeyRound size={18} uniProps={accentIconMapping} />
+        <View style={styles.optionBody}>
+          <Text style={styles.optionText}>{t("pairing.connectionMethods.pasteLink.title")}</Text>
+          <Text style={styles.optionSubtext}>
+            {t("pairing.connectionMethods.pasteLink.description")}
+          </Text>
+        </View>
+      </PressHighlight>
+
+      <PressHighlight
+        style={styles.option}
         onPress={handleDirect}
         accessibilityRole="button"
         accessibilityLabel={t("pairing.connectionMethods.direct.title")}
@@ -138,22 +155,6 @@ export function AddHostMethodModal({
           </View>
         </PressHighlight>
       ) : null}
-
-      <PressHighlight
-        style={styles.option}
-        onPress={handlePaste}
-        accessibilityRole="button"
-        accessibilityLabel={t("pairing.connectionMethods.pasteLink.title")}
-        testID="add-host-method-pair-link"
-      >
-        <ThemedClipboardPaste size={18} uniProps={foregroundIconMapping} />
-        <View style={styles.optionBody}>
-          <Text style={styles.optionText}>{t("pairing.connectionMethods.pasteLink.title")}</Text>
-          <Text style={styles.optionSubtext}>
-            {t("pairing.connectionMethods.pasteLink.description")}
-          </Text>
-        </View>
-      </PressHighlight>
     </AdaptiveModalSheet>
   );
 }

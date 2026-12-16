@@ -1,0 +1,9 @@
+.log-item {
+  padding: 12rpx 0;
+  border-top: 1rpx solid #332e2a;
+}
+
+.log-item:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}

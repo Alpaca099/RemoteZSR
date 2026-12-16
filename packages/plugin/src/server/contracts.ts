@@ -77,6 +77,8 @@ export interface PluginServerContext extends PluginLifecycleRegistration {
   registerWorktreeManager(manager: WorktreeManagerRegistration): () => void;
   registerTunnelProvider(provider: TunnelProviderRegistration): () => void;
   notifications: PluginNotifications;
+  /** Connected daemon SDK client, available immediately when the plugin starts. */
+  paseo?: PaseoApi;
 }
 
 export type PluginServerContribution = (server: PluginServerContext) => PluginCleanup;

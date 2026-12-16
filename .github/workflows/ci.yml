@@ -1,11 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main, "release/**"]
-  # Every base branch, so stacked PRs and PRs into any base get the same checks.
-  pull_request:
-  merge_group:
+  # Disabled automatic upstream triggers in LMP fork (run manually if needed)
   workflow_dispatch:
 
 # A newer push cancels the run still in progress on every ref except main,

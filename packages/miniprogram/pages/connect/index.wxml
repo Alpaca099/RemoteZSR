@@ -1,0 +1,138 @@
+<view class="page-wrap">
+  <view class="hero">
+    <image class="hero-logo" src="/assets/lmp-logo.png" mode="aspectFit" />
+    <text class="hero-title">Let Me Play (LMP)</text>
+    <text class="hero-sub">手机远控你的全部 AI CLI 引擎与 API 路由</text>
+  </view>
+
+  <view class="card pair-code-card">
+    <view class="row-between" style="margin-bottom: 12rpx;">
+      <text class="title-md">输入 6 位数字配对码</text>
+      <text class="badge badge-accent">推荐</text>
+    </view>
+    <text class="text-xs" style="display: block; margin-bottom: 18rpx;">
+      打开电脑端 LMP 左侧「手机连接」，输入屏幕上的 6 位数字即可自动连接
+    </text>
+
+    <input
+      class="pair-code-input"
+      type="number"
+      maxlength="8"
+      placeholder="482 917"
+      placeholder-class="pair-code-placeholder"
+      value="{{shortCodeInput}}"
+      bindinput="onShortCodeInput"
+    />
+
+    <button
+      class="btn btn-primary btn-block scan-btn"
+      bindtap="onSubmitShortCode"
+      loading="{{testing}}"
+    >
+      使用 6 位配对码连接
+    </button>
+
+    <view class="row-between" style="margin-top: 18rpx;">
+      <text class="text-xs" bindtap="onTogglePairServer">
+        {{showPairServer ? '收起配对服务器配置 ▲' : '配对服务器地址（高级） ▾'}}
+      </text>
+      <text class="text-accent" style="font-size: 24rpx;" bindtap="onScanQr">或微信扫一扫</text>
+    </view>
+
+    <view class="card-subtle" style="margin-top: 16rpx;" wx:if="{{showPairServer}}">
+      <text class="field-label">配对码后端接口地址（GET /v1/pair-codes/:code）</text>
+      <input
+        class="input-box"
+        placeholder="https://api.your-domain.cn（开发默认 http://127.0.0.1:18766）"
+        value="{{pairServiceUrl}}"
+        bindinput="onPairServerInput"
+      />
+    </view>
+  </view>
+
+  <view class="card" wx:if="{{statusText}}">
+    <text class="{{statusOk ? 'text-success' : 'text-danger'}}">{{statusText}}</text>
+  </view>
+
+  <view class="card" wx:if="{{hosts.length > 0}}">
+    <view class="row-between" style="margin-bottom: 16rpx;">
+      <text class="title-md">已配对的电脑</text>
+      <text class="text-xs">{{hosts.length}} 台</text>
+    </view>
+    <view
+      class="host-row {{item.id === activeHostId ? 'host-row-active' : ''}}"
+      wx:for="{{hosts}}"
+      wx:key="id"
+      bindtap="onSelectHost"
+      data-id="{{item.id}}"
+    >
+      <view class="col flex-1">
+        <view class="row">
+          <text class="dot {{item.id === activeHostId ? 'dot-online' : 'dot-offline'}}"></text>
+          <text class="title-md ellipsis">{{item.name}}</text>
+          <text class="badge badge-accent" style="margin-left: 12rpx;" wx:if="{{item.id === activeHostId}}">当前</text>
+        </view>
+        <text class="text-xs ellipsis" style="margin-top: 6rpx;">{{item.url}}</text>
+      </view>
+      <view class="host-del" catchtap="onDeleteHost" data-id="{{item.id}}">删除</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="row-between" bindtap="onToggleManual">
+      <text class="title-md">备用：粘贴连接码 / 手动直连</text>
+      <text class="text-accent" style="font-size: 24rpx;">{{showManual ? '收起 ▲' : '展开 ▾'}}</text>
+    </view>
+
+    <view wx:if="{{showManual}}" style="margin-top: 18rpx;">
+      <view class="row-between" style="margin-bottom: 12rpx;">
+        <text class="text-xs">粘贴桌面端复制的 lmp://connect?... 或 6 位配对码</text>
+        <text class="text-accent" style="font-size: 24rpx;" bindtap="onPasteClipboard">粘贴剪贴板</text>
+      </view>
+
+      <view class="field-group">
+        <text class="field-label">一键连接码</text>
+        <input
+          class="input-box"
+          placeholder="粘贴 lmp://connect?... 自动识别"
+          value="{{pairingCode}}"
+          bindinput="onPairingInput"
+        />
+      </view>
+
+      <view class="field-group">
+        <text class="field-label">电脑服务地址（局域网或备案 HTTPS 公网域名）</text>
+        <input
+          class="input-box"
+          placeholder="例如 http://192.168.1.8:18766"
+          value="{{urlInput}}"
+          bindinput="onUrlInput"
+        />
+      </view>
+
+      <view class="field-group">
+        <text class="field-label">配对密钥（Token）</text>
+        <input
+          class="input-box"
+          placeholder="lmp_..."
+          value="{{tokenInput}}"
+          bindinput="onTokenInput"
+        />
+      </view>
+
+      <view class="field-group">
+        <text class="field-label">电脑备注名称（可选）</text>
+        <input
+          class="input-box"
+          placeholder="例如 公司台式机"
+          value="{{nameInput}}"
+          bindinput="onNameInput"
+        />
+      </view>
+
+      <button class="btn btn-secondary btn-block" bindtap="onSubmitManual" loading="{{testing}}">
+        测试并连接
+      </button>
+    </view>
+  </view>
+</view>

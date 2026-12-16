@@ -2306,8 +2306,8 @@ export const en = {
         description: "Encrypted relay connection.",
       },
       pasteLink: {
-        title: "Paste pairing link",
-        description: "Encrypted relay connection.",
+        title: "Pair with 6-digit code",
+        description: "Enter the 6-digit code shown on desktop (or paste a pairing link).",
       },
     },
     direct: {
@@ -2375,12 +2375,13 @@ export const en = {
       },
     },
     link: {
-      title: "Paste pairing link",
-      helper: "Paste the pairing link from your server.",
-      label: "Pairing link",
+      title: "Enter 6-digit pairing code",
+      helper:
+        "Open Phone Connect on desktop LMP and enter the 6-digit code (or paste an #offer=... link).",
+      label: "6-digit code or pairing link",
       errors: {
-        required: "Paste a pairing link (.../#offer=...)",
-        missingOffer: "Link must include #offer=...",
+        required: "Enter a 6-digit pairing code or pairing link",
+        missingOffer: "Enter a 6-digit pairing code (e.g. 482 917) or a link with #offer=...",
         emptyOffer: "Offer payload is empty",
         invalid: "Invalid pairing link",
         unableToPair: "Unable to pair host",
@@ -3304,10 +3305,10 @@ export const en = {
         accessibilityLabel: "Theme: {{value}}",
         options: {
           light: "Light",
-          dark: "Dark",
+          dark: "Black & Orange",
           zinc: "Zinc",
           midnight: "Midnight",
-          claude: "Claude",
+          claude: "Claude Stone",
           ghostty: "Ghostty",
           nikus: "Nikus",
           pureBlack: "Pure black",

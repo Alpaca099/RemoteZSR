@@ -6,8 +6,7 @@ name: Nightly
 # this workflow only moves files. See docs/release.md#nightly.
 
 on:
-  schedule:
-    - cron: "0 22 * * *" # 05:00 Asia/Ho_Chi_Minh (UTC+7)
+  # Disabled upstream nightly cron schedule in LMP fork (run manually if needed)
   workflow_dispatch:
     inputs:
       retry_version:
