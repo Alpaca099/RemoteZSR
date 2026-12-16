@@ -865,10 +865,7 @@ async function createWindow(
     onClosed?: (webContentsId: number) => void;
   } = {},
 ): Promise<BrowserWindow> {
-  const iconPath =
-    process.platform === "win32"
-      ? path.resolve(__dirname, "../assets/lmp.png")
-      : await getEffectiveAppIconPath();
+  const iconPath = await getEffectiveAppIconPath();
   const systemTheme = resolveSystemWindowTheme();
 
   // Only the first window of a session restores and persists saved geometry.
