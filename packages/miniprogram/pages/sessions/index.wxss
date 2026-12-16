@@ -1,0 +1,83 @@
+.sessions-page {
+  padding-bottom: 160rpx;
+}
+
+.host-bar {
+  padding: 20rpx 24rpx;
+}
+
+.empty-logo {
+  width: 112rpx;
+  height: 112rpx;
+  border-radius: 24rpx;
+}
+
+.ws-scroll {
+  width: 100%;
+  margin-bottom: 20rpx;
+}
+
+.ws-row {
+  display: inline-flex;
+  flex-direction: row;
+  gap: 12rpx;
+  padding-bottom: 4rpx;
+}
+
+.agent-card {
+  padding: 22rpx 24rpx;
+}
+
+.archive-btn {
+  font-size: 22rpx;
+  color: #64748b;
+  padding: 4rpx 10rpx;
+  margin-left: 16rpx;
+}
+
+.fab {
+  position: fixed;
+  right: 32rpx;
+  bottom: 40rpx;
+  background: #38bdf8;
+  color: #06101b;
+  font-size: 28rpx;
+  font-weight: 700;
+  padding: 22rpx 34rpx;
+  border-radius: 999rpx;
+  box-shadow: 0 12rpx 32rpx rgba(56, 189, 248, 0.35);
+  z-index: 200;
+}
+
+.cli-card {
+  padding: 14rpx 20rpx;
+  border-radius: 14rpx;
+  background: #171d2b;
+  border: 1rpx solid #273149;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  min-width: 200rpx;
+}
+
+.cli-card-active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.cli-name {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.model-group {
+  margin-bottom: 16rpx;
+}
+
+.group-title {
+  display: block;
+  font-size: 22rpx;
+  color: #7e89a3;
+  margin-bottom: 8rpx;
+}

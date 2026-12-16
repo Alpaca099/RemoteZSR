@@ -3,7 +3,9 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
+  rmdirSync,
   statSync,
   symlinkSync,
   unlinkSync,
@@ -34,6 +36,11 @@ export interface RuntimeHubSettings {
   noProxy: string;
   circuitBreakerThreshold: number;
   circuitBreakerCooldownSec: number;
+  mobileBridgeEnabled?: boolean;
+  mobileBridgePort?: number;
+  mobileRelayMode?: "lan_direct" | "public_reverse_proxy" | "outbound_wss_tunnel";
+  mobilePublicUrl?: string;
+  mobileRelayServerUrl?: string;
 }
 
 export interface SyncTargetResult {
@@ -65,7 +72,14 @@ export function parseRouteTarget(raw: unknown): SessionRouteTarget | null {
   return null;
 }
 
-const INHERITED_CODEX_DIRS = ["skills", "plugins", "rules", "prompts", "agents"] as const;
+const INHERITED_CODEX_DIRS = [
+  "skills",
+  "plugins",
+  "rules",
+  "prompts",
+  "agents",
+  "sessions",
+] as const;
 const INHERITED_CODEX_FILES = ["AGENTS.md", "AGENTS.override.md", "instructions.md"] as const;
 
 function pathExistsRaw(targetPath: string): boolean {
@@ -94,7 +108,14 @@ function inheritUserCodexAssets(isolatedDir: string, userCodexHome: string): voi
     const dst = path.join(resolvedIsolated, dirName);
     try {
       if (!existsSync(src) || !statSync(src).isDirectory()) continue;
-      if (pathExistsRaw(dst)) continue;
+      if (pathExistsRaw(dst)) {
+        const dstStat = lstatSync(dst);
+        if (!dstStat.isSymbolicLink() && dstStat.isDirectory() && readdirSync(dst).length === 0) {
+          rmdirSync(dst);
+        } else {
+          continue;
+        }
+      }
       symlinkSync(src, dst, dirLinkType);
     } catch {
       // Best-effort: never block session startup if a symlink/junction cannot be created
@@ -214,12 +235,60 @@ function buildPaseoMcpMap(
  * - Codex sessions routed through the gateway also receive an isolated `CODEX_HOME` so
  *   official `~/.codex` ChatGPT accounts are never overwritten.
  */
+export function hasOfficialEngineAuth(
+  provider: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const clean = provider.trim().toLowerCase();
+  const home = os.homedir();
+
+  if (clean === "codex") {
+    if (typeof env.OPENAI_API_KEY === "string" && env.OPENAI_API_KEY.trim().length > 0) {
+      return true;
+    }
+    const authFile = path.join(home, ".codex", "auth.json");
+    if (!existsSync(authFile)) return false;
+    try {
+      const parsed = JSON.parse(readFileSync(authFile, "utf8")) as Record<string, unknown>;
+      if (typeof parsed.OPENAI_API_KEY === "string" && parsed.OPENAI_API_KEY.trim().length > 0) {
+        return true;
+      }
+      if (parsed.tokens && typeof parsed.tokens === "object") {
+        const tokens = parsed.tokens as Record<string, unknown>;
+        return Boolean(
+          (typeof tokens.access_token === "string" && tokens.access_token.trim()) ||
+          (typeof tokens.refresh_token === "string" && tokens.refresh_token.trim()) ||
+          (typeof tokens.id_token === "string" && tokens.id_token.trim()),
+        );
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  if (clean === "claude") {
+    if (
+      (typeof env.ANTHROPIC_API_KEY === "string" && env.ANTHROPIC_API_KEY.trim().length > 0) ||
+      (typeof env.ANTHROPIC_AUTH_TOKEN === "string" && env.ANTHROPIC_AUTH_TOKEN.trim().length > 0)
+    ) {
+      return true;
+    }
+    return existsSync(path.join(home, ".claude", ".credentials.json"));
+  }
+
+  return true;
+}
+
 export function applyAgentOpenHook(
   request: PluginSessionOpenRequest,
   store: HubStore,
   gateway: LocalModelGateway,
   settings: RuntimeHubSettings,
   sessionModes?: Map<string, "gateway" | "direct">,
+  options?: {
+    hasOfficialAuth?: (provider: string, env: Record<string, string | undefined>) => boolean;
+  },
 ): PluginSessionOpenRequest | undefined {
   if (request.background) return undefined;
 
@@ -245,14 +314,21 @@ export function applyAgentOpenHook(
   const explicitTarget = parseRouteTarget(request.metadata?.[COMPOSER_ROUTE_META_KEY]);
   const isOptedInEngine = state.routedEngines.includes(request.provider as EngineId);
   const hasAnyEnabledRoute = store.getOrderedRoutes().some((r) => r.enabled && r.apiKey.trim());
+  const checkAuth = options?.hasOfficialAuth ?? hasOfficialEngineAuth;
+  const lacksOfficialAuth = !checkAuth(request.provider, nextEnv);
 
+  // When a legacy/unspecified session (explicitTarget === null) runs on a gateway-capable CLI
+  // that has NO local official login (e.g. Codex without ~/.codex/auth.json), automatically
+  // fall back to the configured local cc-switch gateway instead of crashing with 401!
   const shouldInjectGateway =
     engineSupportsGateway &&
     gwStatus.running &&
     hasAnyEnabledRoute &&
     (explicitTarget?.kind === "pinned" ||
       (explicitTarget?.kind === "auto" && settings.autoInjectGatewayEnv) ||
-      (explicitTarget === null && settings.autoInjectGatewayEnv && isOptedInEngine));
+      (explicitTarget === null &&
+        settings.autoInjectGatewayEnv &&
+        (isOptedInEngine || lacksOfficialAuth)));
 
   sessionModes?.set(request.agentId, shouldInjectGateway ? "gateway" : "direct");
 

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { Text } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { useSettings, type PluginSurfaceProps, type SettingsState } from "@getpaseo/plugin/client";
 import {
   SettingsAction,
@@ -9,7 +9,7 @@ import {
   SettingsSwitch,
   useToast,
 } from "@getpaseo/plugin/client/ui";
-import { hubSettings } from "../shared/contracts.js";
+import { hubSettings, type MobileRelayMode } from "../shared/contracts.js";
 
 type ReadySettings = Extract<SettingsState<typeof hubSettings.schema>, { status: "ready" }>;
 
@@ -30,6 +30,15 @@ function HubSettingsForm({
   );
   const [cbCooldownDraft, setCbCooldownDraft] = useState(
     String(settings.values.circuitBreakerCooldownSec),
+  );
+  const [mobilePortDraft, setMobilePortDraft] = useState(
+    String(settings.values.mobileBridgePort ?? 18766),
+  );
+  const [mobilePublicUrlDraft, setMobilePublicUrlDraft] = useState(
+    settings.values.mobilePublicUrl ?? "",
+  );
+  const [mobileRelayServerUrlDraft, setMobileRelayServerUrlDraft] = useState(
+    settings.values.mobileRelayServerUrl ?? "",
   );
 
   const errorStyle = useMemo(
@@ -88,6 +97,31 @@ function HubSettingsForm({
     savePatch,
     toast,
   ]);
+
+  const handleSaveMobile = useCallback(() => {
+    const parsedMobilePort = Number.parseInt(mobilePortDraft.trim(), 10);
+    if (!Number.isFinite(parsedMobilePort) || parsedMobilePort < 1024 || parsedMobilePort > 65535) {
+      toast.error("手机桥接端口必须在 1024 - 65535 之间");
+      return;
+    }
+    void savePatch(
+      {
+        mobileBridgePort: parsedMobilePort,
+        mobilePublicUrl: mobilePublicUrlDraft.trim(),
+        mobileRelayServerUrl: mobileRelayServerUrlDraft.trim(),
+      },
+      "手机与小程序中继配置已保存",
+    );
+  }, [mobilePortDraft, mobilePublicUrlDraft, mobileRelayServerUrlDraft, savePatch, toast]);
+
+  const relayModes: readonly { readonly id: MobileRelayMode; readonly label: string }[] = useMemo(
+    () => [
+      { id: "lan_direct", label: "局域网直连" },
+      { id: "public_reverse_proxy", label: "公网反代域名" },
+      { id: "outbound_wss_tunnel", label: "自建出站中继" },
+    ],
+    [],
+  );
 
   return (
     <>
@@ -197,6 +231,98 @@ function HubSettingsForm({
             {settings.saveError}
           </Text>
         ) : null}
+      </SettingsSection>
+
+      {/* [COWORKER-RELAY-HANDOFF] Mobile & Mini Program Relay Settings */}
+      <SettingsSection title="手机与微信小程序连接（中继服务器接口）">
+        <SettingsCard>
+          <SettingsSwitch
+            label="启用微信小程序桥接服务"
+            hint="监听局域网 REST + WebSocket 供微信小程序扫码连接（需 Token 鉴权）"
+            value={settings.values.mobileBridgeEnabled ?? true}
+            disabled={settings.saving}
+            onValueChange={(mobileBridgeEnabled) =>
+              void savePatch(
+                { mobileBridgeEnabled },
+                mobileBridgeEnabled ? "手机桥接服务已启用" : "手机桥接服务已关闭",
+              )
+            }
+          />
+          <View style={{ paddingHorizontal: 14, paddingVertical: 10, gap: 8 }}>
+            <Text
+              style={{
+                color: theme.colors.foreground,
+                fontSize: theme.fontSize?.sm ?? 13,
+                fontWeight: "600",
+              }}
+            >
+              小程序连接模式
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {relayModes.map((item) => {
+                const active = (settings.values.mobileRelayMode ?? "lan_direct") === item.id;
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    disabled={settings.saving}
+                    onPress={() =>
+                      void savePatch({ mobileRelayMode: item.id }, `已切换至「${item.label}」`)
+                    }
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
+                      borderRadius: 8,
+                      borderWidth: 1,
+                      borderColor: active ? theme.colors.accent : theme.colors.border,
+                      backgroundColor: active ? theme.colors.accent : theme.colors.surface2,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: active ? theme.colors.accentForeground : theme.colors.foreground,
+                        fontSize: theme.fontSize?.sm ?? 12,
+                        fontWeight: "600",
+                      }}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          <SettingsInput
+            label="手机桥接监听端口"
+            hint="默认 18766（监听 0.0.0.0，配合动态配对密钥保护）"
+            initialValue={mobilePortDraft}
+            onChangeText={setMobilePortDraft}
+            placeholder="18766"
+            disabled={settings.saving}
+          />
+          <SettingsInput
+            label="公网反向代理域名（可选，ICP 备案 HTTPS）"
+            hint="方案 B1：Nginx / Frp 反代到本机 18766 后填写如 https://lmp.your-domain.com，二维码将自动切换"
+            initialValue={mobilePublicUrlDraft}
+            onChangeText={setMobilePublicUrlDraft}
+            placeholder="留空则使用局域网 IP"
+            disabled={settings.saving}
+          />
+          <SettingsInput
+            label="自建出站中继 WSS 地址（可选，服务端同事对接入口）"
+            hint="方案 B2：填写如 wss://relay.your-domain.com/lmp-host，详见 docs/SERVER_RELAY_HANDOFF.md"
+            initialValue={mobileRelayServerUrlDraft}
+            onChangeText={setMobileRelayServerUrlDraft}
+            placeholder="留空则暂不启用出站中继"
+            disabled={settings.saving}
+          />
+          <SettingsAction
+            label="保存手机与中继参数"
+            actionLabel={settings.saving ? "保存中…" : "保存配置"}
+            disabled={settings.saving}
+            onPress={handleSaveMobile}
+          />
+        </SettingsCard>
       </SettingsSection>
     </>
   );

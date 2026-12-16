@@ -1,0 +1,125 @@
+<view class="page-wrap">
+  <view class="card empty-state" wx:if="{{!hasHost}}">
+    <text class="title-md">请先连接电脑端 LMP</text>
+    <text class="text-muted">扫码配对后，可在手机上远程安装或登录电脑端的全部 CLI 引擎</text>
+    <button class="btn btn-primary" bindtap="onOpenConnect">去扫码连接</button>
+  </view>
+
+  <block wx:else>
+    <view class="row-between" style="margin-bottom: 20rpx;">
+      <view class="col">
+        <text class="title-lg">CLI 引擎中心</text>
+        <text class="text-xs">国内镜像一键装 · 保持各厂原版 CLI 完整生态</text>
+      </view>
+      <button class="btn btn-secondary btn-sm" bindtap="onRefreshVersions" loading="{{loading}}">
+        刷新检测
+      </button>
+    </view>
+
+    <view class="card" wx:if="{{errorMsg}}">
+      <text class="text-danger">{{errorMsg}}</text>
+    </view>
+
+    <!-- Live Install Log Console -->
+    <view class="card log-card" wx:if="{{installLogs.length > 0}}">
+      <text class="badge badge-accent" style="margin-bottom: 10rpx;">
+        {{installingId ? '正在安装中…' : '最近安装日志'}}
+      </text>
+      <scroll-view scroll-y="true" class="log-scroll">
+        <text class="log-line" wx:for="{{installLogs}}" wx:key="*this">{{item}}</text>
+      </scroll-view>
+    </view>
+
+    <!-- Engine Cards -->
+    <view class="card" wx:for="{{engines}}" wx:key="id">
+      <view class="row-between">
+        <view class="row flex-1" style="gap: 10rpx;">
+          <text class="title-md">{{item.name}}</text>
+          <text class="badge {{item.installed ? 'badge-success' : 'badge-warn'}}">
+            {{item.installed ? (item.version || '已安装') : '未安装'}}
+          </text>
+        </view>
+        <switch
+          wx:if="{{item.installed}}"
+          checked="{{item.paseoEnabled}}"
+          color="#38BDF8"
+          data-id="{{item.id}}"
+          bindchange="onToggleBind"
+        />
+      </view>
+
+      <text class="text-muted" style="display: block; margin-top: 8rpx;">{{item.tagline}}</text>
+
+      <view class="row-wrap" style="margin-top: 14rpx;">
+        <text class="badge {{item.authStatus === 'logged_in' ? 'badge-success' : (item.authStatus === 'logged_out' ? 'badge-warn' : '')}}">
+          {{item.authStatus === 'logged_in' ? '官方已登录' : (item.authStatus === 'logged_out' ? '官方未登录' : '按需认证')}}
+        </text>
+        <text class="badge badge-accent" wx:if="{{item.supportsGatewayEnv}}">支持第三方 API 路由</text>
+        <text class="badge" wx:else>官方订阅直连</text>
+      </view>
+
+      <view class="row-wrap" style="margin-top: 18rpx;">
+        <button
+          class="btn btn-primary btn-sm"
+          wx:if="{{item.installMethod === 'npm'}}"
+          loading="{{installingId === item.id}}"
+          disabled="{{installingId !== ''}}"
+          bindtap="onInstallEngine"
+          data-id="{{item.id}}"
+          data-name="{{item.name}}"
+        >
+          {{item.installed ? '重装 / 更新' : '一键安装'}}
+        </button>
+
+        <button
+          class="btn btn-secondary btn-sm"
+          wx:if="{{item.installed && item.authMode !== 'api_key_only'}}"
+          bindtap="onStartLogin"
+          data-id="{{item.id}}"
+          data-name="{{item.name}}"
+        >
+          官方账号登录
+        </button>
+      </view>
+    </view>
+  </block>
+
+  <!-- In-App Official OAuth Login Sheet -->
+  <view class="sheet-mask" wx:if="{{loginOpen}}" bindtap="onCloseLoginModal">
+    <view class="sheet-panel" catchtap="noop">
+      <view class="row-between">
+        <text class="title-lg">{{loginEngineName}} 官方登录</text>
+        <text class="text-muted" bindtap="onCloseLoginModal">关闭</text>
+      </view>
+
+      <text class="text-xs" style="margin-top: 8rpx;">
+        提示：国外厂商官网受网络环境影响可能无法直连，建议在手机或电脑开启全局代理后打开授权链接。
+      </text>
+
+      <view class="card-subtle" style="margin-top: 18rpx;" wx:if="{{loginUrl}}">
+        <text class="badge badge-accent">已捕获官方授权链接</text>
+        <text class="url-text" user-select="true">{{loginUrl}}</text>
+        <button class="btn btn-primary btn-sm btn-block" style="margin-top: 14rpx;" bindtap="onCopyLoginUrl">
+          复制链接到手机浏览器打开
+        </button>
+      </view>
+
+      <view class="field-group" style="margin-top: 18rpx;" wx:if="{{loginPhase === 'url' || loginPhase === 'starting'}}">
+        <text class="field-label">如网页返回了授权码 / 回调码，可在此回填：</text>
+        <view class="row" style="gap: 12rpx;">
+          <input
+            class="input-box flex-1"
+            placeholder="粘贴授权码（可选）"
+            value="{{loginCodeInput}}"
+            bindinput="onLoginCodeInput"
+          />
+          <button class="btn btn-secondary btn-sm" bindtap="onSubmitLoginCode">提交</button>
+        </view>
+      </view>
+
+      <scroll-view scroll-y="true" class="log-scroll" style="margin-top: 16rpx;">
+        <text class="log-line" wx:for="{{loginLogs}}" wx:key="*this">{{item}}</text>
+      </scroll-view>
+    </view>
+  </view>
+</view>

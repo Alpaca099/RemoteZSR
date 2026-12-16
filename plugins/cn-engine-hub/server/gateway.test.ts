@@ -528,16 +528,31 @@ describe("cn-engine-hub V2 gateway, protocol translator, model mapping & per-ses
 
     const modes = new Map<string, "gateway" | "direct">();
 
-    // Conversation 0: Untouched Codex (no routeTarget metadata) -> stays 100% Official Direct!
+    // Conversation 0: Officially logged-in Codex (no routeTarget metadata) -> stays 100% Official Direct!
     const convOfficialCodex = applyAgentOpenHook(
       makeReq("agent-official", "codex"),
       store,
       gateway,
       settings,
       modes,
+      { hasOfficialAuth: () => true },
     );
     expect(convOfficialCodex).toBeUndefined();
     expect(modes.get("agent-official")).toBe("direct");
+
+    // Conversation 0b: Legacy Codex with NO official auth + enabled DeepSeek -> auto-rescues via gateway!
+    const convUnauthLegacyCodex = applyAgentOpenHook(
+      makeReq("agent-legacy-unauth", "codex"),
+      store,
+      gateway,
+      settings,
+      modes,
+      { hasOfficialAuth: () => false },
+    );
+    expect(convUnauthLegacyCodex?.env.OPENAI_BASE_URL).toContain(
+      "/s/agent-legacy-unauth/openai/v1",
+    );
+    expect(modes.get("agent-legacy-unauth")).toBe("gateway");
 
     // Conversation A: Codex explicitly pinned to DeepSeek -> gets live /s/<agentId> URL + isolated CODEX_HOME!
     const convCodexDs = applyAgentOpenHook(

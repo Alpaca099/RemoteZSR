@@ -718,6 +718,25 @@
         "react-perf/jsx-no-new-object-as-prop": "off",
         "react-perf/jsx-no-new-array-as-prop": "off"
       }
+    },
+    {
+      "files": ["packages/miniprogram/**/*.js"],
+      "globals": {
+        "App": "readonly",
+        "Page": "readonly",
+        "Component": "readonly",
+        "wx": "readonly",
+        "getApp": "readonly",
+        "getCurrentPages": "readonly"
+      },
+      "rules": {
+        "complexity": "off",
+        "max-depth": "off",
+        "max-nested-callbacks": "off",
+        "no-nested-ternary": "off",
+        "oxc/no-map-spread": "off",
+        "no-console": "off"
+      }
     }
   ]
 }

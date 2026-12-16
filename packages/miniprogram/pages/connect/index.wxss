@@ -1,0 +1,60 @@
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 28rpx 20rpx 36rpx;
+}
+
+.hero-logo {
+  width: 128rpx;
+  height: 128rpx;
+  border-radius: 28rpx;
+  margin-bottom: 20rpx;
+}
+
+.hero-title {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.hero-sub {
+  font-size: 25rpx;
+  color: #8b97b2;
+  margin-top: 8rpx;
+  text-align: center;
+}
+
+.scan-btn {
+  margin-top: 32rpx;
+  height: 88rpx;
+  font-size: 30rpx;
+}
+
+.hero-hint {
+  margin-top: 14rpx;
+  text-align: center;
+}
+
+.host-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 18rpx 20rpx;
+  border-radius: 16rpx;
+  background: #171d2b;
+  border: 1rpx solid #252e44;
+  margin-bottom: 12rpx;
+}
+
+.host-row-active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.host-del {
+  padding: 8rpx 16rpx;
+  font-size: 23rpx;
+  color: #f87171;
+  margin-left: 12rpx;
+}

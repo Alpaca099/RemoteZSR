@@ -1,3 +1,4 @@
+import type { PaseoApi } from "@getpaseo/client";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
   COMPOSER_ROUTE_META_KEY,
@@ -14,14 +15,17 @@ import {
   engineLoginEventsSub,
   getComposerOptionsRpc,
   getHubSnapshotRpc,
+  getMobileBridgeStatusRpc,
   hubSettings,
   installEngineRpc,
   loginCancelRpc,
   loginEngineRpc,
   loginInputRpc,
   openTuiRpc,
+  recoverSessionRpc,
   reorderRouteRpc,
   resetCircuitRpc,
+  rotateMobileTokenRpc,
   savePromptRpc,
   setRoutedEnginesRpc,
   syncConfigsRpc,
@@ -36,12 +40,14 @@ import {
 import {
   applyAgentOpenHook,
   ensureIsolatedCodexHome,
+  hasOfficialEngineAuth,
   parseRouteTarget,
   syncNativeConfigs,
   type RuntimeHubSettings,
 } from "./server/config-sync.js";
 import { EngineManager } from "./server/engine-manager.js";
 import { LocalModelGateway, type SessionRouteTarget } from "./server/gateway.js";
+import { MobileBridgeServer } from "./server/mobile-bridge.js";
 import { HubStore, toModelRouteView } from "./server/store.js";
 
 const DEFAULT_SETTINGS: RuntimeHubSettings = {
@@ -55,6 +61,11 @@ const DEFAULT_SETTINGS: RuntimeHubSettings = {
   noProxy: "127.0.0.1,localhost,::1",
   circuitBreakerThreshold: 3,
   circuitBreakerCooldownSec: 60,
+  mobileBridgeEnabled: true,
+  mobileBridgePort: 18766,
+  mobileRelayMode: "lan_direct",
+  mobilePublicUrl: "",
+  mobileRelayServerUrl: "",
 };
 
 export default function contribute(server: PluginServerContext) {
@@ -64,7 +75,12 @@ export default function contribute(server: PluginServerContext) {
   const settingsApi = server.registerSettings(hubSettings);
 
   let currentSettings: RuntimeHubSettings = { ...DEFAULT_SETTINGS };
+  let livePaseo: PaseoApi | null = server.paseo ?? null;
   const sessionModes = new Map<string, "gateway" | "direct">();
+
+  function capturePaseo(paseo?: PaseoApi | null): void {
+    if (paseo) livePaseo = paseo;
+  }
 
   function describeTarget(target: SessionRouteTarget | null): string {
     if (!target || target.kind === "direct") return "官方订阅直连";
@@ -88,15 +104,179 @@ export default function contribute(server: PluginServerContext) {
     const supportsGateway = engineSpec ? engineSpec.supportsGatewayEnv : true;
     const isOptedIn = store.getState().routedEngines.includes(provider as EngineId);
     const hasEnabled = store.getOrderedRoutes().some((r) => r.enabled && r.apiKey.trim());
+    const lacksOfficial = !hasOfficialEngineAuth(provider);
     return (
       supportsGateway &&
       gateway.getStatus().running &&
       hasEnabled &&
       (target?.kind === "pinned" ||
         (target?.kind === "auto" && currentSettings.autoInjectGatewayEnv) ||
-        (target === null && currentSettings.autoInjectGatewayEnv && isOptedIn))
+        (target === null && currentSettings.autoInjectGatewayEnv && (isOptedIn || lacksOfficial)))
     );
   }
+
+  async function syncSingleAgentRoute(
+    paseo: PaseoApi,
+    agentId: string,
+    provider: string,
+    target: string,
+    options?: { forceReload?: boolean },
+  ): Promise<{
+    ok: boolean;
+    action: "hot_switched" | "reloaded" | "saved_only" | "codex_boundary";
+    message: string;
+  }> {
+    const metaParsed = parseRouteTarget(target);
+    const needsGateway = computeNeedsGateway(provider, metaParsed);
+    const nextGatewayTarget: SessionRouteTarget = needsGateway
+      ? metaParsed?.kind === "pinned"
+        ? metaParsed
+        : { kind: "auto" }
+      : { kind: "direct" };
+
+    const prevMode = sessionModes.get(agentId);
+    const prevTarget = gateway.getSessionTarget(agentId);
+
+    if (prevMode === "gateway" && needsGateway && !options?.forceReload) {
+      if (!sameTarget(prevTarget, nextGatewayTarget)) {
+        gateway.setSessionTarget(agentId, nextGatewayTarget);
+        return {
+          ok: true,
+          action: "hot_switched",
+          message: `已热切换模型至「${describeTarget(nextGatewayTarget)}」（下条消息直接生效，保留全部上下文）`,
+        };
+      }
+      return {
+        ok: true,
+        action: "saved_only",
+        message: `当前已使用「${describeTarget(nextGatewayTarget)}」`,
+      };
+    }
+
+    const switchingAcrossCodexBoundary =
+      provider === "codex" &&
+      prevMode !== undefined &&
+      prevMode !== (needsGateway ? "gateway" : "direct");
+
+    if (switchingAcrossCodexBoundary && !options?.forceReload && hasOfficialEngineAuth("codex")) {
+      return {
+        ok: true,
+        action: "codex_boundary",
+        message:
+          prevMode === "direct"
+            ? "当前 Codex 对话运行在官方 ChatGPT 账号中；如需使用第三方 API 模型请新建一个 Codex 对话（第三方 API 模型之间支持对话内实时热切）"
+            : "当前 Codex 对话运行在第三方 API 隔离模式；不同第三方模型间可随时热切，切回官方 ChatGPT 账号请新建 Codex 对话",
+      };
+    }
+
+    if (
+      options?.forceReload ||
+      (prevMode !== undefined && prevMode !== (needsGateway ? "gateway" : "direct"))
+    ) {
+      gateway.setSessionTarget(agentId, nextGatewayTarget);
+      try {
+        await paseo.agents.ref(agentId).reload();
+        return {
+          ok: true,
+          action: "reloaded",
+          message: `已无缝重载对话引擎并切换至「${describeTarget(nextGatewayTarget)}」`,
+        };
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        return {
+          ok: true,
+          action: "saved_only",
+          message: `已保存路由「${describeTarget(nextGatewayTarget)}」（重载提示：${errMsg}）`,
+        };
+      }
+    }
+
+    gateway.setSessionTarget(agentId, nextGatewayTarget);
+    return {
+      ok: true,
+      action: "saved_only",
+      message: `已保存模型目标「${describeTarget(nextGatewayTarget)}」`,
+    };
+  }
+
+  async function recoverAgentSession(
+    paseo: PaseoApi,
+    agentId: string,
+    requestedTarget?: string | null,
+    resendLastPrompt = false,
+  ): Promise<{
+    ok: boolean;
+    action: string;
+    routeTarget: string | null;
+    resentText: string | null;
+    message: string;
+  }> {
+    const handle = paseo.agents.ref(agentId);
+    const refreshed = await handle.refresh().catch(() => null);
+    const provider = refreshed?.agent.provider ?? handle.current()?.provider ?? "";
+
+    let target = requestedTarget?.trim() || "";
+    if (!target) {
+      const firstRoute = store
+        .getOrderedRoutes()
+        .find((r) => r.enabled && r.apiKey.trim().length > 0);
+      if (firstRoute) {
+        target = `route:${firstRoute.id}::${firstRoute.model}`;
+      }
+    }
+    if (!target) {
+      return {
+        ok: false,
+        action: "no_route",
+        routeTarget: null,
+        resentText: null,
+        message: "尚未配置可用的 API 线路，请先在「API 路由」添加 DeepSeek / 智谱 / Kimi 等线路",
+      };
+    }
+
+    await handle.setMetadata({ [COMPOSER_ROUTE_META_KEY]: target });
+    const syncRes = await syncSingleAgentRoute(paseo, agentId, provider, target, {
+      forceReload: true,
+    });
+
+    let resentText: string | null = null;
+    if (resendLastPrompt) {
+      try {
+        const tl = await handle.timeline.refetch({ direction: "tail", limit: 30 });
+        const entries = Array.isArray(tl.entries) ? tl.entries : [];
+        for (let i = entries.length - 1; i >= 0; i -= 1) {
+          const item = (entries[i] as { item?: { type?: string; text?: string } })?.item;
+          if (item?.type === "user_message" && typeof item.text === "string" && item.text.trim()) {
+            resentText = item.text.trim();
+            break;
+          }
+        }
+        if (resentText) {
+          await handle.send(resentText);
+        }
+      } catch {
+        // Non-fatal: route switch & reload already succeeded
+      }
+    }
+
+    return {
+      ok: syncRes.ok,
+      action: syncRes.action,
+      routeTarget: target,
+      resentText,
+      message: resentText ? `${syncRes.message}，并已自动重发上一条消息` : syncRes.message,
+    };
+  }
+
+  const mobileBridge = new MobileBridgeServer({
+    store,
+    gateway,
+    engineManager,
+    getPaseo: () => livePaseo,
+    getSettings: () => currentSettings,
+    syncAgentRoute: syncSingleAgentRoute,
+    recoverAgent: recoverAgentSession,
+  });
 
   async function applyGatewaySettings(next: RuntimeHubSettings): Promise<void> {
     currentSettings = { ...next };
@@ -109,6 +289,16 @@ export default function contribute(server: PluginServerContext) {
       }
     } else {
       await gateway.stop();
+    }
+
+    if (next.mobileBridgeEnabled !== false) {
+      try {
+        await mobileBridge.start(next.mobileBridgePort ?? 18766);
+      } catch (err) {
+        console.error("[cn-engine-hub] Failed to start mobile bridge:", err);
+      }
+    } else {
+      await mobileBridge.stop();
     }
   }
 
@@ -126,12 +316,14 @@ export default function contribute(server: PluginServerContext) {
   });
 
   // Dynamic per-conversation cc-switch injection on every agent session open
-  server.addHook("agent.open.before", async ({ request }) => {
+  server.addHook("agent.open.before", async ({ request }, { paseo }) => {
+    capturePaseo(paseo);
     return applyAgentOpenHook(request, store, gateway, currentSettings, sessionModes);
   });
 
   // Safety net: keep live session route synced from agent.metadata right before every turn
-  server.addHook("agent.turn.before", async ({ agent }) => {
+  server.addHook("agent.turn.before", async ({ agent }, { paseo }) => {
+    capturePaseo(paseo);
     const parsed = parseRouteTarget(agent.metadata?.[COMPOSER_ROUTE_META_KEY]);
     const needsGateway = computeNeedsGateway(agent.provider, parsed);
     gateway.setSessionTarget(
@@ -140,17 +332,20 @@ export default function contribute(server: PluginServerContext) {
     );
   });
 
-  server.addHook("agent.close.after", async ({ agent }) => {
+  server.addHook("agent.close.after", async ({ agent }, { paseo }) => {
+    capturePaseo(paseo);
     sessionModes.delete(agent.id);
   });
 
   // Inject isolated PATH, proxy, and local-gateway-token env ONLY into wrapped TUI terminals we spawn
-  server.addHook("terminal.create.before", async ({ request }) => {
+  server.addHook("terminal.create.before", async ({ request }, { paseo }) => {
+    capturePaseo(paseo);
     return engineManager.consumePendingTerminalEnv(request);
   });
 
   // Full Hub snapshot (for both CLI Engine Center & API Router screens)
   server.handle(getHubSnapshotRpc, async ({ refreshVersions }, { paseo }) => {
+    capturePaseo(paseo);
     const engines = await engineManager.listStatuses(paseo, { refreshVersions });
     const state = store.getState();
     return {
@@ -169,6 +364,7 @@ export default function contribute(server: PluginServerContext) {
 
   // Lightweight options endpoint for the Composer CLI + per-chat model route pickers
   server.handle(getComposerOptionsRpc, async (_input, { paseo }) => {
+    capturePaseo(paseo);
     const state = store.getState();
     const engineStatuses = await engineManager.listStatuses(paseo, { refreshVersions: false });
     const engines: ComposerEngineOption[] = engineStatuses.map((e) => ({
@@ -229,6 +425,7 @@ export default function contribute(server: PluginServerContext) {
   // - Gateway -> Gateway: 0ms in-memory hot switch on `/s/<agentId>/...` (zero restart!)
   // - Direct <-> Gateway: automatically reloads CLI session (keeping history) on Claude/OpenCode/DSH/Qwen
   server.handle(syncSessionRouteRpc, async ({ target }, { paseo }) => {
+    capturePaseo(paseo);
     const parsedRequested = parseRouteTarget(target);
     const targetLabel = describeTarget(parsedRequested);
     let action: "hot_switched" | "reloaded" | "saved_only" | "codex_boundary" = "saved_only";
@@ -239,45 +436,14 @@ export default function contribute(server: PluginServerContext) {
       for (const entry of list.entries) {
         const agent = entry.agent;
         if (agent.archivedAt) continue;
-        const metaParsed = parseRouteTarget(agent.metadata?.[COMPOSER_ROUTE_META_KEY]);
-        const needsGateway = computeNeedsGateway(agent.provider, metaParsed);
-        const nextGatewayTarget: SessionRouteTarget = needsGateway
-          ? metaParsed?.kind === "pinned"
-            ? metaParsed
-            : { kind: "auto" }
-          : { kind: "direct" };
-
-        const prevMode = sessionModes.get(agent.id);
-        const prevTarget = gateway.getSessionTarget(agent.id);
-
-        if (prevMode === "gateway" && needsGateway) {
-          if (!sameTarget(prevTarget, nextGatewayTarget)) {
-            gateway.setSessionTarget(agent.id, nextGatewayTarget);
-            action = "hot_switched";
-            message = `已热切换模型至「${describeTarget(nextGatewayTarget)}」（下条消息直接生效，保留全部上下文）`;
-          }
-        } else if (prevMode !== undefined && prevMode !== (needsGateway ? "gateway" : "direct")) {
-          if (agent.provider === "codex") {
-            // Codex ties thread rollouts to CODEX_HOME (~/.codex vs isolated gateway dir);
-            // avoid breaking the running official/gateway thread mid-flight.
-            action = "codex_boundary";
-            message =
-              prevMode === "direct"
-                ? "当前 Codex 对话运行在官方 ChatGPT 账号中；如需使用第三方 API 模型请新建一个 Codex 对话（第三方 API 模型之间支持对话内实时热切）"
-                : "当前 Codex 对话运行在第三方 API 隔离模式；不同第三方模型间可随时热切，切回官方 ChatGPT 账号请新建 Codex 对话";
-          } else {
-            gateway.setSessionTarget(agent.id, nextGatewayTarget);
-            try {
-              await paseo.agents.ref(agent.id).reload();
-              action = "reloaded";
-              message = `已无缝重载对话引擎并切换至「${describeTarget(nextGatewayTarget)}」（上下文已保留）`;
-            } catch (err) {
-              const errMsg = err instanceof Error ? err.message : String(err);
-              message = `已保存路由「${describeTarget(nextGatewayTarget)}」（重载提示：${errMsg}）`;
-            }
-          }
-        } else {
-          gateway.setSessionTarget(agent.id, nextGatewayTarget);
+        const metaTarget =
+          typeof agent.metadata?.[COMPOSER_ROUTE_META_KEY] === "string"
+            ? (agent.metadata[COMPOSER_ROUTE_META_KEY] as string)
+            : "";
+        const res = await syncSingleAgentRoute(paseo, agent.id, agent.provider, metaTarget);
+        if (res.action !== "saved_only") {
+          action = res.action;
+          message = res.message;
         }
       }
     } catch (err) {
@@ -286,6 +452,27 @@ export default function contribute(server: PluginServerContext) {
     }
 
     return { ok: true, action, message };
+  });
+
+  // Mobile Bridge / WeChat Mini Program Pairing RPCs
+  server.handle(
+    recoverSessionRpc,
+    async ({ agentId, routeTarget, resendLastPrompt }, { paseo }) => {
+      capturePaseo(paseo);
+      return recoverAgentSession(paseo, agentId, routeTarget, resendLastPrompt ?? true);
+    },
+  );
+
+  server.handle(getMobileBridgeStatusRpc, ({ preferredIp }, { paseo }) => {
+    capturePaseo(paseo);
+    return mobileBridge.getStatus(preferredIp);
+  });
+
+  server.handle(rotateMobileTokenRpc, (_input, { paseo }) => {
+    capturePaseo(paseo);
+    store.rotateMobileBridgeToken();
+    mobileBridge.disconnectAllClients();
+    return mobileBridge.getStatus();
   });
 
   // Engine Store RPCs & live install log stream
@@ -468,6 +655,7 @@ export default function contribute(server: PluginServerContext) {
   return async () => {
     stopSettingsSub();
     engineManager.dispose();
+    await mobileBridge.stop();
     await gateway.stop();
   };
 }

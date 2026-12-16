@@ -1,0 +1,90 @@
+<view class="page-wrap">
+  <view class="hero">
+    <image class="hero-logo" src="/assets/lmp-logo.png" mode="aspectFit" />
+    <text class="hero-title">Let Me Play (LMP)</text>
+    <text class="hero-sub">手机远控你的全部 AI CLI 引擎与 API 路由</text>
+    <button class="btn btn-primary btn-block scan-btn" bindtap="onScanQr" loading="{{testing}}">
+      微信扫一扫连接电脑
+    </button>
+    <text class="text-xs hero-hint">在电脑端 LMP 左侧点击「手机连接」即可显示配对二维码</text>
+  </view>
+
+  <view class="card" wx:if="{{statusText}}">
+    <text class="{{statusOk ? 'text-success' : 'text-danger'}}">{{statusText}}</text>
+  </view>
+
+  <view class="card" wx:if="{{hosts.length > 0}}">
+    <view class="row-between" style="margin-bottom: 16rpx;">
+      <text class="title-md">已配对的电脑</text>
+      <text class="text-xs">{{hosts.length}} 台</text>
+    </view>
+    <view
+      class="host-row {{item.id === activeHostId ? 'host-row-active' : ''}}"
+      wx:for="{{hosts}}"
+      wx:key="id"
+      bindtap="onSelectHost"
+      data-id="{{item.id}}"
+    >
+      <view class="col flex-1">
+        <view class="row">
+          <text class="dot {{item.id === activeHostId ? 'dot-online' : 'dot-offline'}}"></text>
+          <text class="title-md ellipsis">{{item.name}}</text>
+          <text class="badge badge-accent" style="margin-left: 12rpx;" wx:if="{{item.id === activeHostId}}">当前</text>
+        </view>
+        <text class="text-xs ellipsis" style="margin-top: 6rpx;">{{item.url}}</text>
+      </view>
+      <view class="host-del" catchtap="onDeleteHost" data-id="{{item.id}}">删除</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="row-between" style="margin-bottom: 16rpx;">
+      <text class="title-md">手动输入 / 粘贴连接码</text>
+      <text class="text-accent" style="font-size: 24rpx;" bindtap="onPasteClipboard">粘贴剪贴板</text>
+    </view>
+
+    <view class="field-group">
+      <text class="field-label">一键连接码（支持桌面端复制的 lmp://connect?...）</text>
+      <input
+        class="input-box"
+        placeholder="粘贴 lmp://connect?... 自动识别"
+        value="{{pairingCode}}"
+        bindinput="onPairingInput"
+      />
+    </view>
+
+    <view class="field-group">
+      <text class="field-label">电脑服务地址（局域网或备案 HTTPS 公网域名）</text>
+      <input
+        class="input-box"
+        placeholder="例如 http://192.168.1.8:18766"
+        value="{{urlInput}}"
+        bindinput="onUrlInput"
+      />
+    </view>
+
+    <view class="field-group">
+      <text class="field-label">配对密钥（Token）</text>
+      <input
+        class="input-box"
+        placeholder="lmp_..."
+        value="{{tokenInput}}"
+        bindinput="onTokenInput"
+      />
+    </view>
+
+    <view class="field-group">
+      <text class="field-label">电脑备注名称（可选）</text>
+      <input
+        class="input-box"
+        placeholder="例如 公司台式机"
+        value="{{nameInput}}"
+        bindinput="onNameInput"
+      />
+    </view>
+
+    <button class="btn btn-secondary btn-block" bindtap="onSubmitManual" loading="{{testing}}">
+      测试并连接
+    </button>
+  </view>
+</view>

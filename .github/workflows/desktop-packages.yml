@@ -1,15 +1,7 @@
 name: Desktop Packages
 
 on:
-  push:
-    branches: [main, "release/**"]
-  # Packaging leaves ordinary PR CI, but a PR that changes what gets packaged
-  # or how it is smoked still proves the real artifacts before merge.
-  pull_request:
-    paths:
-      - "packages/desktop/**"
-      - "plugins/**"
-      - ".github/workflows/desktop-packages.yml"
+  # Disabled automatic upstream triggers in LMP fork (run manually if needed)
   workflow_dispatch:
 
 # A main run finishes. A run cancelled mid-flight leaves CANCELLED checks that

@@ -1,13 +1,7 @@
 name: Release Notes Sync
 
 on:
-  push:
-    tags:
-      - "v*"
-    branches:
-      - main
-    paths:
-      - "CHANGELOG.md"
+  # Disabled automatic upstream triggers in LMP fork (run manually if needed)
   workflow_dispatch:
     inputs:
       tag:

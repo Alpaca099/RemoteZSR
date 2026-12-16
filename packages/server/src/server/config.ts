@@ -38,6 +38,10 @@ export {
 export { getMainListenAddress } from "./listeners.js";
 
 const DEFAULT_PORT = 6767;
+// [COWORKER-RELAY-HANDOFF] Native Paseo E2EE Relay endpoint (currently piggybacking on Paseo's
+// hosted relay for Desktop/Web/Native clients). To switch native remote pairing to your own
+// self-hosted `packages/relay` server, either set env `PASEO_RELAY_ENDPOINT=relay.your-domain.com:443`
+// or replace DEFAULT_RELAY_ENDPOINT below. See `docs/SERVER_RELAY_HANDOFF.md`.
 const DEFAULT_RELAY_ENDPOINT = "relay.paseo.sh:443";
 const DEFAULT_APP_BASE_URL = "https://app.paseo.sh";
 const DEFAULT_TRUSTED_PROXIES = ["loopback"];
@@ -331,6 +335,7 @@ function resolveRelayEndpoints(input: ResolveRelayInput): {
   endpoint: string;
   publicEndpoint: string;
 } {
+  // [COWORKER-RELAY-HANDOFF] Priority: env `PASEO_RELAY_ENDPOINT` > config.json `daemon.relay.endpoint` > DEFAULT_RELAY_ENDPOINT
   const endpoint =
     input.env.PASEO_RELAY_ENDPOINT ??
     input.persisted.daemon?.relay?.endpoint ??

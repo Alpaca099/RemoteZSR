@@ -1,0 +1,38 @@
+{
+  "pages": [
+    "pages/sessions/index",
+    "pages/engines/index",
+    "pages/routes/index",
+    "pages/connect/index",
+    "pages/chat/index"
+  ],
+  "window": {
+    "backgroundTextStyle": "light",
+    "navigationBarBackgroundColor": "#0B0D13",
+    "navigationBarTitleText": "Let Me Play",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#0B0D13"
+  },
+  "tabBar": {
+    "color": "#7E89A3",
+    "selectedColor": "#38BDF8",
+    "backgroundColor": "#0F131D",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/sessions/index",
+        "text": "对话"
+      },
+      {
+        "pagePath": "pages/engines/index",
+        "text": "CLI 引擎"
+      },
+      {
+        "pagePath": "pages/routes/index",
+        "text": "API 路由"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

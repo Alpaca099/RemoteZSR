@@ -43,6 +43,10 @@ import {
   type InlinePathTarget,
 } from "@/components/message";
 import { PlanCard } from "@/components/plan-card";
+import {
+  isLmpSystemErrorMessage,
+  LmpErrorRecoveryCard,
+} from "@/components/lmp-error-recovery-card";
 import { getStreamItemMessageId, type StreamItem } from "@/types/stream";
 import type { PendingMessageSubmission } from "@/composer/submission/model";
 import type { TurnPresentation } from "@/timeline/turn-liveness";
@@ -828,6 +832,17 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
 
     const renderAssistantMessageItem = useCallback(
       (layoutItem: StreamLayoutItem, item: Extract<StreamItem, { kind: "assistant_message" }>) => {
+        if (isLmpSystemErrorMessage(item.text)) {
+          return (
+            <LmpErrorRecoveryCard
+              message={item.text}
+              agentId={agentId}
+              providerId={context.provider}
+              serverId={resolvedServerId}
+              client={client}
+            />
+          );
+        }
         return (
           <AssistantFileLinkResolverProvider
             client={client}
@@ -855,7 +870,16 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
           </AssistantFileLinkResolverProvider>
         );
       },
-      [agentId, client, handleInlinePathPress, resolvedServerId, toast, workspace, workspaceRoot],
+      [
+        agentId,
+        client,
+        context.provider,
+        handleInlinePathPress,
+        resolvedServerId,
+        toast,
+        workspace,
+        workspaceRoot,
+      ],
     );
 
     const renderSingleToolCallItem = useCallback(
