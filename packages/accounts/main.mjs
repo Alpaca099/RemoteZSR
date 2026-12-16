@@ -9,6 +9,8 @@ const path = process.env.LMP_DB
   : fileURLToPath(new URL("./data/accounts.sqlite", import.meta.url));
 mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 const app = accounts(path, {
+  webId: process.env.LMP_WX_WEB_APPID,
+  webSecret: process.env.LMP_WX_WEB_SECRET,
   appId: process.env.LMP_WX_APPID,
   secret: process.env.LMP_WX_SECRET,
 });

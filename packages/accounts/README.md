@@ -1,6 +1,6 @@
 # LMP 微信账号服务
 
-Node.js 26+，面向自有微信小程序和 LMP 桌面端。使用 SQLite。客户登录只接受后端验证过的微信身份，不提供用户名、密码或邀请码认证。8 组模拟微信接口集成测试通过。
+Node.js 26+，面向自有微信小程序和 LMP 桌面端。使用 SQLite。客户登录只接受后端验证过的微信身份，不提供用户名、密码或邀请码认证。10 组模拟微信接口集成测试通过。
 
 ## 部署配置
 
@@ -33,7 +33,17 @@ LMP token 有效 7 天，可重新登录续期。微信 code 仅用一次，摘�
 
 微信错误码 40029/40163 映射 401，45011 映射 429，微信故障返回 502，缺少 AppID 或 Secret 返回 503。Token 在数据库中仅保存 SHA-256 摘要。
 
-## 桌面端扫码授权协议
+## 桌面端直接微信扫码
+
+桌面端按 Ctrl + Alt + L 打开账号中心。使用手机微信扫一扫，直接确认网站应用登录。小程序不参与该流程。
+
+在微信开放平台配置网站应用，回调域名为 api.letmeplay.cn，当前回调地址为 https://api.letmeplay.cn:8446/v1/web/callback 。需在正式应用核验该端口和回调。仅在服务器 /etc/lmp/accounts.env 内配置 LMP_WX_WEB_APPID 和 LMP_WX_WEB_SECRET，重启 lmp-accounts 后生效。小程序的 LMP_WX_APPID 和 LMP_WX_SECRET 独立配置。网站和小程序绑定到同一开放平台账号，双方提供相同 UnionID 时共用用户。已存在的两个不同用户不会自动合并。
+
+1. POST /v1/web/start 提交设备名称 label，服务返回微信页面地址 url、state、verifier、expiresAt。未配置返回 503。verifier 仅保留在发起扫码的窗口内。
+2. 微信页面在内嵌窗口完成授权，回调页向同源父窗口传递一次性 code 和 state。地址栏立即移除参数，代理访问日志需排除回调查询串。
+3. POST /v1/web/finish 提交 code、state、verifier。服务端校验后换取微信身份，签发桌面会话。请求有效期五分钟，只能兑换一次。进程重启后需重新扫码。桌面会话仅用于账号管理。
+
+## 兼容接口（旧版小程序扫码）
 
 1. 桌面端调用 `POST /v1/desktop/start`，body `{}`。响应 `{ticket,pollToken,expiresAt}`，有效 2 分钟。
 2. 二维码只包含随机 ticket。
@@ -58,4 +68,4 @@ LMP token 有效 7 天，可重新登录续期。微信 code 仅用一次，摘�
 - DELETE /v1/devices/{id} 使用 Bearer，无请求体。成功返回 `{"ok":true}`，对应登录立即失效。不存在或属于其他用户时返回 404。
 - 每个账号最多同时保留 5 个会话，含小程序与桌面。浏览器用 sessionStorage 保存当前登录，关闭页面前可主动退出。设备 ID 仅标识一次登录，不代表物理设备绑定或远控许可。
 
-部署时将 index.html、qr.js、QR-LICENSE.txt、ui.js 与 accounts.mjs 放在同一目录。Caddy 将 /account、/account/ui.js、/account/qr.js、/v1/\* 原路径转发至 127.0.0.1:3103。将 /accounts/health 重写为 /health 后转发。环境文件中两个微信字段留空时暂停登录，配置后重启 lmp-accounts。
+部署时将 index.html、qr.js、QR-LICENSE.txt、ui.js 与 accounts.mjs 放在同一目录。Caddy 将 /account、/account/ui.js、/account/qr.js、/v1/\* 原路径转发至 127.0.0.1:3103。将 /accounts/health 重写为 /health 后转发。对应渠道的微信字段留空时暂停该渠道登录，配置后重启 lmp-accounts。

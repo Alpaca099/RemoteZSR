@@ -81,21 +81,37 @@ el("start").addEventListener("click", async () => {
   el("start").disabled = el("label").disabled = true;
   say("正在获取二维码…");
   try {
-    const { ticket, pollToken, expiresAt } = await api("desktop/start", {});
-    el("qr").src = await LmpQr.toDataURL(ticket, { width: 420, margin: 4 });
-    el("qr").hidden = false;
-    while (Date.now() < expiresAt) {
-      say("等待微信确认，剩余 " + Math.ceil((expiresAt - Date.now()) / 1000) + " 秒");
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      const result = await api("desktop/poll", { pollToken, label });
-      if (result.token) {
-        token = result.token;
-        sessionStorage.setItem("lmpAccount", token);
-        await show();
-        return;
+    const { url, state, verifier, expiresAt } = await api("web/start", { label });
+    const frame = el("qr");
+    say("请用微信扫一扫，二维码过期后可重新生成。");
+    const code = await new Promise((resolve, reject) => {
+      function finish(value) {
+        window.removeEventListener("message", receive);
+        clearTimeout(timer);
+        if (value) resolve(value);
+        else reject(new Error("授权已取消或已过期，请重新扫码。"));
       }
-    }
-    say("二维码已过期，请重新生成。");
+      function receive(event) {
+        if (
+          event.source === frame.contentWindow &&
+          event.origin === location.origin &&
+          event.data?.state === state
+        )
+          finish(event.data.code);
+      }
+      const timer = setTimeout(
+        () => finish(null),
+        Math.min(300000, Math.max(0, expiresAt - Date.now())),
+      );
+      window.addEventListener("message", receive);
+      frame.hidden = false;
+      frame.src = url;
+    });
+    say("正在确认微信身份…");
+    const result = await api("web/finish", { state, verifier, code });
+    token = result.token;
+    sessionStorage.setItem("lmpAccount", token);
+    await show();
   } catch (e) {
     say(e.message);
   } finally {

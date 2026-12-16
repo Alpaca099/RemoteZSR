@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
   <meta charset="utf-8" /><meta
     name="viewport"
@@ -13,8 +13,7 @@
       min-height: 100svh;
       display: grid;
       place-items: center;
-      background: radial-gradient(circle at 15% 20%, #d8eee5, transparent 50%),
-        #f3f6f3;
+      background: radial-gradient(circle at 15% 20%, #d8eee5, transparent 50%), #f3f6f3;
       color: #18372d;
       font: 15px/1.6 system-ui;
     }
@@ -61,10 +60,13 @@
       background: #edf5f1;
       color: #075843;
     }
-    img {
+    iframe {
+      border: 0;
+      max-width: 100%;
+      height: 400px;
       margin: auto;
       display: block;
-      width: 210px;
+      width: 300px;
     }
     article {
       padding: 14px 0;
@@ -88,26 +90,20 @@
     <header>LET ME PLAY</header>
     <section id="login">
       <h1>微信登录</h1>
-      <p>打开 LMP 微信小程序，扫一扫并确认登录。</p>
-      <label
-        >这台电脑的名称<input
-          id="label"
-          maxlength="40"
-          value="我的电脑" /></label
-      ><img id="qr" hidden alt="微信登录二维码" /><button id="start">
-        生成登录二维码
-      </button>
+      <p>打开手机微信，使用“扫一扫”扫码并确认登录。</p>
+      <label>这台电脑的名称<input id="label" maxlength="40" value="我的电脑" /></label
+      ><iframe id="qr" hidden title="微信扫码登录" referrerpolicy="no-referrer"></iframe
+      ><button id="start">微信扫码登录</button>
     </section>
     <section id="panel" hidden>
       <h1>我的登录设备</h1>
       <p id="plan"></p>
       <div id="devices"></div>
-      <button id="refresh">刷新列表</button
-      ><button class="light" id="logout">退出本机</button>
+      <button id="refresh">刷新列表</button><button class="light" id="logout">退出本机</button>
     </section>
     <p role="status" id="msg"></p>
     <footer>仅在自己的电脑上扫码。登录不会开启远程控制。</footer>
   </main>
-  <script src="/account/qr.js"></script>
+
   <script src="/account/ui.js"></script>
 </html>

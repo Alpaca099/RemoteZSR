@@ -3,7 +3,7 @@ const assets = new Map(
   ["index.html", "ui.js", "qr.js"].map((f) => [
     f === "index.html" ? "/account" : "/account/" + f,
     readFileSync(new URL(f, import.meta.url)),
-  ])
+  ]),
 );
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
@@ -20,13 +20,14 @@ function days(n) {
 }
 export function accounts(
   path,
-  { now = Date.now, appId, secret, request = globalThis.fetch } = {}
+  { now = Date.now, appId, secret, webId, webSecret, request = globalThis.fetch } = {},
 ) {
   const db = new DatabaseSync(path);
   db.exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
  CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,hash TEXT NOT NULL,created INTEGER NOT NULL,disabled INTEGER DEFAULT 0,plan TEXT DEFAULT 'free',expires INTEGER DEFAULT 0);
 
  CREATE TABLE IF NOT EXISTS wx_identity(subject TEXT PRIMARY KEY,uid TEXT UNIQUE NOT NULL REFERENCES users(id));
+ CREATE TABLE IF NOT EXISTS wx_links(subject TEXT PRIMARY KEY,uid TEXT NOT NULL REFERENCES users(id));
  CREATE TABLE IF NOT EXISTS wx_sessions(key TEXT PRIMARY KEY,uid TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL,kind TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS wx_uid ON wx_sessions(uid);
  CREATE INDEX IF NOT EXISTS wx_exp ON wx_sessions(expires);
@@ -47,8 +48,7 @@ export function accounts(
       throw e;
     }
   }
-  const audit = (uid, event) =>
-    run("INSERT INTO audit VALUES(?,?,?)", now(), uid, event);
+  const audit = (uid, event) => run("INSERT INTO audit VALUES(?,?,?)", now(), uid, event);
   const profile = (u) => ({
     id: u.id,
     provider: "wechat",
@@ -63,18 +63,13 @@ export function accounts(
       if (!u) fail(404, "not_found");
       if (action === "show") return profile(u);
       if (action === "plan") {
-        if (!["free", "pro", "business"].includes(plan))
-          fail(400, "invalid_plan");
+        if (!["free", "pro", "business"].includes(plan)) fail(400, "invalid_plan");
         const until = plan === "free" ? 0 : now() + days(n);
         run("UPDATE users SET plan=?,expires=? WHERE id=?", plan, until, u.id);
         audit(u.id, "plan " + plan + " " + until);
       } else if (["disable", "enable", "revoke"].includes(action)) {
         if (action !== "revoke")
-          run(
-            "UPDATE users SET disabled=? WHERE id=?",
-            Number(action === "disable"),
-            u.id
-          );
+          run("UPDATE users SET disabled=? WHERE id=?", Number(action === "disable"), u.id);
         run("DELETE FROM wx_sessions WHERE uid=?", u.id);
         audit(u.id, action);
       } else fail(400, "invalid_action");
@@ -99,7 +94,7 @@ export function accounts(
     const u = get(
       "SELECT u.*,s.kind FROM wx_sessions s JOIN users u ON s.uid=u.id WHERE s.key=? AND s.expires>? AND u.disabled=0",
       key,
-      now()
+      now(),
     );
     if (!u) fail(401, "unauthorized");
     return u;
@@ -111,29 +106,18 @@ export function accounts(
     run(
       "DELETE FROM wx_sessions WHERE uid=? AND rowid NOT IN (SELECT rowid FROM wx_sessions WHERE uid=? ORDER BY rowid DESC LIMIT 4)",
       u.id,
-      u.id
-    );
-    run(
-      "INSERT INTO wx_sessions VALUES(?,?,?,?)",
-      digest(token),
       u.id,
-      expiresAt,
-      kind
     );
+    run("INSERT INTO wx_sessions VALUES(?,?,?,?)", digest(token), u.id, expiresAt, kind);
     let deviceId;
     if (kind === "desktop") {
       deviceId = randomUUID();
-      run(
-        "INSERT INTO desktop_devices VALUES(?,?,?,?)",
-        deviceId,
-        digest(token),
-        label,
-        now()
-      );
+      run("INSERT INTO desktop_devices VALUES(?,?,?,?)", deviceId, digest(token), label, now());
       audit(u.id, "desktop_login " + deviceId);
     }
     return { token, expiresAt, user: profile(u), deviceId };
   }
+  const pending = new Map();
   async function route(req) {
     const route = req.method + " " + req.url;
     if (route === "GET /health") {
@@ -141,14 +125,16 @@ export function accounts(
       return { status: "ok" };
     }
 
+    const webStart = route === "POST /v1/web/start";
+    const webFinish = route === "POST /v1/web/finish";
     const remove = /^DELETE \/v1\/devices\/([0-9a-f-]{36})$/.exec(route);
     const login = route === "POST /v1/auth/wechat",
       start = route === "POST /v1/desktop/start",
       poll = route === "POST /v1/desktop/poll",
       approve = route === "POST /v1/desktop/approve";
     if (
-      ![login, start, poll, approve, remove, route === "GET /v1/devices"].some(
-        Boolean
+      ![webStart, webFinish, login, start, poll, approve, remove, route === "GET /v1/devices"].some(
+        Boolean,
       ) &&
       !["GET /v1/me", "POST /v1/logout", "POST /v1/logout-all"].includes(route)
     )
@@ -156,27 +142,25 @@ export function accounts(
     const ip = req.socket.remoteAddress;
     limit("all:" + ip, 240);
     let key, u;
-    if (!login && !start && !poll) {
-      const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(
-        req.headers.authorization ?? ""
-      );
+    if (!webStart && !webFinish && !login && !start && !poll) {
+      const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? "");
       if (!match) fail(401, "unauthorized");
       key = digest(match[1]);
       u = session(key);
       if (route === "GET /v1/devices") {
         const devices = db
           .prepare(
-            "SELECT d.id,d.label,d.created AS createdAt,s.expires AS expiresAt,d.session_key=? AS current FROM desktop_devices d JOIN wx_sessions s ON d.session_key=s.key WHERE s.uid=? AND s.expires>? ORDER BY d.created DESC"
+            "SELECT d.id,d.label,d.created AS createdAt,s.expires AS expiresAt,d.session_key=? AS current FROM desktop_devices d JOIN wx_sessions s ON d.session_key=s.key WHERE s.uid=? AND s.expires>? ORDER BY d.created DESC",
           )
           .all(key, u.id, now());
-        return { devices: devices.map(d => ({ ...d, current: Boolean(d.current) })) };
+        return { devices: devices.map((d) => ({ ...d, current: Boolean(d.current) })) };
       }
       if (remove)
         return tx(() => {
           const changed = run(
             "DELETE FROM wx_sessions WHERE uid=? AND kind='desktop' AND key=(SELECT session_key FROM desktop_devices WHERE id=?)",
             u.id,
-            remove[1]
+            remove[1],
           );
           if (!changed.changes) fail(404, "not_found");
           audit(u.id, "desktop_revoked " + remove[1]);
@@ -199,12 +183,7 @@ export function accounts(
         pollToken = random(),
         expiresAt = now() + 120000;
       run("DELETE FROM wx_scan WHERE expires<=?", now());
-      run(
-        "INSERT INTO wx_scan VALUES(?,?,?,NULL)",
-        digest(ticket),
-        digest(pollToken),
-        expiresAt
-      );
+      run("INSERT INTO wx_scan VALUES(?,?,?,NULL)", digest(ticket), digest(pollToken), expiresAt);
       return { ticket, pollToken, expiresAt };
     }
     if (req.headers["content-type"]?.split(";")[0] !== "application/json")
@@ -222,14 +201,97 @@ export function accounts(
     } catch {
       fail(400, "invalid_json");
     }
-    if (!data || Array.isArray(data) || typeof data !== "object")
-      fail(400, "invalid_json");
+    if (!data || Array.isArray(data) || typeof data !== "object") fail(400, "invalid_json");
+    if (webStart || webFinish) {
+      if (!webId || !webSecret) fail(503, "wechat_web_unconfigured");
+      for (const [key, value] of pending) if (value.expiry <= now()) pending.delete(key);
+      if (webStart) {
+        limit("web:" + ip, 30);
+        if (
+          typeof data.label !== "string" ||
+          !data.label.trim() ||
+          data.label.length > 40 ||
+          /[\x00-\x1f]/.test(data.label)
+        )
+          fail(400, "invalid_label");
+        if (pending.size >= 2000) fail(429, "busy");
+        const state = randomUUID().replaceAll("-", ""),
+          verifier = random(),
+          expiry = now() + 300000;
+        pending.set(state, { hash: digest(verifier), label: data.label.trim(), expiry });
+        const url = new URL("https://open.weixin.qq.com/connect/qrconnect");
+        url.search = new URLSearchParams({
+          appid: webId,
+          scope: "snsapi_login",
+          response_type: "code",
+          redirect_uri: "https://api.letmeplay.cn:8446/v1/web/callback",
+          state,
+          login_type: "jssdk",
+          self_redirect: "true",
+        });
+        return { url: url.href, state, verifier, expiresAt: expiry };
+      }
+      const { state, verifier, code } = data;
+      if (typeof code !== "string" || !/^[\w-]{1,256}$/.test(code) || typeof verifier !== "string")
+        fail(400, "invalid_request");
+      const entry = pending.get(state);
+      if (!entry || digest(verifier) !== entry.hash) fail(410, "invalid_state");
+      pending.delete(state);
+      const url = new URL("https://api.weixin.qq.com/sns/oauth2/access_token");
+      url.search = new URLSearchParams({
+        appid: webId,
+        secret: webSecret,
+        code,
+        grant_type: "authorization_code",
+      });
+      let result;
+      try {
+        const response = await request(url, {
+          redirect: "error",
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!response.ok) throw Error();
+        result = await response.json();
+      } catch {
+        fail(502, "wechat_unavailable");
+      }
+      if (
+        result?.errcode ||
+        typeof result?.openid !== "string" ||
+        !result.openid.trim() ||
+        typeof result?.access_token !== "string" ||
+        !result.access_token
+      )
+        fail(401, "invalid_code");
+      if (!result.unionid) {
+        const profile = new URL("https://api.weixin.qq.com/sns/userinfo");
+        profile.search = new URLSearchParams({
+          access_token: result.access_token,
+          openid: result.openid,
+          lang: "zh_CN",
+        });
+        try {
+          const r = await request(profile, {
+            redirect: "error",
+            signal: AbortSignal.timeout(6000),
+          });
+          if (!r.ok) throw Error();
+          const info = await r.json();
+          if (info.openid !== result.openid || !info.unionid) throw Error();
+          result.unionid = info.unionid;
+        } catch {
+          fail(502, "unionid_unavailable");
+        }
+      }
+      if (typeof result.unionid !== "string" || !result.unionid.trim())
+        fail(502, "unionid_unavailable");
+      if (entry.expiry <= now()) fail(410, "invalid_state");
+      return identify(webId, result, "desktop", entry.label);
+    }
     if (poll || approve) {
       const field = poll ? "pollToken" : "ticket";
       if (
-        Object.keys(data).some(
-          (k) => k !== field && !(poll && k === "label")
-        ) ||
+        Object.keys(data).some((k) => k !== field && !(poll && k === "label")) ||
         (data.label !== undefined &&
           (typeof data.label !== "string" ||
             !data.label.trim() ||
@@ -247,7 +309,7 @@ export function accounts(
             "UPDATE wx_scan SET approved=? WHERE ticket=? AND approved IS NULL AND expires>?",
             key,
             digest(data.ticket),
-            now()
+            now(),
           );
           if (!ok.changes) fail(410, "invalid_ticket");
           audit(actor.id, "desktop_approved");
@@ -256,7 +318,7 @@ export function accounts(
         const row = get(
           "SELECT * FROM wx_scan WHERE poll=? AND expires>?",
           digest(data.pollToken),
-          now()
+          now(),
         );
         if (!row) fail(410, "invalid_ticket");
         if (!row.approved) return { status: "pending" };
@@ -274,13 +336,7 @@ export function accounts(
     if (!appId || !secret) fail(503, "wechat_unconfigured");
     const codeKey = digest(data.code);
     run("DELETE FROM wx_codes WHERE expires<=?", now());
-    if (
-      !run(
-        "INSERT OR IGNORE INTO wx_codes VALUES(?,?)",
-        codeKey,
-        now() + 600000
-      ).changes
-    )
+    if (!run("INSERT OR IGNORE INTO wx_codes VALUES(?,?)", codeKey, now() + 600000).changes)
       fail(401, "code_used");
     const url = new URL("https://api.weixin.qq.com/sns/jscode2session");
     url.search = new URLSearchParams({
@@ -310,9 +366,21 @@ export function accounts(
       !result.session_key
     )
       fail(502, "wechat_unavailable");
-    const subject = digest(JSON.stringify([appId, result.openid]));
+    return identify(appId, result, "wechat");
+  }
+  function identify(client, result, kind, label) {
+    const subject = digest(JSON.stringify([client, result.openid]));
+    const union =
+      typeof result.unionid === "string" && result.unionid.trim()
+        ? digest(JSON.stringify(["union", result.unionid]))
+        : null;
     return tx(() => {
-      let id = get("SELECT uid FROM wx_identity WHERE subject=?", subject)?.uid;
+      const known =
+        get("SELECT uid FROM wx_identity WHERE subject=?", subject)?.uid ??
+        get("SELECT uid FROM wx_links WHERE subject=?", subject)?.uid;
+      const linked = union && get("SELECT uid FROM wx_links WHERE subject=?", union)?.uid;
+      if (known && linked && linked !== known) fail(409, "identity_conflict");
+      let id = known || linked;
       if (!id) {
         id = randomUUID();
         run(
@@ -321,14 +389,15 @@ export function accounts(
           "wx:" + id,
           "",
           "",
-          now()
+          now(),
         );
-        run("INSERT INTO wx_identity VALUES(?,?)", subject, id);
         audit(id, "wechat_created");
       }
+      if (!known) run("INSERT INTO wx_links VALUES(?,?)", subject, id);
+      if (union && !linked) run("INSERT INTO wx_links VALUES(?,?)", union, id);
       const user = get("SELECT * FROM users WHERE id=?", id);
       if (user.disabled) fail(403, "disabled");
-      return issue(user, "wechat");
+      return issue(user, kind, label);
     });
   }
   const server = createServer(
@@ -337,16 +406,31 @@ export function accounts(
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("Content-Type", "application/json");
       res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Referrer-Policy", "no-referrer");
+      if (req.method === "GET" && req.url.split("?")[0] === "/v1/web/callback") {
+        const nonce = random();
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.setHeader(
+          "Content-Security-Policy",
+          "default-src 'none'; script-src 'nonce-" +
+            nonce +
+            "'; frame-ancestors 'self'; base-uri 'none'",
+        );
+        res.end(
+          '<!doctype html><meta charset="utf-8"><p>请返回账号中心查看登录结果。</p><script nonce="' +
+            nonce +
+            '">const q=new URLSearchParams(location.search);history.replaceState(null,"",location.pathname);if(parent!==window)parent.postMessage({code:q.get("code"),state:q.get("state")},location.origin)</script>',
+        );
+        return;
+      }
       if (req.method === "GET" && assets.has(req.url)) {
         res.setHeader(
           "Content-Type",
-          req.url === "/account"
-            ? "text/html; charset=utf-8"
-            : "text/javascript; charset=utf-8"
+          req.url === "/account" ? "text/html; charset=utf-8" : "text/javascript; charset=utf-8",
         );
         res.setHeader(
           "Content-Security-Policy",
-          "default-src 'self'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+          "default-src 'self'; frame-src 'self' https://open.weixin.qq.com; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         );
         res.end(assets.get(req.url));
         return;
@@ -355,11 +439,9 @@ export function accounts(
         res.end(JSON.stringify(await route(req)));
       } catch (e) {
         res.statusCode = e.status ?? 500;
-        res.end(
-          JSON.stringify({ error: e.status ? e.message : "internal_error" })
-        );
+        res.end(JSON.stringify({ error: e.status ? e.message : "internal_error" }));
       }
-    }
+    },
   );
   return { server, admin, close: () => db.close() };
 }

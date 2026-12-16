@@ -7,11 +7,22 @@ async function setup(t, overrides = {}) {
     seen = [];
   const app = accounts(":memory:", {
     now: () => time,
+    webId: "wx-site",
+    webSecret: "test-secret",
     appId: "wx-test",
     secret: "never-client",
     request: async (url) => {
       const u = new URL(url);
       assert.equal(u.origin, "https://api.weixin.qq.com");
+      if (u.pathname === "/sns/oauth2/access_token") {
+        assert.equal(u.searchParams.get("appid"), "wx-site");
+        if (u.searchParams.get("code") === "bad") return Response.json({ errcode: 40029 });
+        return Response.json({
+          openid: "web-open",
+          access_token: "mock-access",
+          unionid: "linked-id",
+        });
+      }
       assert.equal(u.pathname, "/sns/jscode2session");
       assert.equal(u.searchParams.get("appid"), "wx-test");
       assert.equal(u.searchParams.get("secret"), "never-client");
@@ -22,6 +33,7 @@ async function setup(t, overrides = {}) {
           u.searchParams.get("js_code") === "second-user"
             ? "second-user"
             : overrides.openid || "open-id",
+        unionid: overrides.unionid,
         session_key: "sensitive-key",
       };
       return Response.json(result);
@@ -34,17 +46,14 @@ async function setup(t, overrides = {}) {
     app.close();
   });
   async function call(path, body, token, status = 200) {
-    const response = await fetch(
-      "http://127.0.0.1:" + app.server.address().port + "/v1/" + path,
-      {
-        method: path.startsWith("devices/") ? "DELETE" : body ? "POST" : "GET",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: "Bearer " + token } : {}),
-        },
-        body: body == null ? undefined : JSON.stringify(body),
-      }
-    );
+    const response = await fetch("http://127.0.0.1:" + app.server.address().port + "/v1/" + path, {
+      method: path.startsWith("devices/") ? "DELETE" : body ? "POST" : "GET",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: "Bearer " + token } : {}),
+      },
+      body: body == null ? undefined : JSON.stringify(body),
+    });
     const data = await response.json();
     assert.equal(response.status, status, path + ":" + JSON.stringify(data));
     return data;
@@ -86,9 +95,13 @@ test("unconfigured WeChat login fails closed and legacy auth stays closed", asyn
     body: JSON.stringify({ code: "real-looking-code" }),
   });
   assert.equal(login.status, 503);
-  const scan = await fetch(base + "/v1/desktop/start", {method:"POST", headers:{"Content-Type":"application/json"},body:"{}"});
-  assert.equal(scan.status,503);
-  assert.deepEqual(await scan.json(), {error:"wechat_unconfigured"});
+  const scan = await fetch(base + "/v1/desktop/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(scan.status, 503);
+  assert.deepEqual(await scan.json(), { error: "wechat_unconfigured" });
   assert.deepEqual(await login.json(), { error: "wechat_unconfigured" });
   for (const path of ["/v1/register", "/v1/login", "/v1/password"]) {
     const response = await fetch(`${base}${path}`, {
@@ -104,10 +117,7 @@ test("desktop ticket must be approved by wx account, expires and is single use",
     b = await setup(t, { openid: "someone-else" });
   const owner = await a.call("auth/wechat", { code: "mini-login-code" });
   const ticket = await a.call("desktop/start", {});
-  assert.equal(
-    (await a.call("desktop/poll", { pollToken: ticket.pollToken })).status,
-    "pending"
-  );
+  assert.equal((await a.call("desktop/poll", { pollToken: ticket.pollToken })).status, "pending");
   await a.call("desktop/approve", { ticket: ticket.ticket }, null, 401);
   await a.call("desktop/approve", { ticket: ticket.ticket }, owner.token);
   const desktop = await a.call("desktop/poll", { pollToken: ticket.pollToken });
@@ -138,8 +148,7 @@ test("disable, membership expiry and logout revoke linked ticket", async (t) => 
 });
 test("login rate limit and bounded request", async (t) => {
   const app = await setup(t);
-  for (let i = 0; i < 30; i++)
-    await app.call("auth/wechat", { code: "code-" + i });
+  for (let i = 0; i < 30; i++) await app.call("auth/wechat", { code: "code-" + i });
   await app.call("auth/wechat", { code: "code-limited" }, null, 429);
 });
 test("logout cancels pending approval and desktop cannot authorize another login", async (t) => {
@@ -178,4 +187,30 @@ test("device ownership and immediate revocation in a shared database", async (t)
   await call("devices/" + desktop.deviceId, null, a.token);
   await call("me", null, desktop.token, 401);
   assert.deepEqual((await call("devices", null, a.token)).devices, []);
+});
+
+test("website login binds the desktop to a verified mini program identity and consumes state once", async (t) => {
+  const { call } = await setup(t, { unionid: "linked-id" });
+  const mini = await call("auth/wechat", { code: "valid" });
+  const { state, verifier, url } = await call("web/start", { label: "工作电脑" });
+  assert.equal(new URL(url).origin, "https://open.weixin.qq.com");
+  assert(!url.includes(verifier));
+  const proof = { state, verifier, code: "ok" };
+  await call("web/finish", { ...proof, verifier: "invalid" }, null, 410);
+  const desktop = await call("web/finish", proof);
+  assert.equal(desktop.user.id, mini.user.id);
+  assert(!JSON.stringify(desktop).includes("mock-access"));
+  await call("web/finish", proof, null, 410);
+  const ticket = await call("desktop/start", {});
+  await call("desktop/approve", { ticket: ticket.ticket }, desktop.token, 403);
+  await call("devices/" + desktop.deviceId, null, mini.token);
+  await call("me", null, desktop.token, 401);
+});
+test("website login rejects invalid codes and expired browser approvals", async (t) => {
+  const { call, advance } = await setup(t);
+  const a = await call("web/start", { label: "PC" });
+  await call("web/finish", { ...a, code: "bad" }, null, 401);
+  const b = await call("web/start", { label: "PC" });
+  advance(1);
+  await call("web/finish", { ...b, code: "ok" }, null, 410);
 });
