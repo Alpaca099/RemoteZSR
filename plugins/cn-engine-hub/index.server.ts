@@ -16,6 +16,7 @@ import {
   getComposerOptionsRpc,
   getHubSnapshotRpc,
   getMobileBridgeStatusRpc,
+  getPairCodeRpc,
   hubSettings,
   installEngineRpc,
   loginCancelRpc,
@@ -23,8 +24,10 @@ import {
   loginInputRpc,
   openTuiRpc,
   recoverSessionRpc,
+  refreshPairCodeRpc,
   reorderRouteRpc,
   resetCircuitRpc,
+  revokePairCodeRpc,
   rotateMobileTokenRpc,
   savePromptRpc,
   setRoutedEnginesRpc,
@@ -66,6 +69,7 @@ const DEFAULT_SETTINGS: RuntimeHubSettings = {
   mobileRelayMode: "lan_direct",
   mobilePublicUrl: "",
   mobileRelayServerUrl: "",
+  pairCodeServiceUrl: "",
 };
 
 export default function contribute(server: PluginServerContext) {
@@ -468,11 +472,28 @@ export default function contribute(server: PluginServerContext) {
     return mobileBridge.getStatus(preferredIp);
   });
 
-  server.handle(rotateMobileTokenRpc, (_input, { paseo }) => {
+  server.handle(rotateMobileTokenRpc, async (_input, { paseo }) => {
     capturePaseo(paseo);
     store.rotateMobileBridgeToken();
+    await mobileBridge.revokePairCode();
     mobileBridge.disconnectAllClients();
     return mobileBridge.getStatus();
+  });
+
+  server.handle(getPairCodeRpc, async ({ preferredIp }, { paseo }) => {
+    capturePaseo(paseo);
+    return mobileBridge.ensurePairCode(preferredIp);
+  });
+
+  server.handle(refreshPairCodeRpc, async ({ preferredIp }, { paseo }) => {
+    capturePaseo(paseo);
+    return mobileBridge.refreshPairCode(preferredIp);
+  });
+
+  server.handle(revokePairCodeRpc, async (_input, { paseo }) => {
+    capturePaseo(paseo);
+    await mobileBridge.revokePairCode();
+    return { ok: true };
   });
 
   // Engine Store RPCs & live install log stream

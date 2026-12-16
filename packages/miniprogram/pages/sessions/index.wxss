@@ -10,6 +10,7 @@
   width: 112rpx;
   height: 112rpx;
   border-radius: 24rpx;
+  border: 2rpx solid rgba(217, 119, 87, 0.35);
 }
 
 .ws-scroll {
@@ -30,7 +31,7 @@
 
 .archive-btn {
   font-size: 22rpx;
-  color: #64748b;
+  color: #8b8279;
   padding: 4rpx 10rpx;
   margin-left: 16rpx;
 }
@@ -39,21 +40,21 @@
   position: fixed;
   right: 32rpx;
   bottom: 40rpx;
-  background: #38bdf8;
-  color: #06101b;
+  background: #d97757;
+  color: #ffffff;
   font-size: 28rpx;
   font-weight: 700;
   padding: 22rpx 34rpx;
   border-radius: 999rpx;
-  box-shadow: 0 12rpx 32rpx rgba(56, 189, 248, 0.35);
+  box-shadow: 0 12rpx 32rpx rgba(217, 119, 87, 0.38);
   z-index: 200;
 }
 
 .cli-card {
   padding: 14rpx 20rpx;
   border-radius: 14rpx;
-  background: #171d2b;
-  border: 1rpx solid #273149;
+  background: #25211e;
+  border: 1rpx solid #3a342f;
   display: flex;
   flex-direction: column;
   gap: 4rpx;
@@ -61,14 +62,14 @@
 }
 
 .cli-card-active {
-  border-color: #38bdf8;
-  background: rgba(56, 189, 248, 0.14);
+  border-color: #d97757;
+  background: rgba(217, 119, 87, 0.16);
 }
 
 .cli-name {
   font-size: 26rpx;
   font-weight: 600;
-  color: #f8fafc;
+  color: #f4efea;
 }
 
 .model-group {
@@ -78,6 +79,6 @@
 .group-title {
   display: block;
   font-size: 22rpx;
-  color: #7e89a3;
+  color: #8b8279;
   margin-bottom: 8rpx;
 }

@@ -40,6 +40,9 @@ function HubSettingsForm({
   const [mobileRelayServerUrlDraft, setMobileRelayServerUrlDraft] = useState(
     settings.values.mobileRelayServerUrl ?? "",
   );
+  const [pairCodeServiceUrlDraft, setPairCodeServiceUrlDraft] = useState(
+    settings.values.pairCodeServiceUrl ?? "",
+  );
 
   const errorStyle = useMemo(
     () => ({
@@ -109,10 +112,18 @@ function HubSettingsForm({
         mobileBridgePort: parsedMobilePort,
         mobilePublicUrl: mobilePublicUrlDraft.trim(),
         mobileRelayServerUrl: mobileRelayServerUrlDraft.trim(),
+        pairCodeServiceUrl: pairCodeServiceUrlDraft.trim(),
       },
-      "手机与小程序中继配置已保存",
+      "手机配对码与中继配置已保存",
     );
-  }, [mobilePortDraft, mobilePublicUrlDraft, mobileRelayServerUrlDraft, savePatch, toast]);
+  }, [
+    mobilePortDraft,
+    mobilePublicUrlDraft,
+    mobileRelayServerUrlDraft,
+    pairCodeServiceUrlDraft,
+    savePatch,
+    toast,
+  ]);
 
   const relayModes: readonly { readonly id: MobileRelayMode; readonly label: string }[] = useMemo(
     () => [
@@ -292,6 +303,14 @@ function HubSettingsForm({
               })}
             </View>
           </View>
+          <SettingsInput
+            label="6 位配对码后端服务地址（给服务端同事对接）"
+            hint="实现 POST/GET/DELETE /v1/pair-codes 的公网域名（如 https://api.your-domain.cn）；留空则走本机 :18766 联调兜底"
+            initialValue={pairCodeServiceUrlDraft}
+            onChangeText={setPairCodeServiceUrlDraft}
+            placeholder="留空则使用本机联调配对服务"
+            disabled={settings.saving}
+          />
           <SettingsInput
             label="手机桥接监听端口"
             hint="默认 18766（监听 0.0.0.0，配合动态配对密钥保护）"

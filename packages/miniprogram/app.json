@@ -8,15 +8,15 @@
   ],
   "window": {
     "backgroundTextStyle": "light",
-    "navigationBarBackgroundColor": "#0B0D13",
+    "navigationBarBackgroundColor": "#121110",
     "navigationBarTitleText": "Let Me Play",
     "navigationBarTextStyle": "white",
-    "backgroundColor": "#0B0D13"
+    "backgroundColor": "#181615"
   },
   "tabBar": {
-    "color": "#7E89A3",
-    "selectedColor": "#38BDF8",
-    "backgroundColor": "#0F131D",
+    "color": "#8E857C",
+    "selectedColor": "#D97757",
+    "backgroundColor": "#121110",
     "borderStyle": "black",
     "list": [
       {

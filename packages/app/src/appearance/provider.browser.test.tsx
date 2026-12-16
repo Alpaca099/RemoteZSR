@@ -380,7 +380,7 @@ describe("AppearanceProvider pluginThemeSnapshot lifecycle", () => {
     });
     await flushEffects();
     const afterReset = await readStoredAppSettings();
-    expect(afterReset?.theme).toBe("auto");
+    expect(afterReset?.theme).toBe("dark");
     expect(afterReset?.pluginThemeId).toBeNull();
     expect(afterReset?.pluginThemeSnapshot).toBeNull();
   });

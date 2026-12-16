@@ -50,6 +50,8 @@ export const hubSettings = defineSettings({
     mobileRelayMode: MobileRelayModeSchema.default("lan_direct"),
     mobilePublicUrl: z.string().default(""),
     mobileRelayServerUrl: z.string().default(""),
+    // [COWORKER-PAIR-CODE-HANDOFF] Cloud 6-digit pair-code backend URL (POST/GET/DELETE /v1/pair-codes)
+    pairCodeServiceUrl: z.string().default(""),
   }),
 });
 
@@ -697,6 +699,42 @@ export const rotateMobileTokenRpc = defineRpc({
   name: "mobile.rotate_token",
   input: z.object({}),
   output: MobileBridgeStatusSchema,
+});
+
+export const PairCodeStatusSchema = z.object({
+  code: z.string(),
+  expiresAt: z.number(),
+  ttlSeconds: z.number().int(),
+  serviceMode: z.enum(["cloud_backend", "local_dev"]),
+  serviceUrl: z.string(),
+  nativeOfferReady: z.boolean(),
+  nativeOfferUrl: z.string().nullable(),
+  nativeDirectEndpoints: z.array(z.string()),
+  consumed: z.boolean(),
+  lastError: z.string().nullable(),
+});
+export type PairCodeStatus = z.infer<typeof PairCodeStatusSchema>;
+
+export const getPairCodeRpc = defineRpc({
+  name: "mobile.get_pair_code",
+  input: z.object({
+    preferredIp: z.string().optional(),
+  }),
+  output: PairCodeStatusSchema,
+});
+
+export const refreshPairCodeRpc = defineRpc({
+  name: "mobile.refresh_pair_code",
+  input: z.object({
+    preferredIp: z.string().optional(),
+  }),
+  output: PairCodeStatusSchema,
+});
+
+export const revokePairCodeRpc = defineRpc({
+  name: "mobile.revoke_pair_code",
+  input: z.object({}),
+  output: z.object({ ok: z.boolean() }),
 });
 
 export const engineInstallLogsSub = defineSubscription({

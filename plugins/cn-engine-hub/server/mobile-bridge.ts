@@ -23,7 +23,13 @@ import {
 } from "./error-advisor.js";
 import type { LocalModelGateway } from "./gateway.js";
 import { CompositeMobileRelayAdapter, type MobileRelayAdapter } from "./mobile-relay-adapter.js";
-import { maskSecret, toModelRouteView, type HubStore } from "./store.js";
+import {
+  PairCodeManager,
+  readNativeDaemonOfferSnapshot,
+  type ActivePairCodeSession,
+  type PairCodePayload,
+} from "./pair-code-service.js";
+import { maskSecret, resolvePaseoHomeDir, toModelRouteView, type HubStore } from "./store.js";
 
 interface QrCodeModule {
   create(
@@ -182,7 +188,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "access-control-allow-origin": "*",
-    "access-control-allow-headers": "authorization, content-type, x-lmp-token",
+    "access-control-allow-headers": "authorization, content-type, x-lmp-token, x-lmp-revoke-secret",
     "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
   });
   res.end(JSON.stringify(body));
@@ -321,12 +327,16 @@ export class MobileBridgeServer {
   private stopLoginForward: (() => void) | null = null;
   private stopInstallForward: (() => void) | null = null;
   private readonly relayAdapter: MobileRelayAdapter;
+  private readonly pairCodeManager: PairCodeManager;
 
   constructor(
     private readonly deps: MobileBridgeDeps,
     relayAdapter?: MobileRelayAdapter,
   ) {
     this.relayAdapter = relayAdapter ?? new CompositeMobileRelayAdapter();
+    this.pairCodeManager = new PairCodeManager(
+      () => this.deps.getSettings().pairCodeServiceUrl ?? "",
+    );
   }
 
   async start(port: number): Promise<void> {
@@ -388,6 +398,7 @@ export class MobileBridgeServer {
   }
 
   async stop(): Promise<void> {
+    await this.pairCodeManager.revokeActive();
     await this.relayAdapter.stop();
     this.stopLoginForward?.();
     this.stopLoginForward = null;
@@ -459,6 +470,42 @@ export class MobileBridgeServer {
       qrRows,
       lastError: this.lastError,
     };
+  }
+
+  private buildPairCodePayload(preferredIp?: string): {
+    payload: PairCodePayload;
+    localFallbackUrl: string;
+  } {
+    const status = this.getStatus(preferredIp);
+    const nativeSnapshot = readNativeDaemonOfferSnapshot(resolvePaseoHomeDir(), status.lanIps);
+    return {
+      payload: {
+        version: 1,
+        hostName: status.hostName,
+        serverId: nativeSnapshot.serverId,
+        nativeOfferUrl: nativeSnapshot.nativeOfferUrl,
+        nativeDirectEndpoints: nativeSnapshot.nativeDirectEndpoints,
+        miniProgram: {
+          url: status.primaryUrl,
+          token: status.tokenFull,
+        },
+      },
+      localFallbackUrl: status.primaryUrl,
+    };
+  }
+
+  async ensurePairCode(preferredIp?: string): Promise<ActivePairCodeSession> {
+    const { payload, localFallbackUrl } = this.buildPairCodePayload(preferredIp);
+    return this.pairCodeManager.ensureActive(payload, localFallbackUrl);
+  }
+
+  async refreshPairCode(preferredIp?: string): Promise<ActivePairCodeSession> {
+    const { payload, localFallbackUrl } = this.buildPairCodePayload(preferredIp);
+    return this.pairCodeManager.refresh(payload, localFallbackUrl);
+  }
+
+  async revokePairCode(): Promise<void> {
+    await this.pairCodeManager.revokeActive();
   }
 
   disconnectAllClients(): void {
@@ -621,6 +668,13 @@ export class MobileBridgeServer {
       return;
     }
 
+    // [COWORKER-PAIR-CODE-HANDOFF] Standard v1 6-digit pair-code endpoints (local dev fallback)
+    // Production server implements these exact 3 routes on your cloud domain with Redis TTL + rate limit.
+    if (pathname === "/v1/pair-codes" || pathname.startsWith("/v1/pair-codes/")) {
+      await this.handlePairCodeHttp(req, res, parsedUrl);
+      return;
+    }
+
     if (!this.isAuthorized(req, parsedUrl)) {
       sendJson(res, 401, { ok: false, error: "Invalid or missing pairing token" });
       return;
@@ -632,6 +686,88 @@ export class MobileBridgeServer {
       const msg = err instanceof Error ? err.message : String(err);
       sendJson(res, 500, { ok: false, error: msg });
     }
+  }
+
+  private async handlePairCodeHttp(
+    req: IncomingMessage,
+    res: ServerResponse,
+    parsedUrl: URL,
+  ): Promise<void> {
+    const method = req.method ?? "GET";
+    const pathname = parsedUrl.pathname;
+    const clientIp =
+      (typeof req.headers["x-forwarded-for"] === "string"
+        ? req.headers["x-forwarded-for"].split(",")[0]?.trim()
+        : "") ||
+      req.socket.remoteAddress ||
+      "unknown";
+
+    if (method === "POST" && pathname === "/v1/pair-codes") {
+      if (!this.isAuthorized(req, parsedUrl)) {
+        sendJson(res, 401, { ok: false, error: "UNAUTHORIZED", message: "缺少有效授权令牌" });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const mini = (body.miniProgram ?? {}) as Record<string, unknown>;
+      const payload: PairCodePayload = {
+        version: 1,
+        hostName:
+          typeof body.hostName === "string" && body.hostName.trim() ? body.hostName : "LMP-PC",
+        serverId: typeof body.serverId === "string" && body.serverId.trim() ? body.serverId : null,
+        nativeOfferUrl:
+          typeof body.nativeOfferUrl === "string" && body.nativeOfferUrl.trim()
+            ? body.nativeOfferUrl.trim()
+            : null,
+        nativeDirectEndpoints: Array.isArray(body.nativeDirectEndpoints)
+          ? body.nativeDirectEndpoints.filter(
+              (x): x is string => typeof x === "string" && x.trim().length > 0,
+            )
+          : [],
+        miniProgram: {
+          url: typeof mini.url === "string" ? mini.url.trim() : "",
+          token: typeof mini.token === "string" ? mini.token.trim() : "",
+        },
+      };
+      const ttlSeconds = typeof body.ttlSeconds === "number" ? body.ttlSeconds : undefined;
+      const created = this.pairCodeManager.localStore.create(payload, ttlSeconds);
+      sendJson(res, 201, {
+        ok: true,
+        code: created.code,
+        expiresAt: created.expiresAt,
+        ttlSeconds: created.ttlSeconds,
+        revokeSecret: created.revokeSecret,
+      });
+      return;
+    }
+
+    const codeMatch = pathname.match(/^\/v1\/pair-codes\/([^/]+)$/);
+    if (codeMatch) {
+      const rawCode = decodeURIComponent(codeMatch[1] ?? "");
+      if (method === "GET") {
+        const outcome = this.pairCodeManager.localStore.redeem(rawCode, clientIp);
+        sendJson(res, outcome.status, outcome.body);
+        return;
+      }
+      if (method === "DELETE") {
+        const revokeSecret =
+          typeof req.headers["x-lmp-revoke-secret"] === "string"
+            ? req.headers["x-lmp-revoke-secret"].trim()
+            : "";
+        const authorizedByToken = this.isAuthorized(req, parsedUrl);
+        if (!authorizedByToken && !revokeSecret) {
+          sendJson(res, 401, { ok: false, error: "UNAUTHORIZED", message: "缺少撤销凭证" });
+          return;
+        }
+        const ok = this.pairCodeManager.localStore.revoke(
+          rawCode,
+          authorizedByToken ? undefined : revokeSecret,
+        );
+        sendJson(res, 200, { ok });
+        return;
+      }
+    }
+
+    sendJson(res, 404, { ok: false, error: "NOT_FOUND", message: "未知的配对码接口路径" });
   }
 
   private async routeAuthenticated(

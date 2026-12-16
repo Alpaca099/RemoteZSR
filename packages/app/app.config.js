@@ -77,7 +77,7 @@ function resolveBuildProfile(isFdroidBuild, isCnAndroidBuild) {
             "expo-notifications",
             {
               icon: "./assets/images/notification-icon.png",
-              color: "#20744A",
+              color: "#D97757",
             },
           ],
         ],
@@ -174,7 +174,7 @@ module.exports = ({ config } = {}) => {
     orientation: "default",
     icon: "./assets/images/icon.png",
     scheme: "lmp",
-    userInterfaceStyle: "automatic",
+    userInterfaceStyle: "dark",
     newArchEnabled: true,
     ios: {
       icon: "./assets/images/Paseo.icon",
@@ -193,7 +193,7 @@ module.exports = ({ config } = {}) => {
     },
     android: {
       adaptiveIcon: {
-        backgroundColor: "#11131A",
+        backgroundColor: "#141210",
         foregroundImage: "./assets/images/android-icon-foreground.png",
         monochromeImage: "./assets/images/android-icon-monochrome.png",
       },
@@ -234,9 +234,9 @@ module.exports = ({ config } = {}) => {
           image: "./assets/images/splash-icon.png",
           imageWidth: 200,
           resizeMode: "contain",
-          backgroundColor: "#ffffff",
+          backgroundColor: "#181615",
           dark: {
-            backgroundColor: "#000000",
+            backgroundColor: "#121110",
           },
         },
       ],

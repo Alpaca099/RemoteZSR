@@ -42,7 +42,7 @@
         <switch
           wx:if="{{item.installed}}"
           checked="{{item.paseoEnabled}}"
-          color="#38BDF8"
+          color="#D97757"
           data-id="{{item.id}}"
           bindchange="onToggleBind"
         />

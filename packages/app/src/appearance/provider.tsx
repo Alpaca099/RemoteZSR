@@ -8,12 +8,7 @@ import {
   useState,
 } from "react";
 import { UnistylesRuntime } from "react-native-unistyles";
-import {
-  DEFAULT_THEME_PREFERENCE,
-  resolveContentMaxWidth,
-  useAppSettings,
-  type AppSettings,
-} from "@/hooks/use-settings";
+import { resolveContentMaxWidth, useAppSettings, type AppSettings } from "@/hooks/use-settings";
 import { usePluginCatalogStatus } from "@/plugins/registry";
 import {
   pluginThemeOption,
@@ -50,8 +45,7 @@ function applyTheme({ preference, contributedTheme }: ApplyThemeInput): void {
     return;
   }
 
-  const builtInPreference =
-    preference === PLUGIN_THEME_PREFERENCE ? DEFAULT_THEME_PREFERENCE : preference;
+  const builtInPreference = preference === PLUGIN_THEME_PREFERENCE ? "auto" : preference;
   if (builtInPreference === "auto") {
     UnistylesRuntime.setAdaptiveThemes(true);
     return;

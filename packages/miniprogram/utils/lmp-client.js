@@ -19,6 +19,12 @@
  * ============================================================================
  */
 
+// [COWORKER-PAIR-CODE-HANDOFF] Set your production 6-digit pair-code backend HTTPS base URL here
+// (e.g. "https://api.your-domain.cn"). Leave empty for local DevTools testing against 127.0.0.1:18766.
+const DEFAULT_PAIR_CODE_SERVICE_URL = "";
+const LOCAL_DEV_PAIR_CODE_URL = "http://127.0.0.1:18766";
+const STORAGE_PAIR_SERVICE_KEY = "lmp_pair_service_url_v1";
+
 const DEFAULT_RELAY_URL = "";
 const STORAGE_HOSTS_KEY = "lmp_hosts_v1";
 const STORAGE_ACTIVE_ID_KEY = "lmp_active_host_id_v1";
@@ -104,6 +110,91 @@ function parsePairingCode(raw) {
   }
 
   return null;
+}
+
+function normalizeSixDigitCode(raw) {
+  const digits = String(raw || "").replace(/[\s-]+/g, "");
+  return /^\d{6}$/.test(digits) ? digits : "";
+}
+
+function getPairCodeServiceUrl() {
+  try {
+    const saved = normalizeBaseUrl(wx.getStorageSync(STORAGE_PAIR_SERVICE_KEY) || "");
+    if (saved) return saved;
+  } catch {
+    // Ignore storage read error
+  }
+  return normalizeBaseUrl(DEFAULT_PAIR_CODE_SERVICE_URL) || LOCAL_DEV_PAIR_CODE_URL;
+}
+
+function setPairCodeServiceUrl(url) {
+  const normalized = normalizeBaseUrl(url);
+  try {
+    if (normalized) {
+      wx.setStorageSync(STORAGE_PAIR_SERVICE_KEY, normalized);
+    } else {
+      wx.removeStorageSync(STORAGE_PAIR_SERVICE_KEY);
+    }
+  } catch {
+    // Ignore storage error
+  }
+  return normalized || normalizeBaseUrl(DEFAULT_PAIR_CODE_SERVICE_URL) || LOCAL_DEV_PAIR_CODE_URL;
+}
+
+function redeemPairCode(rawCode, customServiceUrl) {
+  const code = normalizeSixDigitCode(rawCode);
+  if (!code) {
+    return Promise.reject(new Error("请输入有效的 6 位数字配对码"));
+  }
+  const baseUrl = normalizeBaseUrl(customServiceUrl) || getPairCodeServiceUrl();
+  return new Promise((resolve, reject) => {
+    wx.request({
+      url: `${baseUrl}/v1/pair-codes/${encodeURIComponent(code)}?client=miniprogram`,
+      method: "GET",
+      timeout: 10000,
+      header: { accept: "application/json" },
+      success: (res) => {
+        const body = res.data && typeof res.data === "object" ? res.data : {};
+        if (res.statusCode >= 200 && res.statusCode < 300 && body.ok !== false) {
+          const mp =
+            body.miniProgram && typeof body.miniProgram === "object" ? body.miniProgram : {};
+          const url = normalizeBaseUrl(mp.url || "");
+          const token = String(mp.token || "").trim();
+          if (!url || !token) {
+            reject(new Error("配对码返回缺少小程序连接凭证，请检查桌面端状态"));
+            return;
+          }
+          resolve({
+            code,
+            url,
+            token,
+            name: String(body.hostName || "LMP 电脑").trim() || "LMP 电脑",
+          });
+          return;
+        }
+        if (res.statusCode === 410 || body.error === "CODE_CONSUMED") {
+          reject(new Error(body.message || "该配对码已被使用，请在电脑端点击「换一个新码」"));
+          return;
+        }
+        if (res.statusCode === 404 || body.error === "CODE_NOT_FOUND") {
+          reject(new Error(body.message || "配对码不存在或已过期，请核对电脑端最新 6 位码"));
+          return;
+        }
+        if (res.statusCode === 429 || body.error === "RATE_LIMITED") {
+          reject(new Error(body.message || "尝试过于频繁，请 1 分钟后再试"));
+          return;
+        }
+        reject(new Error(body.message || body.error || `配对服务器返回异常 (${res.statusCode})`));
+      },
+      fail: (err) => {
+        reject(
+          new Error(
+            `无法连接配对服务器（${baseUrl}）：${(err && err.errMsg) || "请检查网络或配对服务器地址"}`,
+          ),
+        );
+      },
+    });
+  });
 }
 
 function getHosts() {
@@ -412,8 +503,13 @@ function formatRouteLabel(routeTarget, model) {
 }
 
 module.exports = {
+  DEFAULT_PAIR_CODE_SERVICE_URL,
   DEFAULT_RELAY_URL,
   normalizeBaseUrl,
+  normalizeSixDigitCode,
+  getPairCodeServiceUrl,
+  setPairCodeServiceUrl,
+  redeemPairCode,
   parsePairingCode,
   getHosts,
   getActiveHost,

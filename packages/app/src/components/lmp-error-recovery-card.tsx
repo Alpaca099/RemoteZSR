@@ -224,7 +224,7 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: 12,
     backgroundColor: theme.colors.surface1,
     borderWidth: 1,
-    borderColor: theme.colors.destructive,
+    borderColor: theme.colors.accent,
     gap: 8,
   },
   headerRow: {
@@ -237,18 +237,20 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
     fontSize: 14,
     fontWeight: "700",
-    color: theme.colors.destructive,
+    color: theme.colors.accentBright,
   },
   badge: {
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
     backgroundColor: theme.colors.surface2,
+    borderWidth: 1,
+    borderColor: theme.colors.accent,
   },
   badgeText: {
     fontSize: 11,
     fontWeight: "600",
-    color: theme.colors.foregroundMuted,
+    color: theme.colors.accentBright,
   },
   body: {
     fontSize: 13,

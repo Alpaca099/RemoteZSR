@@ -4,6 +4,10 @@ Page({
   data: {
     hosts: [],
     activeHostId: "",
+    shortCodeInput: "",
+    pairServiceUrl: "",
+    showPairServer: false,
+    showManual: false,
     pairingCode: "",
     urlInput: client.DEFAULT_RELAY_URL || "",
     tokenInput: "",
@@ -15,6 +19,9 @@ Page({
 
   onShow() {
     this.refreshHosts();
+    this.setData({
+      pairServiceUrl: client.getPairCodeServiceUrl(),
+    });
   },
 
   refreshHosts() {
@@ -24,6 +31,52 @@ Page({
       hosts,
       activeHostId: active ? active.id : "",
     });
+  },
+
+  onShortCodeInput(e) {
+    this.setData({ shortCodeInput: e.detail.value || "" });
+  },
+
+  onTogglePairServer() {
+    this.setData({ showPairServer: !this.data.showPairServer });
+  },
+
+  onPairServerInput(e) {
+    this.setData({ pairServiceUrl: e.detail.value || "" });
+  },
+
+  onToggleManual() {
+    this.setData({ showManual: !this.data.showManual });
+  },
+
+  async onSubmitShortCode() {
+    const code = client.normalizeSixDigitCode(this.data.shortCodeInput);
+    if (!code) {
+      wx.showToast({ title: "请输入 6 位数字配对码", icon: "none" });
+      return;
+    }
+    const savedServiceUrl = client.setPairCodeServiceUrl(this.data.pairServiceUrl);
+    this.setData({
+      pairServiceUrl: savedServiceUrl,
+      testing: true,
+      statusOk: false,
+      statusText: "正在通过配对服务器兑换 6 位配对码…",
+    });
+    try {
+      const redeemed = await client.redeemPairCode(code, savedServiceUrl);
+      this.setData({
+        urlInput: redeemed.url,
+        tokenInput: redeemed.token,
+        nameInput: redeemed.name,
+      });
+      await this.testAndSave(redeemed);
+    } catch (err) {
+      this.setData({
+        testing: false,
+        statusOk: false,
+        statusText: (err && err.message) || "6 位配对码兑换失败",
+      });
+    }
   },
 
   onPairingInput(e) {
@@ -56,6 +109,12 @@ Page({
       onlyFromCamera: false,
       scanType: ["qrCode"],
       success: (res) => {
+        const six = client.normalizeSixDigitCode(res.result);
+        if (six) {
+          this.setData({ shortCodeInput: six });
+          this.onSubmitShortCode();
+          return;
+        }
         const parsed = client.parsePairingCode(res.result);
         if (!parsed || !parsed.url || !parsed.token) {
           wx.showToast({ title: "不是有效的 LMP 配对二维码", icon: "none" });
@@ -71,7 +130,7 @@ Page({
       },
       fail: (err) => {
         if (err && err.errMsg && err.errMsg.indexOf("cancel") !== -1) return;
-        wx.showToast({ title: "无法调起扫码，可复制连接码粘贴", icon: "none" });
+        wx.showToast({ title: "无法调起扫码，可直接输入 6 位配对码", icon: "none" });
       },
     });
   },
@@ -82,6 +141,12 @@ Page({
         const text = (res.data || "").trim();
         if (!text) {
           wx.showToast({ title: "剪贴板为空", icon: "none" });
+          return;
+        }
+        const six = client.normalizeSixDigitCode(text);
+        if (six) {
+          this.setData({ shortCodeInput: six });
+          wx.showToast({ title: "已识别 6 位配对码", icon: "success" });
           return;
         }
         const parsed = client.parsePairingCode(text);
@@ -130,6 +195,7 @@ Page({
       });
       this.setData({
         testing: false,
+        shortCodeInput: "",
         statusOk: true,
         statusText: `已连上 ${saved.name}（延迟 ${latency}ms）`,
       });
@@ -163,8 +229,8 @@ Page({
     if (!id) return;
     wx.showModal({
       title: "删除已保存电脑",
-      content: "删除后需要重新扫码连接该电脑，确定继续？",
-      confirmColor: "#EF4444",
+      content: "删除后需要重新输入配对码连接该电脑，确定继续？",
+      confirmColor: "#D45542",
       success: (res) => {
         if (!res.confirm) return;
         client.removeHost(id);

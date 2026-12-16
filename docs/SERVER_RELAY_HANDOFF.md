@@ -1,8 +1,102 @@
 # Let Me Play (LMP) — 服务端中继对接与切换指南（给服务端同事 & AI Agent）
 
 > **致服务端同学 / 你的 Coding Agent**：
-> 本文档说明 LMP 当前两条远程连接通道的架构现状、为什么先复用 Paseo 官方免费中继，以及把服务器平滑切换到你们自建中国大陆服务器的 **精确文件位置、协议格式与切入点**。
-> 代码库中所有需要你改动或对接的位置都已统一标注 `// [COWORKER-RELAY-HANDOFF]`，直接全局搜索即可全部定位。
+> 本文档说明 LMP 的 **统一 6 位数字短配对码后端接口（v1）**、双远程通道架构现状，以及把服务器平滑切换到你们自建中国大陆服务器的 **精确文件位置、协议格式与切入点**。
+> 代码库中所有需要你改动或对接的位置都已统一标注 `// [COWORKER-PAIR-CODE-HANDOFF]` 与 `// [COWORKER-RELAY-HANDOFF]`，直接全局搜索即可全部定位。
+
+---
+
+## 0. 统一 6 位数字短配对码后端接口规范（`v1` — 优先对接）
+
+LMP 桌面端、原生 Android / iOS App 与微信小程序已全部统一为 **6 位数字配对码** 作为首选连接方式。后端服务**不接触任何聊天明文**，仅充当 5 分钟有效、单次消费的配对凭证兑换站（用 Redis 存储即可，参考实现已附在 `docs/pair-code-server-reference.mjs`）。
+
+### 0.1 后端需实现的 3 个无状态 REST 接口
+
+| 方法与路径                    | 调用方                     | 鉴权 / 防护                                                 | 说明                                                                                                  |
+| ----------------------------- | -------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `POST /v1/pair-codes`         | 桌面端 LMP                 | 建议按 IP/设备限流                                          | 桌面端上传配对载荷，后端用 CSPRNG 生成 6 位数字码写入 Redis（TTL 300s）并返回 `code` + `revokeSecret` |
+| `GET /v1/pair-codes/:code`    | Android / iOS / 微信小程序 | **必须单 IP 限流（5~8 次/分钟）+ 单次原子消费（`GETDEL`）** | 手机端凭 6 位码兑换载荷；成功后立刻销毁（防二次复用），可选查询参数 `?client=native\|miniprogram`     |
+| `DELETE /v1/pair-codes/:code` | 桌面端 LMP                 | 请求头 `X-LMP-Revoke-Secret` 校验                           | 用户点击「换一个新码」或「立即作废」时主动销毁旧码                                                    |
+
+### 0.2 请求与响应 JSON 契约
+
+#### 1) 创建配对码：`POST /v1/pair-codes`
+
+**Request Body**:
+
+```json
+{
+  "version": 1,
+  "hostName": "DESKTOP-XXXX",
+  "serverId": "srv_AcdbOFTIr3qS",
+  "nativeOfferUrl": "https://app.paseo.sh/#offer=eyJ2IjoyLC...",
+  "nativeDirectEndpoints": ["192.168.1.8:6788", "127.0.0.1:6788"],
+  "miniProgram": {
+    "url": "https://relay.your-domain.cn/h/h_9f8a7c6b",
+    "token": "lmp_xxxxxxxxxxxxxxxx"
+  },
+  "ttlSeconds": 300
+}
+```
+
+**Response (`201 Created`)**:
+
+```json
+{
+  "ok": true,
+  "code": "482917",
+  "expiresAt": 1797449200000,
+  "ttlSeconds": 300,
+  "revokeSecret": "rev_a1b2c3d4e5f6..."
+}
+```
+
+#### 2) 兑换配对码：`GET /v1/pair-codes/:code`
+
+**Response (`200 OK`)**:
+
+```json
+{
+  "ok": true,
+  "code": "482917",
+  "version": 1,
+  "hostName": "DESKTOP-XXXX",
+  "serverId": "srv_AcdbOFTIr3qS",
+  "nativeOfferUrl": "https://app.paseo.sh/#offer=eyJ2IjoyLC...",
+  "nativeDirectEndpoints": ["192.168.1.8:6788", "127.0.0.1:6788"],
+  "miniProgram": {
+    "url": "https://relay.your-domain.cn/h/h_9f8a7c6b",
+    "token": "lmp_xxxxxxxxxxxxxxxx"
+  },
+  "expiresAt": 1797449200000
+}
+```
+
+**标准错误码**：
+
+- `400` `{ "ok": false, "error": "INVALID_CODE", "message": "请输入 6 位数字配对码" }`
+- `404` `{ "ok": false, "error": "CODE_NOT_FOUND", "message": "配对码不存在或已过期，请在电脑端刷新" }`
+- `410` `{ "ok": false, "error": "CODE_CONSUMED", "message": "该配对码已被使用，请在电脑端点击「换一个新码」" }`
+- `429` `{ "ok": false, "error": "RATE_LIMITED", "message": "尝试次数过多，请 60 秒后再试", "retryAfterSeconds": 60 }`
+
+#### 3) 撤销配对码：`DELETE /v1/pair-codes/:code`
+
+- Header: `X-LMP-Revoke-Secret: rev_...`
+- Response (`200 OK`): `{ "ok": true }`
+
+### 0.3 客户端一键切换公网后端的位置（搜索 `[COWORKER-PAIR-CODE-HANDOFF]`）
+
+1. **桌面端**（无需重编译也能配）：
+   - UI 配置：左下角「设置 → 引擎与模型中枢 → 6 位配对码后端服务地址」填入 `https://api.your-domain.cn`；
+   - 或设置环境变量 `LMP_PAIR_CODE_SERVICE_URL=https://api.your-domain.cn`；
+   - 源码位置：`plugins/cn-engine-hub/server/pair-code-service.ts`。
+2. **原生 Android / iOS App**：
+   - 构建 APK 时注入 `EXPO_PUBLIC_LMP_PAIR_SERVICE_URL=https://api.your-domain.cn`，或修改 `packages/app/src/hosts/pair-code-client.ts` 中的 `DEFAULT_PRODUCTION_PAIR_CODE_URL`；
+   - 手机端弹窗内亦内置「配对服务器地址（高级）」支持免重编译切换联调域名。
+3. **微信小程序**：
+   - 修改 `packages/miniprogram/utils/lmp-client.js` 中的 `DEFAULT_PAIR_CODE_SERVICE_URL = "https://api.your-domain.cn"`，并在微信公众平台添加 `https://api.your-domain.cn` 至 `request 合法域名`。
+4. **本地联调兜底（服务器上线前直接可测）**：
+   - 未配置云端 URL 时，桌面端 `MobileBridgeServer`（`:18766`）自动挂载同协议的 `/v1/pair-codes` 端点；也可直接运行 `node docs/pair-code-server-reference.mjs` 独立验证云端代理路径。
 
 ---
 
@@ -147,12 +241,15 @@ server {
 
 ---
 
-## 4. 关键文件索引（按搜索标记 `[COWORKER-RELAY-HANDOFF]`）
+## 4. 关键文件索引（按搜索标记 `[COWORKER-PAIR-CODE-HANDOFF]` / `[COWORKER-RELAY-HANDOFF]`）
 
-1. `plugins/cn-engine-hub/server/mobile-relay-adapter.ts` — **小程序出站中继适配器（主要实现位置）**
-2. `plugins/cn-engine-hub/server/mobile-bridge.ts` — 本地 REST + WS 桥接服务（端口 18766，含全量聊天/引擎/路由/审批 API）
-3. `plugins/cn-engine-hub/shared/contracts.ts` — `hubSettings`（`mobileRelayMode` / `mobilePublicUrl` / `mobileRelayServerUrl`）
-4. `plugins/cn-engine-hub/client/settings-screen.tsx` — 桌面端中继配置表单 UI
-5. `packages/miniprogram/utils/lmp-client.js` — 小程序 HTTP/WS 客户端与默认域名入口
-6. `packages/server/src/server/config.ts` — Paseo 原生中继默认域名切换点
-7. `packages/relay/` — Paseo 原生 E2EE 中继完整源码
+1. `docs/pair-code-server-reference.mjs` — **6 位数字配对码后端可运行参考实现（零依赖 Node.js，含限流与单次消费）**
+2. `plugins/cn-engine-hub/server/pair-code-service.ts` — 桌面端 6 位配对码管理器（云端 HTTP 代理 + 本机兜底存储）
+3. `packages/app/src/hosts/pair-code-client.ts` — 原生 Android / iOS 6 位配对码兑换客户端
+4. `plugins/cn-engine-hub/server/mobile-relay-adapter.ts` — **小程序出站中继适配器（主要实现位置）**
+5. `plugins/cn-engine-hub/server/mobile-bridge.ts` — 本地 REST + WS 桥接服务（端口 18766，含全量聊天/引擎/路由/审批 + `/v1/pair-codes` 兜底接口）
+6. `plugins/cn-engine-hub/shared/contracts.ts` — `hubSettings`（`pairCodeServiceUrl` / `mobileRelayMode` / `mobilePublicUrl` / `mobileRelayServerUrl`）
+7. `plugins/cn-engine-hub/client/settings-screen.tsx` — 桌面端配对码与中继配置表单 UI
+8. `packages/miniprogram/utils/lmp-client.js` — 小程序 HTTP/WS + 6 位配对码客户端与默认域名入口
+9. `packages/server/src/server/config.ts` — Paseo 原生中继默认域名切换点
+10. `packages/relay/` — Paseo 原生 E2EE 中继完整源码

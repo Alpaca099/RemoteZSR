@@ -41,6 +41,8 @@ export interface RuntimeHubSettings {
   mobileRelayMode?: "lan_direct" | "public_reverse_proxy" | "outbound_wss_tunnel";
   mobilePublicUrl?: string;
   mobileRelayServerUrl?: string;
+  // [COWORKER-PAIR-CODE-HANDOFF] Cloud 6-digit pair-code backend base URL (e.g. https://api.your-domain.cn)
+  pairCodeServiceUrl?: string;
 }
 
 export interface SyncTargetResult {

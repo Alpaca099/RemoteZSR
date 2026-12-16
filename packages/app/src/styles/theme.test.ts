@@ -50,9 +50,9 @@ describe("Pure black theme", () => {
     expect(darkPureBlackTheme.colors.terminal.background).toBe("#000000");
   });
 
-  it("uses Paseo's muted green accent", () => {
-    expect(darkPureBlackTheme.colors.accent).toBe("#20744A");
-    expect(darkPureBlackTheme.colors.accentBright).toBe("#7ccba0");
+  it("uses LMP's Claude terracotta orange accent", () => {
+    expect(darkPureBlackTheme.colors.accent).toBe("#D97757");
+    expect(darkPureBlackTheme.colors.accentBright).toBe("#EA967A");
   });
 
   it("steps its sidebar and page hover/selection off black and lifts surface3/surface4", () => {
@@ -102,16 +102,16 @@ describe("Sidebar interaction surfaces", () => {
     expectWithin(lightTheme.colors.surfaceSidebarSelected, "#d4d4d8", 3);
   });
 
-  it("keeps Dark hover and selection where they were", () => {
-    expectWithin(darkTheme.colors.surfaceSidebarHover, "#1e2120", 2);
-    expectWithin(darkTheme.colors.surfaceSidebarSelected, "#272a29", 2);
+  it("keeps Dark hover and selection aligned with the obsidian sidebar", () => {
+    expectWithin(darkTheme.colors.surfaceSidebarHover, "#1d1c1b", 2);
+    expectWithin(darkTheme.colors.surfaceSidebarSelected, "#272625", 2);
   });
 
   it("derives Light and Dark page hover and selection states", () => {
     expectWithin(lightTheme.colors.surfaceHover, "#f3f3f4", 2);
     expectWithin(lightTheme.colors.surfaceSelected, "#e9e9eb", 2);
-    expectWithin(darkTheme.colors.surfaceHover, "#222423", 1);
-    expectWithin(darkTheme.colors.surfaceSelected, "#2b2d2c", 1);
+    expectWithin(darkTheme.colors.surfaceHover, "#22201f", 1);
+    expectWithin(darkTheme.colors.surfaceSelected, "#2b2928", 1);
   });
 });
 
