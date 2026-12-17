@@ -2312,6 +2312,7 @@ async function assemblePaseoDaemon({
             wsServer.beginAcceptingConnections();
             const relaySecurityLogger = logger.child({ module: "relay-security" });
             relayRuntime = createRelayRuntime({
+              accountHome: process.env.LMP_ACCOUNT_RELAY === "1" ? config.paseoHome : undefined,
               config: {
                 enabled: relayEnabled,
                 endpoint: relayEndpoint,

@@ -1,23 +1,20 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
 
-const CANONICAL_SVG = readFileSync(
-  path.resolve(import.meta.dirname, "../../../../../assets/brand/marks/paseo-white.svg"),
-  "utf8",
-);
-const CANONICAL_PATH = CANONICAL_SVG.match(/d="([^"]+)"/)?.[1] ?? "";
-const CANONICAL_LOCKUP_SVG = readFileSync(
-  path.resolve(import.meta.dirname, "../../../../../assets/brand/lockups/paseo-white.svg"),
-  "utf8",
-);
-const CANONICAL_LOCKUP_PATHS = [...CANONICAL_LOCKUP_SVG.matchAll(/<path d="([^"]+)"/g)].map(
-  (match) => match[1],
-);
-const CANONICAL_LOCKUP_MARK_PATH = CANONICAL_LOCKUP_PATHS[0] ?? "";
-const CANONICAL_LOCKUP_WORDMARK_PATH = CANONICAL_LOCKUP_PATHS[1] ?? "";
+// Pin the entire LMP outline for both the standalone mark and the lockup.
+function expectLmpMark(svg: string) {
+  const outline = svg.match(/<path d="([^"]+)"/)?.[1];
+  expect(outline).toBeTruthy();
+  expect(
+    createHash("sha256")
+      .update(outline ?? "")
+      .digest("hex"),
+  ).toBe("58aa2d8531f6365b6a91b2e4c23f55f286bbd0e41e82648802afff8e68bdb792");
+  expect(svg).toContain('fill-rule="evenodd"');
+}
 
 async function renderWebProbe(contents: string) {
   const { outputFiles } = await build({
@@ -44,7 +41,7 @@ async function renderWebProbe(contents: string) {
 }
 
 describe("PaseoLogo", () => {
-  it("renders the canonical single-line stroked butterfly mark and tracks theme foreground color", async () => {
+  it("renders the LMP mark and tracks theme foreground color", async () => {
     const result = await renderWebProbe(`
       import React from "react";
       import { renderToStaticMarkup } from "react-dom/server";
@@ -73,23 +70,17 @@ describe("PaseoLogo", () => {
       dark: string;
     };
 
-    expect(CANONICAL_PATH.length).toBeGreaterThan(0);
+    expectLmpMark(rendered.explicit);
     expect(rendered.explicit).toContain('width="24"');
     expect(rendered.explicit).toContain('height="24"');
     expect(rendered.explicit).toContain('viewBox="0 0 700 700"');
-    expect(rendered.explicit).toContain(`d="${CANONICAL_PATH}"`);
-    expect(rendered.explicit).toContain('stroke="#123456"');
-    expect(rendered.explicit).toContain('stroke-width="50"');
-    expect(rendered.explicit).toContain('stroke-linecap="round"');
-    expect(rendered.explicit).toContain('stroke-linejoin="round"');
-    expect(rendered.explicit).toContain('fill="none"');
-
+    expect(rendered.explicit).toContain('fill="#123456"');
     expect(rendered.light).toContain('width="32"');
-    expect(rendered.light).toContain('stroke="#111111"');
-    expect(rendered.dark).toContain('stroke="#eeeeee"');
+    expect(rendered.light).toContain('fill="#111111"');
+    expect(rendered.dark).toContain('fill="#eeeeee"');
   });
 
-  it("renders the canonical Paseo lockup (mark + outlined wordmark) and tracks theme foreground color", async () => {
+  it("renders the Let Me Play lockup and tracks theme foreground color", async () => {
     const result = await renderWebProbe(`
       import React from "react";
       import { renderToStaticMarkup } from "react-dom/server";
@@ -118,19 +109,12 @@ describe("PaseoLogo", () => {
       dark: string;
     };
 
-    expect(CANONICAL_LOCKUP_MARK_PATH.length).toBeGreaterThan(0);
-    expect(CANONICAL_LOCKUP_WORDMARK_PATH.length).toBeGreaterThan(0);
+    expectLmpMark(rendered.explicit);
     expect(rendered.explicit).toContain('height="22"');
-    expect(rendered.explicit).toContain('viewBox="0 0 580 144"');
-    expect(rendered.explicit).toContain(`d="${CANONICAL_LOCKUP_MARK_PATH}"`);
-    expect(rendered.explicit).toContain(`d="${CANONICAL_LOCKUP_WORDMARK_PATH}"`);
-    expect(rendered.explicit).toContain('stroke="#123456"');
-    expect(rendered.explicit).toContain('stroke-width="12.49"');
-    expect(rendered.explicit).toContain('fill="#123456"');
-
-    expect(rendered.light).toContain('stroke="#111111"');
-    expect(rendered.light).toContain('fill="#111111"');
-    expect(rendered.dark).toContain('stroke="#eeeeee"');
-    expect(rendered.dark).toContain('fill="#eeeeee"');
+    expect(rendered.explicit).toContain('viewBox="0 0 620 144"');
+    expect(rendered.explicit).toContain(">Let Me Play</text>");
+    expect(rendered.explicit.match(/fill="#123456"/g)).toHaveLength(2);
+    expect(rendered.light.match(/fill="#111111"/g)).toHaveLength(2);
+    expect(rendered.dark.match(/fill="#eeeeee"/g)).toHaveLength(2);
   });
 });

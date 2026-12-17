@@ -1,3 +1,5 @@
+import { statSync } from "node:fs";
+import { join } from "node:path";
 import type pino from "pino";
 import type { ExternalSocketMetadata } from "./websocket-server.js";
 import {
@@ -15,6 +17,7 @@ export interface RelayRuntimeConfig {
 }
 
 interface RelayRuntimeOptions {
+  accountHome?: string;
   config: RelayRuntimeConfig;
   logger: pino.Logger;
   attachSocket(ws: RelaySocketLike, metadata?: ExternalSocketMetadata): Promise<void>;
@@ -46,12 +49,28 @@ export function createRelayRuntime(options: RelayRuntimeOptions): RelayRuntime {
 
   function setEnabled(enabled: boolean): void {
     if (config.enabled === enabled) return;
-    if (enabled) {
-      start();
-      config = { ...config, enabled: true };
-      return;
+    const previous = config;
+    config = { ...config, enabled };
+    try {
+      reconcile();
+    } catch (error) {
+      config = previous;
+      throw error;
     }
-    config = { ...config, enabled: false };
+  }
+
+  function reconcile(): void {
+    // Desktop renews this file only after a successful, user-approved publication.
+    let published = !options.accountHome;
+    if (options.accountHome) {
+      try {
+        const age = Date.now() - statSync(join(options.accountHome, "lmp-access.json")).mtimeMs;
+        published = age >= 0 && age < 15000;
+      } catch {
+        published = false;
+      }
+    }
+    if (config.enabled && published) return start();
     const current = transport;
     transport = null;
     void current?.stop().catch((error) => {
@@ -60,12 +79,15 @@ export function createRelayRuntime(options: RelayRuntimeOptions): RelayRuntime {
   }
 
   async function stop(): Promise<void> {
+    clearInterval(timer);
     const current = transport;
     transport = null;
     await current?.stop();
   }
 
-  if (config.enabled) start();
+  reconcile();
+  const timer = options.accountHome ? setInterval(reconcile, 1000) : undefined;
+  timer?.unref();
 
   return {
     getConfig: () => config,

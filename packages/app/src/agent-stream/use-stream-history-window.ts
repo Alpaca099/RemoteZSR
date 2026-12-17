@@ -17,12 +17,14 @@ function findEarlierHistoryWindowStart(input: {
   const targetStart = targetIndex >= 0 && targetIndex < input.start ? targetIndex : input.start;
   if (!input.itemId) {
     return findMountedWindowStart({
-      items: input.items.slice(0, targetStart),
+      items: input.items,
+      endExclusive: targetStart,
       minMountedCount: getMountedRecentStreamItems(),
     });
   }
   return findMountedWindowStart({
-    items: input.items.slice(0, targetStart + 1),
+    items: input.items,
+    endExclusive: targetStart + 1,
     minMountedCount: 1,
   });
 }

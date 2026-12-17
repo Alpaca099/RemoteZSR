@@ -269,7 +269,30 @@ export function resolveOptimisticSteerTurnId(input: {
   return input.activeTurnId;
 }
 
-export async function dispatchComposerAgentMessage(
+const attachmentKeys = new WeakMap<object, number>();
+let attachmentIndex = 0;
+function attachmentKey(value: object): number {
+  let key = attachmentKeys.get(value);
+  if (key === undefined) attachmentKeys.set(value, key = ++attachmentIndex);
+  return key;
+}
+const pendingText = new WeakMap<object, Map<string, Promise<void>>>();
+
+export function dispatchComposerAgentMessage(input: DispatchComposerAgentMessageInput): Promise<void> {
+  if (input.stagedProviderSwitch) return sendComposerMessage(input);
+  const key = JSON.stringify([input.agentId, input.activeTurnId, input.activeTurnBehavior, input.text, input.attachmentSubmitFormat, input.attachments.map(attachmentKey)]);
+  const pending = pendingText.get(input.client) ?? new Map<string, Promise<void>>();
+  const existing = pending.get(key);
+  if (existing) return existing;
+  const task = sendComposerMessage(input);
+  pending.set(key, task);
+  pendingText.set(input.client, pending);
+  const release = () => { pending.delete(key); };
+  void task.then(release, release);
+  return task;
+}
+
+async function sendComposerMessage(
   input: DispatchComposerAgentMessageInput,
 ): Promise<void> {
   const wirePayload = splitComposerAttachmentsForSubmit(input.attachments, {
@@ -334,7 +357,8 @@ export async function dispatchComposerAgentMessage(
     }
     input.submission.accept(input.agentId, clientMessageId);
   } catch (error) {
-    input.submission.reject(input.agentId, clientMessageId);
+    const outcome = input.submission.reject(input.agentId, clientMessageId);
+    if (outcome === "accepted" && !input.stagedProviderSwitch && input.activeTurnBehavior !== "steer") return;
     if (error instanceof AgentProviderSwitchError && error.agent) {
       await input.onProviderSwitchCommitted?.(error.agent);
     }

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import React, { type ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type {
   DaemonClient,
@@ -1336,6 +1336,144 @@ describe("ImportSessionSheet", () => {
     });
     expect(onImported).toHaveBeenCalledWith(expect.objectContaining({ id: "agent-imported" }));
     expect(onImportedAgent).not.toHaveBeenCalled();
+  });
+
+  it("opens a running LMP agent once without importing it, ignoring archived and foreign rows", async () => {
+    const agent = {
+      ...createImportedAgentSnapshot("live"),
+      provider: "codex",
+      status: "running",
+      persistence: { provider: "codex", sessionId: "local", nativeHandle: "thread" },
+    };
+    const client = {
+      fetchRecentProviderSessions: vi.fn(async () => ({
+        requestId: "recent",
+        entries: [createProviderSessionEntry({ providerId: "codex", providerHandleId: "thread" })],
+      })),
+      fetchAgents: vi.fn(async () => ({
+        entries: [
+          { agent: { ...agent, id: "archived", archivedAt: agent.updatedAt } },
+          { agent: { ...agent, id: "other", cwd: "/other" } },
+          { agent },
+        ],
+        pageInfo: { hasMore: false },
+      })),
+      importAgent: vi.fn(),
+    };
+    const onImportedAgent = vi.fn();
+    renderSheet(client, { onImportedAgent,
+      snapshot: { supportsSnapshot: true, entries: [createSnapshotEntry("codex")] },
+    });
+    fireEvent.click(await screen.findByText("正在执行 · 直接打开"));
+    expect(onImportedAgent).toHaveBeenCalledWith("live");
+    expect(client.importAgent).not.toHaveBeenCalled();
+  });
+
+  it("clears stale conflict on refresh without retrying the import", async () => {
+    const fetchRecentProviderSessions = vi.fn(async () => ({
+      requestId: "recent-provider-sessions",
+      entries: [
+        createProviderSessionEntry({
+          providerId: "codex",
+          providerHandleId: "busy",
+          title: "Busy session",
+          firstPromptPreview: "Start here",
+          lastPromptPreview: "Last question",
+        }),
+      ],
+    }));
+    const importAgent = vi
+      .fn(async () => createImportedAgentSnapshot("agent-imported"))
+      .mockRejectedValueOnce(
+        new Error(
+          "Failed to resume Codex thread example: thread example already has an active writer",
+        ),
+      );
+    const onImportedAgent = vi.fn();
+    renderSheet(
+      { fetchRecentProviderSessions, importAgent } as Pick<
+        DaemonClient,
+        "fetchRecentProviderSessions" | "importAgent"
+      >,
+      {
+        onImportedAgent,
+        snapshot: { supportsSnapshot: true, entries: [createSnapshotEntry("codex")] },
+      },
+    );
+    fireEvent.click(await screen.findByTestId("import-session-session-codex-busy"));
+    expect((await screen.findByTestId("import-session-busy")).textContent).toContain("后台仍可能继续占用");
+    fireEvent.click(screen.getByTestId("import-session-help"));
+    expect(screen.getByText("会话 ID · busy")).toBeTruthy();
+    expect(screen.getByTestId("import-session-busy").textContent).toContain("关闭这一条会话");
+    expect(screen.getByTestId("import-session-busy").textContent).toContain("结束后台进程会影响");
+    fireEvent.click(await screen.findByTestId("import-session-preview"));
+    expect(screen.getByText(/首条提问/).textContent).toContain("Start here");
+    expect(screen.getByText(/最近提问/).textContent).toContain("Last question");
+    expect(importAgent).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("import-session-refresh"));
+    await waitFor(() => expect(screen.queryByTestId("import-session-busy")).toBeNull());
+    expect(importAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a read-only summary on writer conflict and retries only by request", async () => {
+    const fetchRecentProviderSessions = vi.fn(async () => ({
+      requestId: "recent-provider-sessions",
+      entries: [
+        createProviderSessionEntry({
+          providerId: "codex",
+          providerHandleId: "busy",
+          title: "Busy session",
+          firstPromptPreview: "Start here",
+          lastPromptPreview: "Last question",
+        }),
+      ],
+    }));
+    const importAgent = vi
+      .fn(async () => createImportedAgentSnapshot("agent-imported"))
+      .mockRejectedValueOnce(
+        new Error(
+          "Failed to resume Codex thread example: thread example already has an active writer",
+        ),
+      );
+    const onImportedAgent = vi.fn();
+    renderSheet(
+      { fetchRecentProviderSessions, importAgent } as Pick<
+        DaemonClient,
+        "fetchRecentProviderSessions" | "importAgent"
+      >,
+      {
+        onImportedAgent,
+        snapshot: { supportsSnapshot: true, entries: [createSnapshotEntry("codex")] },
+      },
+    );
+    fireEvent.click(await screen.findByTestId("import-session-session-codex-busy"));
+    expect((await screen.findByTestId("import-session-busy")).textContent).toContain("后台仍可能继续占用");
+    fireEvent.click(screen.getByTestId("import-session-help"));
+    expect(screen.getByText("会话 ID · busy")).toBeTruthy();
+    expect(screen.getByTestId("import-session-busy").textContent).toContain("关闭这一条会话");
+    expect(screen.getByTestId("import-session-busy").textContent).toContain("结束后台进程会影响");
+    fireEvent.click(await screen.findByTestId("import-session-preview"));
+    expect(screen.getByText(/首条提问/).textContent).toContain("Start here");
+    expect(screen.getByText(/最近提问/).textContent).toContain("Last question");
+    expect(importAgent).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByTestId("import-session-wait"));
+      expect(screen.getByTestId("import-session-wait").textContent).toBe("停止等待");
+      expect(screen.getByText(/还可重试 12 次/)).toBeTruthy();
+      fireEvent.click(screen.getByTestId("import-session-wait"));
+      expect(screen.getByTestId("import-session-wait").textContent).toBe("等待并自动导入");
+      await act(async () => { await vi.advanceTimersByTimeAsync(11000); });
+      expect(importAgent).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByTestId("import-session-wait"));
+      await act(async () => { await vi.advanceTimersByTimeAsync(10050); });
+    } finally {
+      vi.useRealTimers();
+    }
+    await waitFor(() => expect(importAgent).toHaveBeenCalledTimes(2));
+    expect(importAgent.mock.calls[1]).toEqual(importAgent.mock.calls[0]);
+    await waitFor(() => expect(screen.queryByTestId("import-session-busy")).toBeNull());
   });
 
   it("refetches sessions when the refresh button is clicked", async () => {

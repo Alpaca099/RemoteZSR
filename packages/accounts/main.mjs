@@ -11,7 +11,7 @@ mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 const app = accounts(path, {
   sendMail:
     process.env.LMP_RESEND_KEY && process.env.LMP_MAIL_FROM
-      ? async (email, code) => {
+      ? async (email, code, purpose) => {
           const res = await fetch("https://api.resend.com/emails", {
             method: "POST",
             redirect: "error",
@@ -23,8 +23,8 @@ const app = accounts(path, {
             body: JSON.stringify({
               from: process.env.LMP_MAIL_FROM,
               to: [email],
-              subject: "Let Me Play 登录验证码",
-              text: "本次登录验证码为 " + code + "，5 分钟内有效。请勿转发。若非本人操作，请忽略。",
+              subject: purpose==="unbind" ? "LMP 设备解绑验证码" : "Let Me Play 登录验证码",
+              text: (purpose==="unbind" ? "您正在解绑设备，解绑验证码为 " : "本次登录验证码为 ") + code + "，5 分钟内有效。请勿转发。若非本人操作，请忽略。",
             }),
           });
           if (!res.ok || !(await res.json()).id) throw Error("mail delivery failed");

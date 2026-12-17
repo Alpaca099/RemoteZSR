@@ -28,7 +28,9 @@ async function api(path, body, method = body ? "POST" : "GET") {
   if (!r.status) throw Error("无法连接账号服务，请检查网络后重试。");
   if (path.startsWith("bindings/") && !r.ok && r.status !== 401)
     throw Error({
-      binding_limit: "已绑定 10 台设备，请先解绑一台。",
+      unbind_code:"验证码错误或已过期，请重新核对。",
+      cooldown:"请稍后再发送验证码。",
+      binding_limit: "该账号已绑定另一台电脑，请先解绑原电脑。",
       already_bound: "此登录已绑定设备，请刷新列表。",
       invalid_label: "请输入 1 至 40 个字符的设备名。",
       not_found: "设备已解绑，请刷新列表。",
@@ -80,8 +82,8 @@ async function bindings(uid) {
   const mine = devices.find((d) => d.id === local?.id);
   if (!mine) localStorage.removeItem(storage);
   const bind = el("bind");
-  el("bindName").hidden = !!mine;
-  bind.hidden = !!mine?.current;
+  el("bindName").hidden = !desktop || !!mine;
+  bind.hidden = !desktop || !!(mine?.current && mine.kind === "desktop");
   bind.textContent = mine ? "重新连接此设备" : "绑定此设备";
   bind.onclick = async () => {
     bind.disabled = true;
@@ -95,6 +97,10 @@ async function bindings(uid) {
         const { id } = await api("bindings/bind", { proof, label });
         localStorage.setItem(storage, JSON.stringify({ id, proof }));
       }
+      if (desktop && (await desktop.call("state")).locked) {
+        if (!(await desktop.call("resume"))) say("暂时无法验证绑定，请重试。");
+        return;
+      }
       await show();
     } catch (e) {
       say(e.message);
@@ -104,10 +110,13 @@ async function bindings(uid) {
   };
   const list = el("bindings");
   list.replaceChildren();
+  const slots=document.createElement("p");
+  slots.textContent="手机 "+Number(devices.some(d=>d.kind==="mobile"))+"/1 · 电脑 "+Number(devices.some(d=>d.kind==="desktop"))+"/1";
+  list.append(slots);
   for (const d of devices) {
     const line = document.createElement("article");
     const id = d.id;
-    line.textContent = d.label + (d === mine ? "（本机）" : "") +
+    line.textContent = (d.kind==="mobile"?"手机 · ":d.kind==="desktop"?"电脑 · ":"旧设备 · ") + d.label + (d === mine ? "（本机）" : "") +
       (d.online ? " · 账号页在线" : " · 离线 · 上次活动 " + new Date(d.seen).toLocaleString());
     const name = document.createElement("input");
     name.maxLength = 40;
@@ -125,14 +134,25 @@ async function bindings(uid) {
     }));
     line.append(action("解绑", async () => {
       if (!confirm("解绑 " + d.label + " 并退出其当前关联的登录？")) return;
-      await api("bindings/remove", { id });
+      clearInterval(pulseTimer);
+      const email=desktop ? undefined : prompt("请输入登录邮箱");
+      if(!desktop && !email) return;
+      await api("bindings/send-remove",{id,email});
+      const input=document.createElement("input");
+      input.placeholder="邮箱解绑验证码，5 分钟内有效";
+      input.maxLength=6;
+      input.inputMode="numeric";
+      line.append(input,action("确认解绑",async()=>{
+      await api("bindings/remove", { id,code:input.value.trim() });
       if (d === mine) localStorage.removeItem(storage);
       if (d.current) reset();
       else await show();
+      }));
+      input.focus();
     }));
     list.append(line);
   }
-  if (mine?.current) {
+  if (desktop && mine?.current && mine.kind==="desktop") {
     await api("bindings/pulse", local);
     pulseTimer = setInterval(async () => {
       try {
@@ -147,7 +167,21 @@ async function bindings(uid) {
     }, 30000);
   }
 }
+function displaySharing(enabled){
+ el("sharing").hidden=false;
+ el("sharing").textContent=enabled?"关闭同账号控制":"允许同账号控制";
+ el("sharing").dataset.enabled=String(enabled);
+}
+el("sharing").onclick=async()=>{
+ const button=el("sharing");
+ button.disabled=true;
+ try { displaySharing(await desktop.call("sharing",{enabled:button.dataset.enabled!=="true"})); }
+ catch {say("设置失败，请重试。");}
+ finally{button.disabled=false;}
+};
 async function show() {
+  if(desktop && !(await desktop.call("state")).locked) displaySharing(await desktop.call("sharing"));
+  else el("sharing").hidden=true;
   const me = await api("me");
   el("panel").hidden = false;
   el("login").hidden = true;
@@ -228,7 +262,8 @@ el("start").addEventListener("click", async () => {
     const result = await api("email/verify", { email: el("email").value.trim(), code, label });
     if (desktop) {
       el("code").value = "";
-      say("登录成功，正在打开工作区…");
+      await show();
+      say("请先绑定或重新连接这台电脑。");
       return;
     }
     token = result.token;
@@ -243,7 +278,7 @@ el("start").addEventListener("click", async () => {
 });
 if (desktop) {
   desktop.onReset(reset);
-  desktop.call("state").then(({ email, locked }) => {
+  desktop.call("state").then(async ({ email, locked }) => {
     if (!email) return;
     el("login").hidden = true;
     if (!locked) {
@@ -251,7 +286,13 @@ if (desktop) {
       show().catch((e) => say(e.message));
       return;
     }
-    el("retryLogin").hidden = false;
+    try {
+      await show();
+      if ((await desktop.call("resume"))) return;
+      say("请先绑定或重新连接这台电脑。");
+    } catch {
+      el("retryLogin").hidden = false;
+    }
     el("resume").onclick = async () => {
       if (!(await desktop.call("resume"))) say("验证失败，请稍后重试或重新登录。");
     };

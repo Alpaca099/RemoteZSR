@@ -1,3 +1,4 @@
+import { updateAudience } from "./lmp-login.js";
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -292,6 +293,7 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
     // Electron's built-in handler would install an older download without checking
     // whether a newer release has superseded it.
     autoUpdater.autoInstallOnAppQuit = false;
+    if(process.platform==="win32") autoUpdater.requestHeaders={"X-Lmp-Audience":updateAudience()};
     configureAppUpdateFeed(autoUpdater, input.releaseChannel);
     autoUpdater.isUserWithinRollout = async (info) => {
       try {

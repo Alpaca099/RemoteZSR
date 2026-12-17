@@ -26,21 +26,23 @@ export function getMountedRecentStreamItems(): number {
 export function findMountedWindowStart(input: {
   items: StreamItem[];
   minMountedCount: number;
+  endExclusive?: number;
   // Caps how far turn alignment may rewind. History paging and the replica
   // cache omit it and still keep a whole turn.
   maxMountedCount?: number;
 }): number {
   const { items, minMountedCount } = input;
-  if (items.length <= minMountedCount) {
+  const end = Math.min(items.length, input.endExclusive ?? items.length);
+  if (end <= minMountedCount) {
     return 0;
   }
 
   const mountedLimit =
     input.maxMountedCount === undefined
-      ? items.length
+      ? end
       : Math.max(minMountedCount, input.maxMountedCount);
-  const earliestStart = Math.max(0, items.length - mountedLimit);
-  let startIndex = Math.max(items.length - minMountedCount, 0);
+  const earliestStart = Math.max(0, end - mountedLimit);
+  let startIndex = Math.max(end - minMountedCount, 0);
   while (startIndex > earliestStart && continuesTurn(items[startIndex - 1], items[startIndex])) {
     startIndex -= 1;
   }

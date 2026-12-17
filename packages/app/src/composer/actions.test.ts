@@ -703,6 +703,19 @@ describe("dispatchComposerAgentMessage", () => {
     ).rejects.toBe(transportError);
   });
 
+  it("joins rapid repeated sends and permits another send after acknowledgement", async () => {
+    const client = createFakeSendClient({ rejection: new Error("late transport failure") });
+    const input = { client, agentId: "agent", text: "test", attachments: [],
+      uploadImages: passthroughUploadImages,
+      submission: {begin: () => {}, accept: () => {}, reject: () => "accepted" as const} };
+    const first = dispatchComposerAgentMessage(input);
+    expect(dispatchComposerAgentMessage(input)).toBe(first);
+    await first;
+    const next = dispatchComposerAgentMessage(input);
+    expect(next).not.toBe(first);
+    await next;
+  });
+
   it("surfaces an ambiguous failure even when a concurrent canonical echo was observed", async () => {
     const transportError = new Error("Connection lost after delivery may have occurred");
     const client = createFakeSendClient({ rejection: transportError });

@@ -161,6 +161,9 @@ export function parseLocalImagePath(source: string): ParsedLocalImagePath | null
     }
     if (/^file:\/\//i.test(withoutQueryOrFragment)) {
       const decoded = decodeFileUriComponentOnce(withoutQueryOrFragment.slice("file://".length));
+      if (/^[A-Za-z]:[\\/]/.test(decoded)) {
+        return { kind: "drive", path: decoded.replace(/\\/g, "/") };
+      }
       return parseUncPath(`//${decoded}`);
     }
     return null;

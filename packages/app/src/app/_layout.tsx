@@ -968,6 +968,20 @@ function IconStrokeProvider({ children }: { children: ReactNode }) {
   );
 }
 
+function SignedInApp() {
+  return (
+    <IconStrokeProvider>
+      <AddHostProvider>
+        <RootProviders>
+          <RuntimeProviders>
+            <AppShell />
+          </RuntimeProviders>
+        </RootProviders>
+      </AddHostProvider>
+    </IconStrokeProvider>
+  );
+}
+
 function RootAppTree() {
   return (
     <GestureHandlerRootView
@@ -977,15 +991,7 @@ function RootAppTree() {
     >
       <View style={layoutStyles.surfaceFill}>
         <AndroidAccountGate>
-          <IconStrokeProvider>
-            <AddHostProvider>
-              <RootProviders>
-                <RuntimeProviders>
-                  <AppShell />
-                </RuntimeProviders>
-              </RootProviders>
-            </AddHostProvider>
-          </IconStrokeProvider>
+          <SignedInApp />
         </AndroidAccountGate>
       </View>
       <LaunchScreen />

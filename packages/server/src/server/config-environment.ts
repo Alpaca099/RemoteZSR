@@ -87,6 +87,14 @@ export function daemonLaunchEnvironment(input: {
   const env = { ...input.env };
   if (input.mode === "managed") {
     for (const key of DAEMON_SETTING_ENV_KEYS) delete env[key];
+    // Packaged LMP supplies its own relay. Keep ordinary managed launches isolated.
+    if (input.desktopManaged && env.LMP_ACCOUNT_RELAY === "1") {
+      env.PASEO_RELAY_ENABLED = "true";
+      env.PASEO_RELAY_ENDPOINT = "relay.letmeplay.cn:8446";
+      env.PASEO_RELAY_PUBLIC_ENDPOINT = env.PASEO_RELAY_ENDPOINT;
+      env.PASEO_RELAY_USE_TLS = "true";
+      env.PASEO_RELAY_PUBLIC_USE_TLS = "true";
+    }
   }
   delete env.PASEO_HOST;
   delete env.PASEO_DESKTOP_MANAGED;

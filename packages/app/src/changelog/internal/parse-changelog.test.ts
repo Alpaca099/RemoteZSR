@@ -310,7 +310,13 @@ describe("parseChangelog", () => {
 
 describe("formatChangelogDate", () => {
   it("localizes an ISO date without shifting it across a timezone", () => {
-    expect(formatChangelogDate("2026-09-08")).toBe("September 8, 2026");
+    expect(formatChangelogDate("2026-09-08")).toBe(
+      new Date(2026, 8, 8, 12).toLocaleDateString(undefined, {
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+      }),
+    );
   });
 
   it("shows anything else as authored", () => {

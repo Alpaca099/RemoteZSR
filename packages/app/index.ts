@@ -2,6 +2,11 @@
 // oxlint-disable-next-line import/no-unassigned-import -- Polyfills install on import.
 import "./src/polyfills/install-early";
 import { keepNativeSplash } from "./src/native-splash";
+import { AppRegistry, Platform } from "react-native";
+// Native foreground service owns the task lifetime and closes it on disconnect.
+if (Platform.OS === "android") {
+  AppRegistry.registerHeadlessTask("LmpConnectedSync", () => () => new Promise<void>(() => {}));
+}
 keepNativeSplash();
 
 // Configure Unistyles before Expo Router pulls in any components using StyleSheet.

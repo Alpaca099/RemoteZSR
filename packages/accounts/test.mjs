@@ -271,24 +271,27 @@ test("binding persists across logout, isolates owners and revokes the associated
   const a = await login(email);
   const b = await login("other@example.org");
   const proof = "a".repeat(64);
-  const { id } = await call("bindings/bind", { label: "PC", proof }, a);
+  const { id } = await call("bindings/bind", { label: "PC", proof, kind:"desktop" }, a);
   const list = async (token) => (await call("bindings", null, token)).devices;
   assert.equal((await list(a))[0].online, true);
   assert.deepEqual(await list(b), []);
   for (const op of ["rename", "connect", "remove", "pulse"])
-    await call("bindings/" + op, { id, proof, label: "Other" }, b, 404);
+    await call("bindings/" + op, { id, proof, label: "Other", kind:"desktop" }, b, 404);
   advance(91 / 86400);
   assert.equal((await list(a))[0].online, false);
-  await call("bindings/pulse", { id, proof }, a);
+  await call("bindings/pulse", { id, proof, kind:"desktop" }, a);
   await call("bindings/rename", { id, label: "Office" }, a);
-  await call("bindings/disconnect", { id, proof }, a);
-  await call("bindings/pulse", { id, proof }, a, 409);
+  await call("bindings/disconnect", { id, proof, kind:"desktop" }, a);
+  await call("bindings/pulse", { id, proof, kind:"desktop" }, a, 409);
   await call("logout", {}, a);
   const next = await login(email);
   assert.equal((await list(next))[0].label, "Office");
-  await call("bindings/connect", { id, proof: "b".repeat(64) }, next, 404);
-  await call("bindings/connect", { id, proof }, next);
-  await call("bindings/remove", { id }, next);
+  await call("bindings/connect", { id, proof: "b".repeat(64), kind:"desktop" }, next, 404);
+  await call("bindings/connect", { id, proof, kind:"desktop" }, next);
+  await call("bindings/remove",{id},next,403);
+  await call("bindings/send-remove",{id,email},next);
+  await call("bindings/remove",{id,code:"000000"},next,403);
+  await call("bindings/remove", { id,code }, next);
   await call("me", null, next, 401);
 });
 test("email code expires at exactly five minutes", async (t) => {
@@ -322,4 +325,132 @@ test("email rejects unconfigured, failed delivery, wrong addresses and excessive
   for (let i = 0; i < 5; i++)
     await call("email/verify", { email, label, code: "000000" }, null, 401);
   await call("email/verify", { email, label, code }, null, 401);
+});
+test("email control grants isolate owners, expire and revoke on sign-out",async t=>{
+ let code;
+ const {call,advance}=await setup(t,{sendMail:async(_,pin)=>{code=pin}});
+ async function login(email){await call("email/send",{email});return (await call("email/verify",{email,code,label:"PC"})).token;}
+ const pc=await login("alice@example.org");
+ advance(.001);
+ const mobile=await login("alice@example.org"),other=await login("bob@example.org");
+ await call("control/list",{},mobile,403);
+ await call("bindings/bind",{kind:"desktop",label:"PC",proof:"c".repeat(64)},pc);
+ const phone={kind:"mobile",label:"Phone",proof:"d".repeat(64)};
+ const paired=await call("bindings/bind",phone,mobile);
+ const host={instance:crypto.randomUUID(),label:"PC",server:"srv_123456789abc",pub:"A".repeat(43)+"="};
+ let {id}=await call("control/publish",host,pc);
+
+ await call("bindings/bind",{kind:"desktop",label:"Other",proof:"f".repeat(64)},other);
+ await call("control/publish",{...host,instance:crypto.randomUUID()},other,409);
+ advance(.001);
+ const otherPhone=await login("bob@example.org");
+ await call("bindings/bind",{...phone,proof:"e".repeat(64)},otherPhone);
+ assert.deepEqual((await call("control/list",{},otherPhone)).hosts,[]);
+ await call("control/select",{id},otherPhone,404);
+ const publish=()=>call("control/publish",host,pc);
+ id=(await publish()).id;
+ assert.equal((await call("control/list",{},mobile)).hosts[0].online,true);
+ const {ticket}=await call("control/select",{id},mobile);
+ const {createHash}=await import("node:crypto");
+
+ assert.equal((await publish()).grants[0].verifier,createHash("sha256").update(ticket).digest("hex"));
+ assert.equal((await call("control/ready",{id},mobile)).ok,false);
+ await call("control/publish",{...host,received:[(await publish()).grants[0].verifier]},pc);
+ assert.equal((await call("control/ready",{id},mobile)).ok,true);
+ for(let n=0;n<207;n++){
+   advance(15/86400);
+   await publish();
+ }
+ await call("bindings/pulse",{...paired,...phone},mobile);
+ for(let n=0;n<36;n++){
+   advance(15/86400);
+   assert.equal((await publish()).grants.length,1);
+ }
+ await call("control/release",{},mobile);
+ assert.equal((await publish()).grants.length,0);
+ await call("control/select",{id},mobile);
+ await call("logout",{},mobile);
+ assert.equal((await publish()).grants.length,0);
+ advance(.001);
+ const replacement=await login("alice@example.org");
+ await call("bindings/connect",{...phone,id:paired.id},replacement);
+ await call("control/select",{id},replacement,409);
+ const updated=await publish();
+ assert.notEqual(updated.id,id);
+ await call("control/stop",{},pc);
+ assert.deepEqual((await call("control/list",{},replacement)).hosts,[]);
+});
+
+test("relay eligibility follows publication, acknowledgement, release and heartbeat", async t => {
+  let code;
+  const {server, call, advance} = await setup(t,{sendMail:async(_,pin)=>{code=pin}});
+  const email="relay@example.org";
+  async function login() {
+    await call("email/send",{email});
+    return (await call("email/verify",{email,code,label:"QA"})).token;
+  }
+  const pc=await login();
+  advance(.001);
+  const mobile=await login();
+  await call("control/list",{},mobile,403);
+ await call("bindings/bind",{kind:"desktop",label:"PC",proof:"c".repeat(64)},pc);
+ const phone={kind:"mobile",label:"Phone",proof:"d".repeat(64)};
+ const paired=await call("bindings/bind",phone,mobile);
+ const host={instance:crypto.randomUUID(),label:"QA",server:"srv_123456789abc",pub:"A".repeat(43)+"="};
+  async function check(role,status) {
+    const res=await fetch("http://127.0.0.1:"+server.address().port+"/internal/relay",{
+      headers:{"x-forwarded-uri":"/ws?serverId="+host.server+"&v=2&role="+role}
+    });
+    assert.equal(res.status,status);
+  }
+  await check("server",403);
+  const {id}=await call("control/publish",host,pc);
+  await check("server",204);
+  await check("server&role=client",403);
+  await call("control/select",{id},mobile);
+  await check("client",403);
+  const {grants}=await call("control/publish",host,pc);
+  await call("control/publish",{...host,received:[grants[0].verifier]},pc);
+  await check("client",204);
+  await call("control/release",{},mobile);
+  await check("client",403);
+  advance(16/86400);
+  await check("server",403);
+  await call("control/publish",host,pc);
+  await check("server",204);
+  await call("control/stop",{},pc);
+  await check("server",403);
+});
+
+test("one mobile and one desktop, no control before binding, explicit replacement",async t=>{
+  let code;
+  const {call,advance}=await setup(t,{sendMail:async(_,v)=>{code=v}});
+  const email="slots@example.org";
+  async function login(){
+    advance(.001);
+    await call("email/send",{email});
+    return (await call("email/verify",{email,code,label:"QA"})).token;
+  }
+  const pc=await login(), phone=await login(), extra=await login();
+  const d={kind:"desktop",proof:"4".repeat(64),label:"desk"};
+  const m={kind:"mobile",proof:"5".repeat(64),label:"mobile"};
+  await call("control/publish",{},pc,403);
+  await call("control/select",{},phone,403);
+  await call("bindings/bind",{...d,kind:"browser"},extra,400);
+  const desktop=await call("bindings/bind",d,pc);
+  const mobile=await call("bindings/bind",m,phone);
+  await call("control/list",{},pc,403);
+  await call("control/publish",{},phone,403);
+  await call("bindings/connect",{...m,...mobile,kind:"desktop"},extra,409);
+  for(const device of [m,d]) await call("bindings/bind",{...device,proof:"6".repeat(64)},extra,409);
+  assert.deepEqual((await call("bindings",null,pc)).devices.map(x=>x.kind).sort(),["desktop","mobile"]);
+  await call("bindings/disconnect",{...m,...mobile},phone);
+  await call("control/list",{},phone,403);
+  await call("bindings/bind",{...m,proof:"7".repeat(64)},extra,409);
+  await call("bindings/send-remove",{...mobile,email},pc);
+  await call("bindings/remove",{...mobile,code},pc);
+  await call("bindings/bind",{...m,proof:"7".repeat(64)},extra);
+  await call("bindings/send-remove",{...desktop,email},extra);
+  await call("bindings/remove",{...desktop,code},extra);
+  await call("me",null,pc,401);
 });

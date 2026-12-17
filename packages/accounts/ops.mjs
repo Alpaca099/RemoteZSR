@@ -1,7 +1,8 @@
+import { releases } from "./releases.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { randomUUID,randomBytes,createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
 const day = 86400000;
@@ -35,13 +36,18 @@ export function operations(path, port = 3114) {
       CASE WHEN name LIKE 'mail:%' THEN '邮箱' ELSE '微信' END AS provider,
       (SELECT count(*) FROM bound_devices WHERE uid=users.id) AS devices FROM users`+where+
       " ORDER BY created DESC,id LIMIT 21 OFFSET ?",now,q,mail,q,page*20);
+    Object.assign(stats, one(`SELECT
+      count(*) FILTER(WHERE b.kind='desktop') AS desktop,
+      count(*) FILTER(WHERE b.kind='mobile') AS mobile,
+      count(*) FILTER(WHERE s.expires>? AND b.seen>?) AS recent
+      FROM bound_devices b LEFT JOIN wx_sessions s ON s.key=b.active`,now,now-90000));
     return { stats, users:users.slice(0,20),more:users.length>20,
       events:all("SELECT at,uid,event FROM audit WHERE event LIKE 'ops %' ORDER BY rowid DESC LIMIT 30") };
   }
   function detail(id) {
     const user = one("SELECT id,disabled,plan,expires FROM users WHERE id=?",id);
     check(user,404);
-    return {user, devices:all(`SELECT b.id,b.label,b.seen,(s.expires>? AND b.seen>?) AS online
+    return {user, devices:all(`SELECT b.id,b.label,b.kind,b.seen,(s.expires>? AND b.seen>?) AS online
       FROM bound_devices b LEFT JOIN wx_sessions s ON s.key=b.active WHERE b.uid=? ORDER BY seen DESC`,Date.now(),Date.now()-90000,id),
       logs:all("SELECT at,event FROM audit WHERE uid=? ORDER BY rowid DESC LIMIT 25",id)};
   }
@@ -73,7 +79,28 @@ export function operations(path, port = 3114) {
       return {ok:true};
     } catch(e){db.exec("ROLLBACK");throw e}
   }
-  const server=createServer(async(req,res)=>{
+  function invites({action,id,offset=0}){
+    if(action==="invites"){
+      check(Number.isSafeInteger(offset)&&offset>=0);
+      return all("SELECT id,tail,expires,created,used,revoked,email IS NOT NULL AS bound FROM invites ORDER BY rowid DESC LIMIT 25 OFFSET ?",offset);
+    }
+    db.exec("BEGIN IMMEDIATE");
+    try{
+      let code;
+      if(action==="issue"){
+        id=randomUUID();
+        code="LMP-"+randomBytes(16).toString("hex").toUpperCase();
+        run("INSERT INTO invites(id,hash,tail,created,expires) VALUES(?,?,?,?,?)",id,createHash("sha256").update(code).digest("hex"),code.slice(-6),Date.now(),Date.now()+7*day);
+      }else{
+        check(run("UPDATE invites SET revoked=? WHERE id=? AND used IS NULL AND revoked IS NULL",Date.now(),id).changes===1,409);
+      }
+      run("INSERT INTO audit VALUES(?,?,?)",Date.now(),id,"ops "+action);
+      db.exec("COMMIT");
+      return {id,code};
+    }catch(e){db.exec("ROLLBACK");throw e}
+  }
+  const release=releases(db,path);
+  const server=createServer({requestTimeout:1800000},async(req,res)=>{
     res.setHeader("Cache-Control","no-store");
     res.setHeader("X-Content-Type-Options","nosniff");
     res.setHeader("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
@@ -84,6 +111,11 @@ export function operations(path, port = 3114) {
         res.setHeader("Content-Type",req.url==="/"?"text/html; charset=utf-8":"text/javascript; charset=utf-8");
         return res.end(req.url==="/"?html:js);
       }
+      if(req.method==="POST"&&req.url==="/upload"){
+        check(req.headers.origin==="http://"+host&&req.headers["x-lmp-ops"]==="1"&&req.headers["content-type"]==="application/octet-stream",403);
+        res.setHeader("Content-Type","application/json");
+        return res.end(JSON.stringify(await release.upload(req)));
+      }
       check(req.method==="POST" && req.url==="/ops",404);
       check(req.headers.origin==="http://"+host && req.headers["x-lmp-ops"]==="1" && req.headers["content-type"]==="application/json",403);
       const chunks=[];
@@ -91,8 +123,8 @@ export function operations(path, port = 3114) {
       for await(const piece of req){size+=piece.length;check(size<=4096,413);chunks.push(piece)}
       const data=JSON.parse(Buffer.concat(chunks).toString());
       check(data && typeof data==="object");
-      if(data.action!=="overview") check(typeof data.id==="string" && data.id.length===36);
-      const result=data.action==="overview"?overview(data):data.action==="detail"?detail(data.id):edit(data);
+      if(!["overview","invites","issue","releases"].includes(data.action)) check(typeof data.id==="string" && data.id.length===36);
+      const result=["releases","publishRelease","withdrawRelease"].includes(data.action)?release.manage(data):["invites","issue","cancelInvite"].includes(data.action)?invites(data):data.action==="overview"?overview(data):data.action==="detail"?detail(data.id):edit(data);
       res.setHeader("Content-Type","application/json");
       res.end(JSON.stringify(result));
     }catch(e){res.writeHead(e.status || (e instanceof SyntaxError?400:500));res.end("{}")}

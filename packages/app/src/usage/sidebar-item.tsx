@@ -413,10 +413,11 @@ export const UsageItemButton = memo(function UsageItemButton({
   const style = useCallback(
     (pressState: HoverablePressState) => [
       styles.trigger,
+      entry && styles.triggerEntry,
       lines === 2 && styles.triggerTwoLines,
       pressState.hovered && styles.triggerHovered,
     ],
-    [lines],
+    [entry, lines],
   );
   const renderEntry = useCallback(
     (pressState: HoverablePressState) => (
@@ -541,6 +542,11 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.spacing[1],
     paddingHorizontal: theme.spacing[2],
     borderRadius: theme.borderRadius.lg,
+  },
+  // A Windows fallback font can measure 21px. Center the label within the row's
+  // existing minimum height so the loading-to-entry transition does not move the list.
+  triggerEntry: {
+    paddingVertical: 0,
   },
   // Two lines of values and the gap between them, inside the row's padding.
   triggerTwoLines: {

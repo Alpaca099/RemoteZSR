@@ -9,6 +9,20 @@ button,input,select{font:inherit;border-radius:8px;padding:8px 12px;border:1px s
 </style>
 <header><b>LET ME PLAY</b>运营中心<span>管理员 · 本地连接</span></header>
 <main><h1>数据概览</h1><div id="stats"></div><p id="notice" role="status"></p>
+<section><h2>版本发布</h2>
+<small>选择 LMP-Setup-版本-x64.exe 或 LMP-Beta-版本-arm64.apk。请核实包内版本和签名，上传校验后再发布。</small>
+<div class="row"><input type="file" id="binary" accept=".apk,.exe"><button id="upload">上传草稿</button><button id="reloadVersions">刷新</button></div>
+<p id="uploadStatus" role="status"></p>
+<div class="row"><select id="candidate"></select><input id="audience" type="email" placeholder="指定已注册邮箱，留空不限"><label>灰度比例 <input type="number" id="percent" min="1" max="100" value="100" style="width:80px"> %</label></div>
+<textarea id="notes" rows="3" maxlength="600" style="width:100%;font:inherit" placeholder="更新说明"></textarea>
+<div class="row"><label><input type="checkbox" id="mandatory"> 要求升级后使用远程控制</label><button id="publish">发布所选版本</button></div>
+<small>指定邮箱时仅对该用户提示更新。强制升级须设为 100%，仅对支持版本上报的新客户端生效。撤回后恢复上一可用版本，不降级已安装客户端。</small>
+<div class="scroll"><table><thead><tr><th>平台 / 版本</th><th>状态</th><th>发布范围</th><th>完整下载</th><th>升级到达率</th><th>操作</th></tr></thead><tbody id="versions"></tbody></table></div>
+<h3>客户端版本分布</h3><div id="distribution"></div><small>到达率统计全量或指定账号发布时，近 30 天上报过低版本、后来上报本版本的账号占比。首次安装及比例灰度不计。按每个账号每个平台最近上报统计。版本变化人数不等于成功安装次数。</small></section>
+<section><h2>内测邀请</h2><small>每码限一个邮箱，7 天内完成首次登录。明文仅显示一次，请及时复制。</small>
+<div class="row"><button id="issue">生成邀请码</button><button id="copyInvite" disabled>复制邀请文案</button><button id="refreshInvite">刷新</button></div>
+<p id="invitation"></p><div class="scroll"><table><thead><tr><th>尾号</th><th>状态</th><th>到期时间</th><th>用户 ID</th><th>操作</th></tr></thead><tbody id="codes"></tbody></table></div>
+<div class="row"><button id="older">上一页</button><button id="newer">下一页</button></div></section>
 <section><h2>用户管理</h2><div class="row"><input id="query" placeholder="输入完整邮箱或用户 ID 前缀" maxlength="254"><button id="search">查询</button><button id="reset">刷新全部</button></div>
 <div class="scroll"><table><thead><tr><th>用户 ID</th><th>来源</th><th>注册时间</th><th>会员</th><th>到期时间</th><th>设备</th><th>状态</th><th>操作</th></tr></thead><tbody id="users"></tbody></table></div>
 <div class="row"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></section>

@@ -30,7 +30,8 @@ it("keeps a focused tooltip anchored while its trigger is visible", async () => 
   act(() => {
     root.render(
       <>
-        <button type="button">Before trigger</button>
+        {/* Leave room for the tooltip and viewport inset even with taller system fonts. */}
+        <button type="button" style={{ marginTop: 40 }}>Before trigger</button>
         <div ref={scrollerRef} style={scrollerStyle}>
           <div style={spacerStyle} />
           <Tooltip>

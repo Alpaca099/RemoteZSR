@@ -2060,6 +2060,65 @@ export class HostRuntimeStore {
   private hostListVersion = 0;
   private hostRegistryLoaded = false;
   private hosts: HostProfile[] = [];
+  private registryKey = REGISTRY_STORAGE_KEY;
+  switchEmailAccount(uid: string | null) {
+    const next = REGISTRY_STORAGE_KEY + ":lmp:" + (uid ?? "signed-out");
+    if (this.registryKey === next) return;
+    this.accountEpoch++;
+    this.previousHosts = null;
+    this.registryKey = next;
+    this.unreadableHosts = { hosts: [], connectionsByServerId: new Map() };
+    this.setHostsAndSync([]);
+    this.registryLoad = null;
+    this.bootPromise = null;
+    if (uid) void this.loadRegistry();
+  }
+  private previousHosts: HostProfile[] | null = null;
+  private accountEpoch = 0;
+  endAccountControl() {
+    this.accountEpoch++;
+    if (this.previousHosts) {
+      const previous = this.previousHosts;
+      this.previousHosts = null;
+      this.setHostsAndSync(previous);
+    }
+  }
+  async selectAccountComputer(
+    offer: ConnectionOffer,
+    ticket: string,
+    label: string,
+    valid: () => boolean,
+  ) {
+    const epoch = ++this.accountEpoch;
+    await this.loadRegistry();
+    if (epoch !== this.accountEpoch || !valid()) return false;
+    const connection = relayConnectionFromOffer(offer);
+    const timestamp = new Date().toISOString();
+    const host: HostProfile = {
+      serverId: offer.serverId,
+      password: ticket,
+      label,
+      appearance: defaultHostAppearance(),
+      lifecycle: {},
+      connections: [connection],
+      preferredConnectionId: connection.id,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    const { client } = await this.deps.connectToDaemon({ host, connection });
+    if (epoch !== this.accountEpoch || !valid()) {
+      await client.close();
+      return false;
+    }
+    this.previousHosts ??= this.hosts;
+    this.setHostsAndSync([]);
+    this.setHostsAndSync([host], {
+      initialConnectionByServerId: new Map([
+        [host.serverId, { connectionId: connection.id, existingClient: client }],
+      ]),
+    });
+    return true;
+  }
   private unreadableHosts: UnreadableHostEntries = { hosts: [], connectionsByServerId: new Map() };
   private hostAppearanceMutationTail: Promise<void> = Promise.resolve();
   private hostRegistryStatus: HostRegistryStatus = "loading";
@@ -2169,12 +2228,14 @@ export class HostRuntimeStore {
   }
 
   private async loadFromStorage(): Promise<void> {
+    const key = this.registryKey;
     let shouldPersistHosts = false;
     let profiles: HostProfile[] = [];
     try {
       const stored = await this.readStoredRegistry();
       if (stored) {
         // An entry this build can't read skips only that host or connection, and stays stored.
+        if (key !== this.registryKey) return;
         const registry = readHostRegistry(stored);
         this.unreadableHosts = registry.unreadable;
         // COMPAT(connectionPassword): added in v0.9.1, remove after 2027-03-24 with stored-password migration.
@@ -2188,6 +2249,7 @@ export class HostRuntimeStore {
       }
       projectIconCache.setHosts(profiles.map((profile) => profile.serverId));
       await projectIconCache.restore();
+      if (key !== this.registryKey) return;
       this.setHostsAndSync(profiles);
     } catch (error) {
       console.error("[HostRuntime] Failed to load host registry from storage", error);
@@ -2829,8 +2891,9 @@ export class HostRuntimeStore {
   }
 
   private async persistHosts(hosts = this.hosts): Promise<void> {
+    if (this.previousHosts || hosts.some((host) => host.password?.startsWith("lmp1_"))) return;
     await this.storage.setItem(
-      REGISTRY_STORAGE_KEY,
+      this.registryKey,
       JSON.stringify(writeHostRegistry(hosts, this.unreadableHosts)),
     );
   }
@@ -2840,7 +2903,7 @@ export class HostRuntimeStore {
    * `<key>:unreadable` first, because the next save overwrites the key.
    */
   private async readStoredRegistry(): Promise<unknown[] | null> {
-    const raw = await this.storage.getItem(REGISTRY_STORAGE_KEY);
+    const raw = await this.storage.getItem(this.registryKey);
     if (raw === null) return null;
     try {
       const value: unknown = JSON.parse(raw);
@@ -2848,7 +2911,7 @@ export class HostRuntimeStore {
     } catch {
       // Not JSON: copied aside below.
     }
-    await this.storage.setItem(`${REGISTRY_STORAGE_KEY}:unreadable`, raw);
+    await this.storage.setItem(`${this.registryKey}:unreadable`, raw);
     return null;
   }
 

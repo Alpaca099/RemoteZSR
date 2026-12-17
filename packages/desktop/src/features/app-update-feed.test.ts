@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { configureAppUpdateFeed } from "./app-update-feed";
 import type { AppReleaseChannel } from "./app-update-rollout";
 
-const RELEASES_PATH = "/getpaseo/paseo/releases";
+const RELEASES_PATH = "/Alpaca099/RemoteZSR/releases";
 // GitHub's releases.atom lists this many of the newest releases.
 const ATOM_FEED_SIZE = 10;
 
@@ -146,7 +146,7 @@ type Reader = (updater: HarnessUpdater) => void;
 /** The configuration Paseo shipped before Nightly, reading app-update.yml's GitHub feed. */
 function shippedReader(channel: "stable" | "beta"): Reader {
   return (updater) => {
-    updater.setFeedURL({ provider: "github", owner: "getpaseo", repo: "paseo" });
+    updater.setFeedURL({ provider: "github", owner: "Alpaca099", repo: "RemoteZSR" });
     updater.allowPrerelease = channel === "beta";
     updater.channel = channel === "beta" ? "beta" : "latest";
     updater.allowDowngrade = false;
@@ -156,7 +156,7 @@ function shippedReader(channel: "stable" | "beta"): Reader {
 /** The configuration ElectronAppUpdateRuntime applies in this version. */
 function currentReader(channel: AppReleaseChannel): Reader {
   return (updater) => {
-    configureAppUpdateFeed(updater, channel);
+    configureAppUpdateFeed(updater, channel,"darwin");
   };
 }
 
@@ -264,4 +264,12 @@ describe("updates across 30 Nightlies followed by a Stable", () => {
     // Opting into Nightly from a newer Stable never downgrades.
     expect(await check(github, currentReader("nightly"), "0.21.4")).toBe("up to date");
   });
+});
+
+it("uses LMP distribution for Windows",()=>{
+  let feed:unknown;
+  const updater={allowPrerelease:true,allowDowngrade:true,channel:null,setFeedURL:(value:unknown)=>{feed=value}};
+  configureAppUpdateFeed(updater,"stable","win32");
+  expect(feed).toEqual({provider:"generic",url:"https://api.letmeplay.cn:8446/updates/windows/"});
+  expect(updater.allowDowngrade).toBe(false);
 });

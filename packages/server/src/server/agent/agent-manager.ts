@@ -2782,6 +2782,8 @@ export class AgentManager {
     return await this.settleStoredRewind(registered);
   }
 
+  private readonly pendingImports = new Map<string, Promise<ManagedAgent>>();
+
   importProviderSession(input: {
     provider: AgentProvider;
     providerHandleId: string;
@@ -2789,10 +2791,26 @@ export class AgentManager {
     workspaceId: string;
     labels?: Record<string, string>;
   }): Promise<ManagedAgent> {
+    // Two clients may open the same thread before either receives the agent snapshot.
+    // Snapshot before async provider setup so the key and registration always agree.
+    const request = { ...input, labels: input.labels && { ...input.labels } };
+    const key = JSON.stringify([
+      request.provider,
+      request.providerHandleId,
+      request.cwd,
+      request.workspaceId,
+      Object.keys(request.labels ?? {}).sort().map((name) => [name, request.labels?.[name]]),
+    ]);
+    const pending = this.pendingImports.get(key);
+    if (pending) return pending;
     const resolvedAgentId = validateAgentId(this.idFactory(), "importProviderSession");
-    return this.trackAgentRegistrationOperation(
-      this.launchAgent(resolvedAgentId, () => this.importAgentSession(input, resolvedAgentId)),
+    const operation = this.trackAgentRegistrationOperation(
+      this.launchAgent(resolvedAgentId, () => this.importAgentSession(request, resolvedAgentId)),
     );
+    this.pendingImports.set(key, operation);
+    const release = () => { this.pendingImports.delete(key); };
+    void operation.then(release, release);
+    return operation;
   }
 
   private async importAgentSession(

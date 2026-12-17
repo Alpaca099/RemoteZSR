@@ -221,6 +221,7 @@ module.exports = ({ config } = {}) => {
       "expo-router",
       withPasteInput,
       withAndroidScroll,
+      require("./plugins/lmp-update"),
       withAndroidDisplayMetrics,
       withAndroidSavedState,
       withAndroidDisableViewPreallocation,

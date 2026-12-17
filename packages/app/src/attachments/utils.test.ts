@@ -34,6 +34,8 @@ describe("pathToFileUri", () => {
 describe("fileUriToPath", () => {
   it("converts Windows drive-letter file URIs back to paths", () => {
     expect(fileUriToPath("file:///C:/Users/file.txt")).toBe("C:/Users/file.txt");
+    expect(fileUriToPath("file://C:%5CMy%20Apps%5Cshot.png")).toBe("C:/My Apps/shot.png");
+    expect(fileUriToPath("file://D:/图片/图.png")).toBe("D:/图片/图.png");
   });
 
   it("converts host-based file URIs back to UNC paths", () => {

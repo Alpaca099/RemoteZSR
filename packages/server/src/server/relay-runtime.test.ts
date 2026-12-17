@@ -62,3 +62,37 @@ describe("RelayRuntime", () => {
     expect(runtime.getConfig().enabled).toBe(false);
   });
 });
+
+test("account relay waits for publication, stops on expiry and resumes on renewal", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "lmp-presence-"));
+  const file = path.join(home, "lmp-access.json");
+  vi.useFakeTimers();
+  const stop = vi.fn(async () => undefined);
+  const startTransport = vi.fn(() => ({ stop }));
+  const runtime = createRelayRuntime({
+    config: {enabled:true,endpoint:"localhost:443",publicEndpoint:"localhost:443",useTls:true,publicUseTls:true},
+    logger: pino({level:"silent"}), accountHome: home, serverId:"test",
+    attachSocket: async () => undefined, startTransport,
+  });
+  try {
+    expect(startTransport).not.toHaveBeenCalled();
+    fs.writeFileSync(file, "[]");
+    vi.advanceTimersByTime(2000);
+    expect(startTransport).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(16000);
+    expect(stop).toHaveBeenCalledTimes(1);
+    fs.utimesSync(file,new Date(),new Date());
+    vi.advanceTimersByTime(1000);
+    expect(startTransport).toHaveBeenCalledTimes(2);
+    fs.unlinkSync(file);
+    vi.advanceTimersByTime(1000);
+    expect(stop).toHaveBeenCalledTimes(2);
+  } finally {
+    await runtime.stop();
+    vi.useRealTimers();
+    fs.rmSync(home,{recursive:true,force:true});
+  }
+});

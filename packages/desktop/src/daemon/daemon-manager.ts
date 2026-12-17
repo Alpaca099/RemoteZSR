@@ -310,7 +310,19 @@ async function startDaemon(): Promise<DesktopDaemonStatus> {
       home,
       timeoutMs: 30_000,
       ...invocation,
-      env: { ...invocation.env, PASEO_CLI: getBundledCliShimPath() },
+      env: {
+        ...invocation.env,
+        PASEO_CLI: getBundledCliShimPath(),
+        ...(process.platform === "win32" && app.isPackaged
+          ? {
+              LMP_ACCOUNT_RELAY: "1",
+              PASEO_RELAY_ENDPOINT: "relay.letmeplay.cn:8446",
+              PASEO_RELAY_PUBLIC_ENDPOINT: "relay.letmeplay.cn:8446",
+              PASEO_RELAY_USE_TLS: "true",
+              PASEO_RELAY_PUBLIC_USE_TLS: "true",
+            }
+          : {}),
+      },
       mode: "managed",
       desktopManaged: true,
       onAcquired: (instance) => {

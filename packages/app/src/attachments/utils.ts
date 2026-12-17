@@ -167,6 +167,10 @@ export function fileUriToPath(uri: string): string {
   }
   const fileSource = uri.slice("file://".length);
   const decodedPath = decodeFilePathSource(fileSource);
+  // Some Windows Markdown producers omit the slash before the drive letter.
+  if (/^[A-Za-z]:[\\/]/.test(decodedPath)) {
+    return normalizeWindowsDrivePath(decodedPath);
+  }
   if (!fileSource.startsWith("/")) {
     return `\\\\${decodedPath.replace(/\//g, "\\")}`;
   }

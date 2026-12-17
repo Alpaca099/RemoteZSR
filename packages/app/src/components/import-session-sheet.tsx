@@ -1,9 +1,10 @@
 import React, { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, type PressableStateCallbackType, Text, View } from "react-native";
+import { AppState, Pressable, type PressableStateCallbackType, Text, View } from "react-native";
 import {
   queryOptions,
   useMutation,
   useQueries,
+  useQuery,
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
@@ -66,7 +67,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 type RecentProviderSessionsClient = Pick<
   DaemonClient,
   "fetchRecentProviderSessions" | "importAgent"
->;
+> & Partial<Pick<DaemonClient, "fetchAgents">>;
 
 type ImportedAgent = Awaited<ReturnType<RecentProviderSessionsClient["importAgent"]>>;
 
@@ -132,6 +133,7 @@ function buildSessionsQueriesConfig(args: {
       retry: false,
       // An import can invalidate an inactive host. Refresh its listing when observed again.
       refetchOnMount: true,
+      refetchInterval: enabled && !query ? 20000 : false,
       // While Load more fetches the next page, keep showing the page it grew from. React Query's
       // keepPreviousData cannot do this here: useQueries gives a changed key a new observer, which
       // has no previous data, so the rows would vanish and the list would remount at the top.
@@ -317,6 +319,8 @@ function ImportSessionSheetRow({
   entry,
   disabled,
   importing,
+  busy,
+  wait,
   folder,
   onImportSession,
 }: {
@@ -324,6 +328,8 @@ function ImportSessionSheetRow({
   entry: FetchRecentProviderSessionEntry;
   disabled: boolean;
   importing: boolean;
+  busy: boolean;
+  wait: ImportWait;
   /** The row's directory, shown only when rows can come from more than one. */
   folder: string | null;
   onImportSession: (entry: FetchRecentProviderSessionEntry) => void;
@@ -349,6 +355,7 @@ function ImportSessionSheetRow({
     [],
   );
 
+  if (busy) return <BusySession wait={wait} entry={entry} onRetry={handlePress} disabled={disabled} />;
   return (
     <Pressable
       disabled={disabled}
@@ -389,6 +396,91 @@ function ImportSessionSheetRow({
   );
 }
 
+// Native sheets can render outside the caller's context tree.
+type ImportWait = { remaining: number; toggle: () => void };
+
+function BusySession({
+  wait,
+  entry,
+  onRetry,
+  disabled,
+}: {
+  entry: FetchRecentProviderSessionEntry;
+  wait: ImportWait;
+  onRetry: () => void;
+  disabled: boolean;
+}) {
+  const [helpOpen, setHelpOpen] = useState(false);
+  const first = entry.firstPromptPreview?.trim();
+  const last = entry.lastPromptPreview?.trim();
+  const [expanded, setExpanded] = useState(false);
+  const toggle = useCallback(() => setExpanded((v) => !v), []);
+  return (
+    <View style={styles.busyPanel} testID="import-session-busy">
+      <Text style={styles.busyTitle} numberOfLines={2}>
+        {getSessionTitle(entry)}
+      </Text>
+      <Text accessibilityRole="alert" style={styles.errorText}>
+        上次导入时会话被占用
+      </Text>
+      <Text style={styles.rowPreview}>
+        会话来源 · {entry.providerLabel || entry.providerId}（无法确认占用进程）{"\n"}
+        即使任务已完成、窗口已关闭，后台仍可能继续占用这条会话。
+      </Text>
+      <Button variant="ghost" size="sm" onPress={() => setHelpOpen((open) => !open)} testID="import-session-help">
+        {helpOpen ? "收起说明" : "如何解除占用？"}
+      </Button>
+      {helpOpen ? (
+        <View>
+          <Text selectable style={styles.rowPreview}>会话 ID · {entry.providerHandleId}</Text>
+          <Text selectable style={styles.rowPreview}>目录 · {entry.cwd}</Text>
+          <Text style={styles.rowPreview}>
+            如果已在 LMP 中打开，刷新列表后点「直接打开」。否则，请在电脑上核对目录和会话 ID。若原客户端支持，请在任务结束后关闭这一条会话，再点「重试导入」。
+          </Text>
+          <Text style={styles.rowPreview}>
+            LMP 无法替其他客户端释放写入权。结束后台进程会影响其他会话。
+          </Text>
+        </View>
+      ) : null}
+      <Text style={styles.rowPreview}>
+        等待期间请保持此页在前台。
+      </Text>
+      <Text style={styles.rowPreview}>
+        {wait.remaining
+          ? `每 10 秒重试一次，还可重试 ${wait.remaining} 次。关闭导入页会停止等待。`
+          : "保持导入页打开，最多自动重试 12 次。"}
+      </Text>
+      <Button size="sm" disabled={disabled} onPress={wait.toggle} testID="import-session-wait">
+        {wait.remaining ? "停止等待" : "等待并自动导入"}
+      </Button>
+      {expanded ? (
+        <View>
+          {first ? (
+            <Text selectable style={styles.rowPreview}>
+              首条提问 · {first}
+            </Text>
+          ) : null}
+          {last && last !== first ? (
+            <Text selectable style={styles.rowPreview}>
+              最近提问 · {last}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+      <View style={styles.errorRow}>
+        {first || last ? (
+          <Button variant="ghost" size="sm" onPress={toggle} testID="import-session-preview">
+            {expanded ? "收起摘要" : "只读摘要"}
+          </Button>
+        ) : null}
+        <Button size="sm" disabled={disabled} onPress={onRetry} testID="import-session-retry-busy">
+          重试导入
+        </Button>
+      </View>
+    </View>
+  );
+}
+
 function ImportSessionActivityTime({ date }: { date: string }) {
   const label = useTimeAgo(new Date(date));
   return <Text style={styles.rowMeta}>{label}</Text>;
@@ -425,6 +517,8 @@ function SessionRows({
   entries,
   disabled,
   importingSessionKey,
+  busyKey,
+  wait,
   resolveFolder,
   onImportSession,
 }: {
@@ -437,6 +531,8 @@ function SessionRows({
   entries: ReadonlyArray<FetchRecentProviderSessionEntry>;
   disabled: boolean;
   importingSessionKey: string | null;
+  busyKey: string | null;
+  wait: ImportWait;
   resolveFolder: (entry: FetchRecentProviderSessionEntry) => string | null;
   onImportSession: (entry: FetchRecentProviderSessionEntry) => void;
 }) {
@@ -449,12 +545,14 @@ function SessionRows({
         serverId={serverId}
         entry={entry}
         disabled={disabled}
+        wait={wait}
+        busy={busyKey === getSessionRowKey(entry)}
         importing={importingSessionKey === getSessionRowKey(entry)}
         folder={resolveFolder(entry)}
         onImportSession={onImportSession}
       />
     ),
-    [serverId, disabled, importingSessionKey, resolveFolder, onImportSession],
+    [serverId, disabled, importingSessionKey, busyKey, wait, resolveFolder, onImportSession],
   );
   const renderItem = useCallback(
     (item: FetchRecentProviderSessionEntry) => (
@@ -592,7 +690,63 @@ export function ImportSessionSheet({
 
   const queries = useQueries({ queries: queriesConfig });
 
-  const aggregatedEntries = useMemo(() => aggregateSessionEntries(queries), [queries]);
+  const waitingForWriter = useRef(false);
+  const managed = useQuery({
+    queryKey: ["lmp-open-sessions", serverId],
+    enabled: visible && !!client?.fetchAgents && !!serverId && !newWorkspace,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    refetchInterval: () => waitingForWriter.current ? 3000 : 10000,
+    queryFn: async ({ signal }) => {
+      const agents: ImportedAgent[] = [];
+      if (!client?.fetchAgents) return agents;
+      const seen = new Set<string>();
+      let cursor: string | undefined;
+      do {
+        const result = await client.fetchAgents({
+          scope: "active", page: { limit: 100, ...(cursor ? { cursor } : {}) }, signal,
+        });
+        for (const { agent } of result.entries) {
+          if (!agent.archivedAt && !agent.internal && !agent.background &&
+              agent.status !== "closed" && (agent.persistence || agent.status === "running")) agents.push(agent);
+        }
+        cursor = result.pageInfo.hasMore ? result.pageInfo.nextCursor ?? undefined : undefined;
+        if (!cursor || seen.has(cursor)) break;
+        seen.add(cursor);
+      } while (!signal.aborted);
+      return agents;
+    },
+  });
+  const direct = new Map<string, ImportedAgent>();
+  const aggregatedEntries = aggregateSessionEntries(queries);
+  if (visible && client?.fetchAgents && !newWorkspace && !managed.isError) {
+    for (const agent of managed.data ?? []) {
+      if (scopeCwd && agent.cwd !== scopeCwd) continue;
+      const handle = agent.persistence?.nativeHandle || agent.persistence?.sessionId || "lmp-agent:" + agent.id;
+      if (agent.persistence && agent.provider !== agent.persistence.provider) continue;
+      const key = agent.provider + ":" + handle;
+      if (direct.has(key)) continue;
+      const index = aggregatedEntries.findIndex((row) => getSessionRowKey(row) === key);
+      if (index >= 0 && aggregatedEntries[index].cwd !== agent.cwd) continue;
+      if (index < 0 && query && ![agent.title, agent.cwd, handle].some(
+        (value) => value?.toLowerCase().includes(query.toLowerCase()))) continue;
+      const row: FetchRecentProviderSessionEntry = {
+        providerId: agent.provider,
+        providerLabel: providerLabelById.get(agent.provider) ?? agent.provider,
+        providerHandleId: handle,
+        cwd: agent.cwd,
+        title: agent.title || aggregatedEntries[index]?.title || "电脑端会话",
+        firstPromptPreview: null,
+        lastPromptPreview: agent.status === "running" ? "正在执行 · 直接打开" : "已在 LMP 中 · 直接打开",
+        lastActivityAt: agent.updatedAt,
+      };
+      direct.set(key, agent);
+      if (index >= 0) aggregatedEntries[index] = row;
+      else aggregatedEntries.push(row);
+    }
+    aggregatedEntries.sort((a, b) => Date.parse(b.lastActivityAt) - Date.parse(a.lastActivityAt));
+  }
   const totalAlreadyImportedCount = useMemo(
     () => sumFilteredAlreadyImportedCount(queries),
     [queries],
@@ -707,6 +861,8 @@ export function ImportSessionSheet({
   );
 
   const importMutation = useMutation({
+    retry: false,
+    mutationKey: ["session-import", serverId, workspaceId, cwd],
     mutationFn: async (entry: FetchRecentProviderSessionEntry) => {
       if (!client) {
         throw new Error(t("workspace.terminal.hostDisconnected"));
@@ -742,6 +898,69 @@ export function ImportSessionSheet({
     },
   });
 
+  const { reset: resetImport } = importMutation;
+
+  const busyKey =
+    importMutation.isError &&
+    importMutation.variables &&
+    importMutation.error instanceof Error &&
+    /already has an active writer/i.test(importMutation.error.message)
+      ? getSessionRowKey(importMutation.variables)
+      : null;
+  const [waiting, setWaiting] = useState<{ key: string; remaining: number } | null>(null);
+  const { mutate, variables, isPending } = importMutation;
+  const toggleWait = useCallback(() => {
+    setWaiting((old) => old || !busyKey ? null : { key: busyKey, remaining: 12 });
+  }, [busyKey]);
+  // A writer error is a point-in-time result. Never release a live writer or
+  // retry an import unless the user requested it.
+  // Another device may have finished opening this thread while we were importing.
+  const refreshManaged = managed.refetch;
+  useEffect(() => {
+    waitingForWriter.current = !!busyKey && visible;
+    if (visible && busyKey && !newWorkspace && client?.fetchAgents && serverId) {
+      void refreshManaged({ cancelRefetch: false });
+    }
+  }, [visible, busyKey, newWorkspace, client, serverId, refreshManaged]);
+  const alreadyManaged = !!busyKey && direct.has(busyKey);
+  useEffect(() => {
+    if (!busyKey || !visible || isPending) return;
+    if (alreadyManaged) {
+      setWaiting(null);
+      resetImport();
+      return;
+    }
+    if (waiting) return;
+    const expire = setTimeout(resetImport, 15000);
+    return () => clearTimeout(expire);
+  }, [busyKey, alreadyManaged, visible, isPending, waiting, resetImport]);
+  const waitControls = useMemo(
+    () => ({ remaining: waiting?.remaining ?? 0, toggle: toggleWait }),
+    [waiting, toggleWait],
+  );
+  useEffect(() => {
+    setWaiting(null);
+    resetImport();
+  }, [serverId, client, workspaceId, cwd, scopeCwd, newWorkspace, visible, resetImport]);
+  const waitingListed = !!waiting && !direct.has(waiting.key) && visibleEntries.some((entry) => getSessionRowKey(entry) === waiting.key);
+  useEffect(() => {
+    if (!waiting || isPending) return;
+    if (!visible || !client || !variables || waiting.key !== busyKey ||
+        !waitingListed) {
+      setWaiting(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (AppState.currentState && AppState.currentState !== "active") {
+        setWaiting(null);
+        return;
+      }
+      setWaiting(waiting.remaining > 1 ? { ...waiting, remaining: waiting.remaining - 1 } : null);
+      mutate(variables);
+    }, 10000);
+    return () => clearTimeout(timer);
+  }, [waiting, isPending, visible, client, variables, busyKey, waitingListed, mutate]);
+  const showImportError = importMutation.isError && !busyKey;
   const importingSessionKey =
     importMutation.isPending && importMutation.variables
       ? `${importMutation.variables.providerId}:${importMutation.variables.providerHandleId}`
@@ -749,9 +968,20 @@ export function ImportSessionSheet({
 
   const handleImportSession = useCallback(
     (entry: FetchRecentProviderSessionEntry) => {
+      setWaiting(null);
+      const existing = direct.get(getSessionRowKey(entry));
+      if (existing) {
+        onClose();
+        if (onImportedAgent && (existing.workspaceId === workspaceId || !onImported)) {
+          onImportedAgent(existing.id);
+        } else {
+          onImported?.(existing);
+        }
+        return;
+      }
       importMutation.mutate(entry);
     },
-    [importMutation],
+    [direct, importMutation, onClose, onImported, onImportedAgent, workspaceId],
   );
 
   const providerErrorRows = useMemo(
@@ -763,8 +993,10 @@ export function ImportSessionSheet({
   const isRefreshing = queries.some((providerQuery) => providerQuery.isFetching);
 
   const handleRefresh = useCallback(() => {
+    if (busyKey && !waiting && !isPending) resetImport();
+    void queryClient.invalidateQueries({ queryKey: ["lmp-open-sessions", serverId] });
     void queryClient.invalidateQueries({ queryKey: sessionsQueryRoot });
-  }, [queryClient, sessionsQueryRoot]);
+  }, [queryClient, sessionsQueryRoot, serverId, busyKey, waiting, isPending, resetImport]);
 
   const handleRetryProvider = useCallback(
     (provider: string) => {
@@ -862,7 +1094,7 @@ export function ImportSessionSheet({
     hasNoImportableProviders,
     isLoadingSessions,
     hasRows: visibleEntries.length > 0,
-    importErrored: importMutation.isError,
+    importErrored: showImportError,
     hasProviderErrors: providerErrorRows.length > 0,
   });
   const listHeader = useMemo(
@@ -909,7 +1141,7 @@ export function ImportSessionSheet({
             hasNoImportableProviders={hasNoImportableProviders}
             isLoadingSessions={isLoadingSessions}
             hasRows={visibleEntries.length > 0}
-            importErrored={importMutation.isError}
+            importErrored={showImportError}
           />
           {providerErrorRows.length > 0 ? (
             <ProviderErrorBanner rows={providerErrorRows} onRetry={handleRetryProvider} />
@@ -934,7 +1166,7 @@ export function ImportSessionSheet({
       hasNoImportableProviders,
       isLoadingSessions,
       visibleEntries.length,
-      importMutation.isError,
+      showImportError,
       providerErrorRows,
       handleRetryProvider,
     ],
@@ -961,6 +1193,7 @@ export function ImportSessionSheet({
   );
   return (
     <SessionRows
+      wait={waitControls}
       visible={visible}
       onClose={onClose}
       header={header}
@@ -969,6 +1202,7 @@ export function ImportSessionSheet({
       serverId={serverId}
       entries={visibleEntries}
       disabled={importMutation.isPending}
+      busyKey={busyKey && !direct.has(busyKey) ? busyKey : null}
       importingSessionKey={importingSessionKey}
       resolveFolder={resolveFolder}
       onImportSession={handleImportSession}
@@ -1110,6 +1344,14 @@ const styles = StyleSheet.create((theme) => ({
   statusText: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.base,
+  },
+  busyTitle: { color: theme.colors.foreground, fontSize: theme.fontSize.base, fontWeight: "600" },
+  busyPanel: {
+    padding: theme.spacing[3],
+    gap: theme.spacing[2],
+    borderRadius: theme.borderRadius.lg,
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.border,
   },
   errorBanner: {
     marginBottom: theme.spacing[2],

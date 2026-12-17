@@ -30,3 +30,20 @@ test("LMP protected pairing uses own endpoints and stable identity", async () =>
     await rm(paseoHome, { recursive: true, force: true });
   }
 });
+
+test("managed LMP uses the account relay without inheriting arbitrary endpoints", async () => {
+  const { daemonLaunchEnvironment } = await import("./config-environment.js");
+  const input = {
+    home: "test",
+    mode: "managed" as const,
+    desktopManaged: true,
+    env: { LMP_ACCOUNT_RELAY: "1", PASEO_RELAY_ENDPOINT: "other.example:443" },
+  };
+  const env = daemonLaunchEnvironment(input);
+  expect(env.PASEO_RELAY_ENABLED).toBe("true");
+  expect(env.PASEO_RELAY_ENDPOINT).toBe("relay.letmeplay.cn:8446");
+  expect(env.PASEO_RELAY_PUBLIC_ENDPOINT).toBe(env.PASEO_RELAY_ENDPOINT);
+  expect(env.PASEO_RELAY_USE_TLS).toBe("true");
+  expect(env.PASEO_RELAY_PUBLIC_USE_TLS).toBe("true");
+  expect(daemonLaunchEnvironment({ ...input, desktopManaged: false }).PASEO_RELAY_ENDPOINT).toBeUndefined();
+});

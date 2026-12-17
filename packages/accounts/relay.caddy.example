@@ -1,0 +1,15 @@
+# Include inside the relay site, before the final deny handler.
+# The account service is loopback-only. Never proxy /internal/* publicly.
+@accountRelay {
+  path /ws
+  method GET
+  header Upgrade websocket
+}
+handle @accountRelay {
+  route {
+    forward_auth 127.0.0.1:3103 {
+      uri /internal/relay
+    }
+    reverse_proxy 127.0.0.1:3101
+  }
+}

@@ -538,6 +538,10 @@ function SidebarWorkspaceBody({
   const { entriesStore, isInitialLoad, refreshAll } = useSidebarListMeta();
 
   const showSkeleton = isInitialLoad && !hasActiveHostFilter;
+  const retryWorkspace = useCallback(() => {
+    setWaitExpired(false);
+    refreshAll();
+  }, [refreshAll]);
   const [waitExpired, setWaitExpired] = useState(false);
   useEffect(() => {
     if (!showSkeleton || !active) {
@@ -557,21 +561,17 @@ function SidebarWorkspaceBody({
             {leading}
             <SidebarToastStage>
               {waitExpired ? (
-                <View style={{ padding: 16, gap: 12 }}>
-                  <Text accessibilityRole="alert" style={{ color: "#969b9a", lineHeight: 21 }}>
+                <View style={styles.retryBox}>
+                  <Text accessibilityRole="alert" style={styles.retryNote}>
                     工作区暂未加载，请检查主机连接。
                   </Text>
                   <Pressable
                     accessibilityRole="button"
-                    style={{ padding: 10, borderRadius: 8, backgroundColor: "#17694e" }}
-                    onPress={() => {
-                      setWaitExpired(false);
-                      refreshAll();
-                    }}
+                    style={styles.retryButton}
+                    onPress={retryWorkspace}
                   >
-                    <Text style={{ color: "#fff", textAlign: "center" }}>重新加载工作区</Text>
+                    <Text style={styles.retryText}>重新加载工作区</Text>
                   </Pressable>
-
                 </View>
               ) : (
                 <SidebarAgentListSkeleton />
@@ -818,28 +818,39 @@ function IconTooltipContent({
 }
 
 function LmpAccountRow() {
-  const bridge = (globalThis as unknown as { paseoDesktop?: {
-    lmpAccount?: (action: string) => Promise<string>;
-    onLmpEmail?: (fn: (email: string) => void) => () => void;
-  } }).paseoDesktop;
+  const bridge = (
+    globalThis as unknown as {
+      paseoDesktop?: {
+        lmpAccount?: (action: string) => Promise<string>;
+        onLmpEmail?: (fn: (email: string) => void) => () => void;
+      };
+    }
+  ).paseoDesktop;
   const [email, setEmail] = useState("");
   useEffect(() => {
     if (!bridge?.lmpAccount) return;
-    void bridge.lmpAccount("email").then(setEmail).catch(() => {});
+    void bridge
+      .lmpAccount("email")
+      .then(setEmail)
+      .catch(() => {});
     return bridge.onLmpEmail?.(setEmail);
   }, [bridge]);
+  const openPanel = useCallback(() => void bridge?.lmpAccount?.("open"), [bridge]);
+  const logout = useCallback(() => void bridge?.lmpAccount?.("logout"), [bridge]);
   if (!email) return null;
   return (
-    <View style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 4 }}>
-      <Pressable accessibilityRole="button" onPress={() => void bridge?.lmpAccount?.("open")}>
-        <Text numberOfLines={1} ellipsizeMode="middle" style={{color:"#709d90",fontWeight:"600"}}>{email}</Text>
+    <View style={styles.accountPanel}>
+      <Pressable accessibilityRole="button" onPress={openPanel}>
+        <Text numberOfLines={1} ellipsizeMode="middle" style={styles.accountEmail}>
+          {email}
+        </Text>
       </Pressable>
-      <View style={{ flexDirection:"row", gap:16 }}>
-        <Pressable accessibilityRole="button" onPress={() => void bridge?.lmpAccount?.("open")}>
-          <Text style={{color:"#709d90",fontSize:13}}>设备管理</Text>
+      <View style={styles.accountActions}>
+        <Pressable accessibilityRole="button" onPress={openPanel}>
+          <Text style={styles.accountOpen}>设备管理</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => void bridge?.lmpAccount?.("logout")}>
-          <Text style={{color:"#938989",fontSize:13}}>退出登录</Text>
+        <Pressable accessibilityRole="button" onPress={logout}>
+          <Text style={styles.accountLogout}>退出登录</Text>
         </Pressable>
       </View>
     </View>
@@ -1042,6 +1053,15 @@ function DesktopListTopGap() {
 const desktopListTopGapNode = <DesktopListTopGap />;
 
 const styles = StyleSheet.create((theme) => ({
+  retryBox: { padding: 16, gap: 12 },
+  retryNote: { color: "#969b9a", lineHeight: 21 },
+  retryButton: { padding: 10, borderRadius: 8, backgroundColor: "#17694e" },
+  retryText: { color: "#fff", textAlign: "center" },
+  accountPanel: { paddingHorizontal: 12, paddingVertical: 8, gap: 4 },
+  accountEmail: { color: "#709d90", fontWeight: "600" },
+  accountActions: { flexDirection: "row", gap: 16 },
+  accountOpen: { color: "#709d90", fontSize: 13 },
+  accountLogout: { color: "#938989", fontSize: 13 },
   // The rows start flush: the chrome row or top band above them gives the inset.
   sidebarHeaderGroup: {
     gap: 2,

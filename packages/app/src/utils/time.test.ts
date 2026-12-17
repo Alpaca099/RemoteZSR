@@ -122,7 +122,7 @@ describe("formatMessageTimestamp", () => {
     const date = new Date(2026, 4, 14, 12, 23);
     const formatted = formatMessageTimestamp(date, now);
     expect(formatted).toMatch(/12:23/);
-    expect(formatted).not.toMatch(/Thursday|Wednesday/);
+    expect(formatted).not.toContain(date.toLocaleDateString(undefined, { weekday: "long" }));
   });
 
   it("includes weekday for timestamps within the last 6 days", () => {
@@ -130,7 +130,7 @@ describe("formatMessageTimestamp", () => {
     const now = new Date(2026, 4, 14, 17, 30);
     const date = new Date(2026, 4, 11, 22, 12);
     const formatted = formatMessageTimestamp(date, now);
-    expect(formatted).toMatch(/Monday/);
+    expect(formatted).toContain(date.toLocaleDateString(undefined, { weekday: "long" }));
     expect(formatted).toMatch(/10:12 PM|22:12/);
   });
 
@@ -140,16 +140,20 @@ describe("formatMessageTimestamp", () => {
     const now = new Date(2026, 8, 25, 11, 47);
     const date = new Date(2026, 8, 18, 12, 2);
     const formatted = formatMessageTimestamp(date, now);
-    expect(formatted).toMatch(/Sep|September/);
+    expect(formatted).toContain(
+      date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }),
+    );
     expect(formatted).toMatch(/18/);
-    expect(formatted).not.toMatch(/Friday/);
+    expect(formatted).not.toContain(date.toLocaleDateString(undefined, { weekday: "long" }));
   });
 
   it("includes full date for older timestamps", () => {
     const now = new Date(2026, 4, 14, 17, 30);
     const date = new Date(2026, 3, 1, 9, 5);
     const formatted = formatMessageTimestamp(date, now);
-    expect(formatted).toMatch(/Apr|April/);
+    expect(formatted).toContain(
+      date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }),
+    );
     expect(formatted).toMatch(/2026/);
   });
 });

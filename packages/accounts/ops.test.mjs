@@ -31,11 +31,15 @@ test("private management, membership, revocation and audit",async t=>{
   const email="pilot@example.org";
   await send("email/send",{email});
   const {token,user:{id}}=await (await send("email/verify",{email,code,label:"test"})).json();
-  const {id:device}=await (await send("bindings/bind",{label:"test",proof:"d".repeat(64)},token)).json();
+  const {id:device}=await (await send("bindings/bind",{kind:"desktop",label:"test",proof:"d".repeat(64)},token)).json();
   await api("overview",{},403,"https://example.org");
   const list=await api("overview",{query:email});
   assert.equal(list.users[0].id,id);
   assert.equal(list.stats.devices,1);
+  assert.equal(list.stats.desktop,1);
+  assert.equal(list.stats.mobile,0);
+  assert.equal(list.stats.recent,1);
+  assert.equal((await api("detail",{id})).devices[0].kind,"desktop");
   assert(!JSON.stringify(list).includes(email));
   const prev=async()=>(await api("detail",{id})).user;
   const previous=await prev();

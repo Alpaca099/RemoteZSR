@@ -6680,6 +6680,52 @@ test("resumeAgentFromPersistence keeps metadata config, applies overrides, and p
   });
 });
 
+test("importProviderSession isolates workspaces and releases failed imports for retry", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "agent-import-retry-"));
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+  const closed = vi.fn();
+  const handles: string[] = [];
+  class ImportClient extends TestAgentClient {
+    async importSession(input: ImportProviderSessionInput) {
+      handles.push(input.providerHandleId);
+      const session = new TestAgentSession({ provider: "codex", cwd });
+      vi.spyOn(session, "getRuntimeInfo").mockRejectedValue(new Error("runtime unavailable"));
+      vi.spyOn(session, "close").mockImplementation(async () => { closed(); });
+      return {
+        session,
+        config: { provider: "codex" as const, cwd },
+        persistence: {
+          provider: "codex" as const,
+          sessionId: input.providerHandleId,
+          nativeHandle: input.providerHandleId,
+          metadata: { provider: "codex", cwd },
+        },
+        timeline: [],
+      };
+    }
+  }
+  const manager = new AgentManager({
+    clients: { codex: new ImportClient() },
+    registry: new AgentStorage(join(cwd, "agents"), logger),
+    logger,
+  });
+  const request = {
+    provider: "codex" as const, providerHandleId: "original", cwd,
+    workspaceId: "ws-one", labels: { a: "1", b: "2" },
+  };
+  const first = manager.importProviderSession(request);
+  const retry = { ...request, labels: { b: "2", a: "1" } };
+  expect(manager.importProviderSession(retry)).toBe(first);
+  const other = manager.importProviderSession({ ...retry, workspaceId: "ws-two" });
+  expect(other).not.toBe(first);
+  request.providerHandleId = "changed";
+  await Promise.all([first, other].map((op) => expect(op).rejects.toThrow("runtime unavailable")));
+  expect(closed).toHaveBeenCalledTimes(2);
+  await expect(manager.importProviderSession(retry)).rejects.toThrow("runtime unavailable");
+  expect(handles).toEqual(["original", "original", "original"]);
+  expect(closed).toHaveBeenCalledTimes(3);
+});
+
 test("importProviderSession reports the defaults the session launched with, not defaults edited during the import", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-import-options-"));
   let tier = "default";
@@ -6710,13 +6756,12 @@ test("importProviderSession reports the defaults the session launched with, not 
     logger,
   });
 
-  const imported = await manager.importProviderSession({
-    provider: "codex",
-    providerHandleId: "thread-selected",
-    cwd: workdir,
-    workspaceId: "ws-imported",
-  });
-
+  const request = {provider:"codex" as const,providerHandleId:"thread-selected",
+    cwd:workdir,workspaceId:"ws-imported"};
+  const first = manager.importProviderSession(request);
+  const second = manager.importProviderSession({...request});
+  expect(first).toBe(second);
+  const imported = await first;
   expect(imported.effectiveOptions).toEqual({ service_tier: "default" });
 });
 

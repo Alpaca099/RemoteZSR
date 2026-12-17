@@ -1,3 +1,4 @@
+import { allowed as accountAllowed, grantDigest } from "./lmp-access.js";
 import { LRUCache } from "lru-cache";
 import {
   FrameTransport,
@@ -2379,6 +2380,54 @@ export class VoiceAssistantWebSocketServer {
     });
   }
 
+  private async checkAccountGrant(
+    ws: WebSocketLike,
+    message: WSHelloMessage,
+    pending: PendingConnection,
+  ): Promise<boolean | null> {
+    const candidate = message.auth?.kind === "password" ? message.auth.password : "";
+    const digest = grantDigest(candidate);
+    if (digest) {
+      if (
+        process.env.LMP_ACCOUNT_RELAY !== "1" ||
+        pending.identity.transport !== "relay" ||
+        pending.identity.securityMode !== "protected" ||
+        this.passwordStore.getPasswordHash() ||
+        !(await accountAllowed(this.paseoHome, digest))
+      ) {
+        this.clearPendingConnection(ws);
+        await this.rejectHello(ws, message, {
+          reason: "incorrect_password",
+          accepts: ["password"],
+        });
+        return false;
+      }
+      if (this.pendingConnections.get(ws) !== pending) return false;
+      pending.admission = { ...OWNER_SESSION_ADMISSION, authMethod: "password" };
+      const watcher = setInterval(async () => {
+        if (
+          this.passwordStore.getPasswordHash() ||
+          !(await accountAllowed(this.paseoHome, digest))
+        ) {
+          clearInterval(watcher);
+          ws.close(4401, "Device access ended");
+        }
+      }, 2000);
+      watcher.unref();
+      ws.once("close", () => clearInterval(watcher));
+      return true;
+    }
+    if (
+      pending.identity.transport === "relay" &&
+      process.env.LMP_ACCOUNT_RELAY === "1" &&
+      !this.passwordStore.getPasswordHash()
+    ) {
+      this.clearPendingConnection(ws);
+      await this.rejectHello(ws, message, { reason: "password_required", accepts: ["password"] });
+      return false;
+    }
+    return null;
+  }
   private async admitPendingHello(
     ws: WebSocketLike,
     message: WSHelloMessage,
@@ -2387,6 +2436,9 @@ export class VoiceAssistantWebSocketServer {
     if (pending.admission) return true;
     try {
       const versionBefore = this.passwordStore.getVersion();
+      const result = await this.checkAccountGrant(ws, message, pending);
+      if (result !== null) return result;
+      if (this.pendingConnections.get(ws) !== pending) return false;
       const resolved = await resolveSessionAdmission({
         credential: message.auth,
         passwordHash: this.passwordStore.getPasswordHash(),
