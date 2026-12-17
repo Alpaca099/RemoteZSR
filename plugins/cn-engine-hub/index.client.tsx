@@ -8,7 +8,6 @@ import type {
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { ENGINE_CATALOG, openTuiRpc, type EngineId } from "./shared/contracts.js";
 import { EnginesScreen } from "./client/engines-screen.js";
-import { MobileScreen } from "./client/mobile-screen.js";
 import { RoutesScreen } from "./client/routes-screen.js";
 import { HubSettingsScreen } from "./client/settings-screen.js";
 
@@ -104,18 +103,6 @@ function RoutesSidebarItem({ currentScreen, openScreen }: PluginSidebarItemProps
   );
 }
 
-function MobileSidebarItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
-  const open = useCallback(() => openScreen({ screenId: "mobile" }), [openScreen]);
-  return (
-    <SidebarRow
-      icon="Smartphone"
-      label="手机连接"
-      active={currentScreen?.screenId === "mobile"}
-      onPress={open}
-    />
-  );
-}
-
 export default function contribute(client: PluginClientContext) {
   const openWorkspaceTerminal = (workspaceId: string, terminalId: string) => {
     client
@@ -141,14 +128,8 @@ export default function contribute(client: PluginClientContext) {
     title: "API 与模型路由",
     Component: RoutesScreen,
   });
-  const stopMobileScreen = client.addScreen({
-    id: "mobile",
-    title: "手机 / 微信小程序连接",
-    Component: MobileScreen,
-  });
 
-  // 2. Three independent sidebar entries (synced across Desktop, Web, iOS, Android)
-  // Note: CLI & Model selection is integrated natively into LMP's main conversation picker!
+  // 2. Two independent sidebar entries (CLI 引擎 / API 路由; 设备连接 is owned natively by LMP app shell)
   const stopEnginesSidebar = client.addSidebarHeaderItem({
     id: "engines",
     title: "CLI 引擎",
@@ -158,11 +139,6 @@ export default function contribute(client: PluginClientContext) {
     id: "routes",
     title: "API 路由",
     Component: RoutesSidebarItem,
-  });
-  const stopMobileSidebar = client.addSidebarHeaderItem({
-    id: "mobile",
-    title: "手机连接",
-    Component: MobileSidebarItem,
   });
 
   // 3. Intercept `/login` directly inside Paseo chat and open the In-App OAuth Login Modal
@@ -241,16 +217,6 @@ export default function contribute(client: PluginClientContext) {
     },
   });
 
-  const stopCmdMobile = client.addCommandCenterItem({
-    id: "open-mobile",
-    title: "打开手机与微信小程序扫码连接",
-    icon: "Smartphone",
-    context: "global",
-    onSelect({ openScreen }) {
-      openScreen({ screenId: "mobile" });
-    },
-  });
-
   const stopCmdAgentTui = client.addCommandCenterItem({
     id: "open-agent-tui",
     title: "打开当前引擎高级交互模式 (TUI)",
@@ -263,7 +229,6 @@ export default function contribute(client: PluginClientContext) {
 
   return () => {
     stopCmdAgentTui();
-    stopCmdMobile();
     stopCmdRoutes();
     stopCmdEngines();
     stopSettings();
@@ -272,10 +237,8 @@ export default function contribute(client: PluginClientContext) {
     }
     stopTuiSlash();
     stopLoginSlash();
-    stopMobileSidebar();
     stopRoutesSidebar();
     stopEnginesSidebar();
-    stopMobileScreen();
     stopRoutesScreen();
     stopEnginesScreen();
   };

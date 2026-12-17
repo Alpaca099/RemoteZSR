@@ -313,7 +313,7 @@ async function startDaemon(): Promise<DesktopDaemonStatus> {
       env: {
         ...invocation.env,
         PASEO_CLI: getBundledCliShimPath(),
-        ...(process.platform === "win32" && app.isPackaged
+        ...((process.platform === "win32" && app.isPackaged) || process.env.LMP_DEV_ACCOUNT === "1"
           ? {
               LMP_ACCOUNT_RELAY: "1",
               PASEO_RELAY_ENDPOINT: "relay.letmeplay.cn:8446",

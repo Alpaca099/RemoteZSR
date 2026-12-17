@@ -33,6 +33,7 @@ import { CHAT_COLUMN_RAIL_DATASET, ChatColumnRailSurface } from "@/chat-rail";
 import { ArchivedAgentCallout } from "@/components/archived-agent-callout";
 import { ComposerDock } from "@/composer/dock";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
+import { SciFiBackdrop } from "@/lmp-account/sci-fi-backdrop";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { RetainedChatContent } from "./retained-chat-content";
 import { Composer } from "@/composer";
@@ -1601,6 +1602,7 @@ function ChatSurface({
     <OverlayDismissalScope>
       <ChatColumnRailSurface serverId={serverId}>
         <FileDropZone style={styles.container} disabled={disabled}>
+          <SciFiBackdrop variant="chat" interactive />
           <ComposerDock fullscreen={fullscreen}>{children}</ComposerDock>
         </FileDropZone>
       </ChatColumnRailSurface>

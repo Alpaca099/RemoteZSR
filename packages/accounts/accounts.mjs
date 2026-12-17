@@ -709,6 +709,25 @@ export function accounts(
         AND c.uid=s.uid AND c.expires>? AND g.expires>?))`,
       server, time-15000, time, role, time, time);
   }
+  const extraCorsOrigins = new Set(
+    (process.env.LMP_CORS_ORIGINS ?? "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean),
+  );
+  function resolveCorsOrigin(origin) {
+    if (typeof origin !== "string" || !origin) return null;
+    if (
+      origin === "https://app.letmeplay.cn" ||
+      origin === "https://letmeplay.cn" ||
+      origin === "https://www.letmeplay.cn" ||
+      extraCorsOrigins.has(origin) ||
+      /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(origin)
+    ) {
+      return origin;
+    }
+    return null;
+  }
   const server = createServer(
     { requestTimeout: 15000, headersTimeout: 10000 },
     async (req, res) => {
@@ -716,6 +735,23 @@ export function accounts(
       res.setHeader("Content-Type", "application/json");
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Referrer-Policy", "no-referrer");
+      const urlPath = (req.url || "/").split("?")[0];
+      const corsEligible = urlPath.startsWith("/v1/") || urlPath.startsWith("/updates/");
+      const corsOrigin = corsEligible ? resolveCorsOrigin(req.headers.origin) : null;
+      if (corsOrigin) {
+        res.setHeader("Access-Control-Allow-Origin", corsOrigin);
+        res.setHeader("Vary", "Origin");
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+        res.setHeader(
+          "Access-Control-Allow-Headers",
+          "Content-Type, Authorization, X-Lmp-Version, X-Lmp-Platform, X-Lmp-Audience",
+        );
+        res.setHeader("Access-Control-Max-Age", "600");
+        if (req.method === "OPTIONS") {
+          res.statusCode = 204;
+          return res.end();
+        }
+      }
       if(req.url.startsWith("/updates/")){
         try{return release.serve(req,res)}catch{res.statusCode=503;return res.end()}
       }

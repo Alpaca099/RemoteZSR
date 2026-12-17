@@ -41,9 +41,12 @@ function wrapHandoffContextText(input: {
   toProvider: AgentProvider;
   agentTitle?: string | null;
   cwd?: string | null;
+  reason?: "provider_switch" | "session_recovery";
 }): string {
   const header = [
-    `Chat history from this Paseo conversation before switching from ${input.fromProvider} to ${input.toProvider}.`,
+    input.reason === "session_recovery"
+      ? `Chat history from this conversation before reconnecting to a fresh ${input.toProvider} session.`
+      : `Chat history from this Paseo conversation before switching from ${input.fromProvider} to ${input.toProvider}.`,
   ];
   const agentTitle = trimMetadata(input.agentTitle);
   const cwd = trimMetadata(input.cwd);
@@ -104,6 +107,7 @@ export function buildProviderSwitchHandoff(input: {
   agentTitle?: string | null;
   cwd?: string | null;
   budgetChars?: number;
+  reason?: "provider_switch" | "session_recovery";
 }): ProviderSwitchHandoffResult {
   const budgetChars = input.budgetChars ?? MAX_HANDOFF_CONTEXT_CHARS;
   const tailWindowExceeded = input.rows.length > HANDOFF_TAIL_LIMIT;
@@ -137,6 +141,7 @@ export function buildProviderSwitchHandoff(input: {
     toProvider: input.toProvider,
     agentTitle: input.agentTitle,
     cwd: input.cwd,
+    reason: input.reason,
   }).length;
   const bodyBudget = Math.max(0, budgetChars - wrapperOverhead);
 
@@ -155,6 +160,7 @@ export function buildProviderSwitchHandoff(input: {
     toProvider: input.toProvider,
     agentTitle: input.agentTitle,
     cwd: input.cwd,
+    reason: input.reason,
   });
 
   return {

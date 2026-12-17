@@ -14,52 +14,84 @@
       min-height: 100svh;
       display: grid;
       place-items: center;
-      background: radial-gradient(circle at 15% 20%, #d8eee5, transparent 50%), #f3f6f3;
-      color: #18372d;
-      font: 15px/1.6 system-ui;
+      background:
+        radial-gradient(circle at 18% 15%, rgba(217, 119, 87, 0.14), transparent 48%),
+        #181615;
+      color: #f4efea;
+      font: 15px/1.6 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
     main {
       width: min(92vw, 440px);
       padding: 34px;
-      background: white;
-      border: 1px solid #dae7dd;
-      border-radius: 24px;
-      box-shadow: 0 20px 50px #153d3112;
+      background: #201d1b;
+      border: 1px solid #332e2a;
+      border-radius: 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
     }
     header {
       font-weight: 750;
       letter-spacing: 2px;
-      color: #09674c;
+      color: #d97757;
     }
     h1 {
-      font-size: 26px;
+      font-size: 24px;
       margin-bottom: 0;
+      color: #f7f2ed;
     }
     p,
     small {
-      color: #536f65;
+      color: #ada39d;
+    }
+    label {
+      display: block;
+      margin-top: 8px;
+      color: #d8cfc8;
+      font-size: 13px;
     }
     button,
     input {
       font: inherit;
       padding: 12px;
-      border: 1px solid #c7d9d2;
+      border: 1px solid #3b3530;
       border-radius: 10px;
       width: 100%;
       margin: 6px 0;
     }
+    input {
+      background: #141210;
+      color: #f7f2ed;
+      font-size: 15px;
+    }
+    input:focus {
+      outline: none;
+      border-color: #d97757;
+    }
+    input::placeholder {
+      color: #7c746e;
+    }
     button {
-      background: #066c4d;
-      color: white;
+      background: #d97757;
+      color: #1f140d;
+      font-weight: 650;
       cursor: pointer;
       border: 0;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+    button:hover:not(:disabled) {
+      background: #e38a6b;
     }
     button:disabled {
-      opacity: 0.55;
+      opacity: 0.5;
+      cursor: not-allowed;
     }
     button.light {
-      background: #edf5f1;
-      color: #075843;
+      background: #2a2623;
+      color: #e8dfd7;
+      border: 1px solid #3e3833;
+      font-weight: 500;
+    }
+    button.light:hover:not(:disabled) {
+      background: #35302c;
     }
     iframe {
       border: 0;
@@ -71,17 +103,17 @@
     }
     article {
       padding: 14px 0;
-      border-bottom: 1px solid #dae7dd;
+      border-bottom: 1px solid #332e2a;
       overflow-wrap: anywhere;
     }
     #msg {
       font-size: 14px;
-      color: #915323;
+      color: #e89b7c;
     }
     footer {
       font-size: 12px;
       margin-top: 18px;
-      color: #657e76;
+      color: #857e77;
     }
     [hidden] {
       display: none;

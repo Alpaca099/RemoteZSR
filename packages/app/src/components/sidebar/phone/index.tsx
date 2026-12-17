@@ -25,6 +25,7 @@ import { foregroundIconColorMapping } from "@/components/ui/icon-color";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { useIsDefaultSidebarViewShown } from "@/plugins/sidebar-view";
 import { useViewportSnapshot } from "@/shell-layout/viewport-context";
+import { DeviceConnectionSidebarRow } from "@/components/sidebar/sidebar-nav-rows";
 import { shownSidebarItems, useSidebarArrangement, type PluginSidebarNavItem } from "@/sidebar-nav";
 import { UsageSidebarItem, UsageSidebarRoot, useUsageInSidebar } from "@/usage";
 import {
@@ -211,7 +212,8 @@ export const PhoneListTopView = memo(function PhoneListTopView({
       {hasPlugins ? (
         <PhonePluginsGroup items={plugins} ruled={false} onBeforeNavigate={actions.closeSidebar} />
       ) : null}
-      {hasPlugins ? <SidebarSectionRule testID="sidebar-nav-separator" /> : null}
+      <DeviceConnectionSidebarRow onBeforeNavigate={actions.closeSidebar} />
+      <SidebarSectionRule testID="sidebar-nav-separator" />
     </View>
   );
 });

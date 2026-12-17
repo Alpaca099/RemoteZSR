@@ -148,7 +148,10 @@ import {
   projectAgentMessages,
   type AgentPromptSource,
 } from "./agent-messages/index.js";
-import { isStaleProviderSessionError } from "./stale-provider-session-error.js";
+import {
+  isMissingProviderRolloutError,
+  isRecoverableProviderSessionError,
+} from "./stale-provider-session-error.js";
 import { DefaultProviderExecutableNotFoundError } from "./provider-launch-config.js";
 import { AgentMcpTokenRegistry } from "./mcp-token-registry.js";
 import {
@@ -1398,6 +1401,7 @@ export class AgentManager {
   private readonly agentRegistrationTasks = new Set<Promise<void>>();
   private readonly inFlightAgentCloses = new Map<string, Promise<void>>();
   private readonly historySessions = new WeakSet<AgentSession>();
+  private readonly pendingHistoryRecoveryAgents = new Set<string>();
   private readonly reloadedSessionCloses = new WeakMap<AgentSession, Promise<void>>();
   private readonly runtimeCleanupIdentities = new WeakMap<
     AgentSession,
@@ -2525,7 +2529,8 @@ export class AgentManager {
             `Agent ${resolvedAgentId} references unavailable provider '${record.provider}'`,
           );
         }
-        return this.createAgentInternal(
+        const hadStoredHistory = await this.hasStoredHistory(resolvedAgentId);
+        const created = await this.createAgentInternal(
           config,
           resolvedAgentId,
           {
@@ -2540,6 +2545,10 @@ export class AgentManager {
           // The stored agent's history is still its own; registration keeps it.
           { history: "keep" },
         );
+        if (hadStoredHistory) {
+          this.pendingHistoryRecoveryAgents.add(resolvedAgentId);
+        }
+        return created;
       }),
     );
   }
@@ -2747,14 +2756,23 @@ export class AgentManager {
       paseoToolsDelivery,
     );
     const launchedOptions = this.launchOptionsFor({ client, own: storedConfig.providerOptions });
-    const session = await client.resumeSession(
+    const { session, recoveredMissingRollout } = await this.openResumedOrRecoveredSession({
+      agentId: resolvedAgentId,
+      client,
       handle,
       providerLaunchConfig,
       launchContext,
-      currentResumeOptions,
-    );
+      resumeOptions: currentResumeOptions,
+      allowFreshRecovery: purpose === "interactive",
+    });
     if (purpose === "history") this.historySessions.add(session);
     await this.requireExternalMcpSupport(session, providerLaunchConfig, launchContext);
+    let resolvedPersistence: AgentPersistenceHandle | undefined = handle;
+    if (recoveredMissingRollout) {
+      resolvedPersistence = session.describePersistence() ?? undefined;
+    } else if (purpose === "interactive" && session.persistenceUpdatedOnResume) {
+      resolvedPersistence = session.describePersistence() ?? handle;
+    }
     const registered = await this.registerSession(session, storedConfig, resolvedAgentId, {
       launchedOptions,
       ...options,
@@ -2771,15 +2789,56 @@ export class AgentManager {
         : {}),
       workspaceId,
       launchEnv,
-      persistence:
-        purpose === "interactive" && session.persistenceUpdatedOnResume
-          ? (session.describePersistence() ?? handle)
-          : handle,
+      persistence: resolvedPersistence,
       restoring: true,
-      importMissingHistory: true,
+      importMissingHistory: !recoveredMissingRollout,
     });
+    if (recoveredMissingRollout) {
+      this.pendingHistoryRecoveryAgents.add(resolvedAgentId);
+    }
     this.syncAgentMcpTokenAfterLaunch(resolvedAgentId, providerLaunchConfig);
     return await this.settleStoredRewind(registered);
+  }
+
+  private async openResumedOrRecoveredSession(params: {
+    agentId: string;
+    client: AgentClient;
+    handle: AgentPersistenceHandle;
+    providerLaunchConfig: AgentSessionConfig;
+    launchContext: AgentLaunchContext;
+    resumeOptions?: AgentResumeSessionOptions;
+    allowFreshRecovery: boolean;
+    resetPersistenceHandle?: boolean;
+  }): Promise<{ session: AgentSession; recoveredMissingRollout: boolean }> {
+    if (params.resetPersistenceHandle) {
+      const session = await params.client.createSession(
+        params.providerLaunchConfig,
+        params.launchContext,
+      );
+      return { session, recoveredMissingRollout: true };
+    }
+    try {
+      const session = await params.client.resumeSession(
+        params.handle,
+        params.providerLaunchConfig,
+        params.launchContext,
+        params.resumeOptions,
+      );
+      return { session, recoveredMissingRollout: false };
+    } catch (error) {
+      if (!params.allowFreshRecovery || !isMissingProviderRolloutError(error)) {
+        throw error;
+      }
+      this.logger.warn(
+        { agentId: params.agentId, provider: params.providerLaunchConfig.provider, err: error },
+        "Provider session rollout missing; starting fresh session while preserving timeline",
+      );
+      const session = await params.client.createSession(
+        params.providerLaunchConfig,
+        params.launchContext,
+      );
+      return { session, recoveredMissingRollout: true };
+    }
   }
 
   private readonly pendingImports = new Map<string, Promise<ManagedAgent>>();
@@ -2799,7 +2858,9 @@ export class AgentManager {
       request.providerHandleId,
       request.cwd,
       request.workspaceId,
-      Object.keys(request.labels ?? {}).sort().map((name) => [name, request.labels?.[name]]),
+      Object.keys(request.labels ?? {})
+        .sort()
+        .map((name) => [name, request.labels?.[name]]),
     ]);
     const pending = this.pendingImports.get(key);
     if (pending) return pending;
@@ -2808,7 +2869,9 @@ export class AgentManager {
       this.launchAgent(resolvedAgentId, () => this.importAgentSession(request, resolvedAgentId)),
     );
     this.pendingImports.set(key, operation);
-    const release = () => { this.pendingImports.delete(key); };
+    const release = () => {
+      this.pendingImports.delete(key);
+    };
     void operation.then(release, release);
     return operation;
   }
@@ -2914,7 +2977,11 @@ export class AgentManager {
   reloadAgentSession(
     agentId: string,
     overrides?: Partial<AgentSessionConfig>,
-    options?: { rehydrateFromDisk?: boolean; requireVoiceSpeak?: boolean },
+    options?: {
+      rehydrateFromDisk?: boolean;
+      requireVoiceSpeak?: boolean;
+      resetPersistenceHandle?: boolean;
+    },
   ): Promise<ManagedAgent> {
     return this.trackAgentRegistrationOperation(
       this.runLifecycleMutation(agentId, async () => {
@@ -3510,7 +3577,11 @@ export class AgentManager {
   private reloadSession(
     agentId: string,
     overrides?: Partial<AgentSessionConfig>,
-    options?: { rehydrateFromDisk?: boolean; requireVoiceSpeak?: boolean },
+    options?: {
+      rehydrateFromDisk?: boolean;
+      requireVoiceSpeak?: boolean;
+      resetPersistenceHandle?: boolean;
+    },
   ): Promise<{ agent: ManagedAgent; rewind: RewindSettlement }> {
     return this.launchAgent(agentId, () => this.reopenAgentSession(agentId, overrides, options));
   }
@@ -3538,7 +3609,11 @@ export class AgentManager {
   private async reopenAgentSession(
     agentId: string,
     overrides?: Partial<AgentSessionConfig>,
-    options?: { rehydrateFromDisk?: boolean; requireVoiceSpeak?: boolean },
+    options?: {
+      rehydrateFromDisk?: boolean;
+      requireVoiceSpeak?: boolean;
+      resetPersistenceHandle?: boolean;
+    },
   ): Promise<{ agent: ManagedAgent; rewind: RewindSettlement }> {
     this.assertAcceptingAgentRegistrations();
     let existing = this.requireSessionAgent(agentId);
@@ -3607,9 +3682,22 @@ export class AgentManager {
 
       this.paseoToolPolicies.set(agentId, paseoToolPolicy);
       const launchedOptions = this.launchOptionsFor({ client, own: storedConfig.providerOptions });
-      session = handle
-        ? await client.resumeSession(handle, providerLaunchConfig, launchContext)
-        : await client.createSession(providerLaunchConfig, launchContext);
+      let recoveredMissingRollout = Boolean(options?.resetPersistenceHandle);
+      if (handle) {
+        const opened = await this.openResumedOrRecoveredSession({
+          agentId,
+          client,
+          handle,
+          providerLaunchConfig,
+          launchContext,
+          allowFreshRecovery: true,
+          resetPersistenceHandle: options?.resetPersistenceHandle,
+        });
+        session = opened.session;
+        recoveredMissingRollout = opened.recoveredMissingRollout;
+      } else {
+        session = await client.createSession(providerLaunchConfig, launchContext);
+      }
       await this.requireExternalMcpSupport(session, providerLaunchConfig, launchContext);
       this.assertVoiceSpeakSupportIfRequired(session, providerLaunchConfig, launchContext, options);
       this.assertAcceptingAgentRegistrations();
@@ -3629,11 +3717,14 @@ export class AgentManager {
         lastUserMessageAt: existing.lastUserMessageAt,
         lastUsage: preservedLastUsage,
         sessionMetrics: preservedSessionMetrics,
-        lastError: preservedLastError,
+        lastError: recoveredMissingRollout ? undefined : preservedLastError,
         lastSettledTurnId: existing.lastSettledTurnId ?? null,
         attention: preservedAttention,
         restoring: true,
       }).then((snapshot) => {
+        if (recoveredMissingRollout) {
+          this.pendingHistoryRecoveryAgents.add(agentId);
+        }
         this.syncAgentMcpTokenAfterLaunch(agentId, providerLaunchConfig);
         return snapshot;
       });
@@ -5084,14 +5175,21 @@ export class AgentManager {
     try {
       return await this.runAgentOnce(agentId, prompt, options);
     } catch (error) {
-      if (!isStaleProviderSessionError(error)) {
+      if (!isRecoverableProviderSessionError(error)) {
         throw error;
       }
+      const missingRollout = isMissingProviderRolloutError(error);
       this.logger.info(
         { agentId, err: error },
-        "Provider session went stale during runAgent; reopening from persistence",
+        missingRollout
+          ? "Provider session rollout missing during runAgent; starting fresh session with timeline handoff"
+          : "Provider session went stale during runAgent; reopening from persistence",
       );
-      await this.reloadAgentSession(agentId);
+      await this.reloadAgentSession(
+        agentId,
+        undefined,
+        missingRollout ? { resetPersistenceHandle: true } : undefined,
+      );
       return await this.runAgentOnce(agentId, prompt, options);
     }
   }
@@ -5325,6 +5423,32 @@ export class AgentManager {
     return prependHandoffAttachment(prompt, handoff.attachment);
   }
 
+  private async maybeAttachMissingSessionHandoff(
+    agent: ActiveManagedAgent,
+    prompt: AgentPromptInput,
+  ): Promise<AgentPromptInput> {
+    if (!this.pendingHistoryRecoveryAgents.has(agent.id)) return prompt;
+    if (promptHasChatHistoryAttachment(prompt)) return prompt;
+    const scope: TimelineScope = { agentId: agent.id };
+    const tail = await this.timeline.fetch(scope, {
+      direction: "tail",
+      limit: HANDOFF_TAIL_LIMIT,
+      wholeTurns: true,
+    });
+    if (tail.rows.length === 0 && !tail.hasOlder) return prompt;
+    const stored = this.registry ? await this.registry.get(agent.id) : null;
+    const handoff = buildProviderSwitchHandoff({
+      rows: tail.rows,
+      hasOlder: tail.hasOlder,
+      fromProvider: agent.provider,
+      toProvider: agent.provider,
+      agentTitle: stored?.title ?? agent.config.title ?? null,
+      cwd: agent.cwd,
+      reason: "session_recovery",
+    });
+    return prependHandoffAttachment(prompt, handoff.attachment);
+  }
+
   private trackPendingSubmittedPrompt(
     options: AgentRunOptions | undefined,
     effectivePrompt: AgentPromptInput,
@@ -5360,12 +5484,14 @@ export class AgentManager {
       // A rewind still open from an earlier failure must settle before the conversation moves on.
       await this.settleOpenRewind(agent, { judge: false });
       effectivePrompt = await this.maybeAttachEmptySegmentHandoff(agent, prompt);
+      effectivePrompt = await this.maybeAttachMissingSessionHandoff(agent, effectivePrompt);
       this.trackPendingSubmittedPrompt(options, effectivePrompt);
       const result = await agent.session.startTurn(effectivePrompt, toProviderRunOptions(options));
       if (pendingRun.settled) {
         this.clearPendingSubmittedPrompt(options);
         throw new Error(`Agent ${agentId} run was canceled before its turn started`);
       }
+      this.pendingHistoryRecoveryAgents.delete(agent.id);
       return { turnId: result.turnId, effectivePrompt };
     } catch (error) {
       this.clearPendingSubmittedPrompt(options);
@@ -5398,7 +5524,7 @@ export class AgentManager {
       if (pendingRun.settled) {
         throw error;
       }
-      if (isStaleProviderSessionError(error)) {
+      if (isRecoverableProviderSessionError(error)) {
         this.runs.settleForegroundStart(pendingRun, {
           status: "failed",
           error: error.message,
@@ -5498,10 +5624,17 @@ export class AgentManager {
     try {
       return await operation(agent);
     } catch (error) {
-      if (!isStaleProviderSessionError(error)) throw error;
+      if (!isRecoverableProviderSessionError(error)) throw error;
+      const missingRollout = isMissingProviderRolloutError(error);
       await this.runs.getPendingRun(agentId)?.settledPromise.catch(() => undefined);
       if (this.hasInFlightRun(agentId)) throw error;
-      await this.trackAgentRegistrationOperation(this.reloadSession(agentId));
+      await this.trackAgentRegistrationOperation(
+        this.reloadSession(
+          agentId,
+          undefined,
+          missingRollout ? { resetPersistenceHandle: true } : undefined,
+        ),
+      );
       return await operation(this.requireSessionAgent(agentId));
     }
   }
@@ -6904,6 +7037,7 @@ export class AgentManager {
     },
   ): Promise<void> {
     this.runs.discardAgentHistory(agent.id);
+    this.pendingHistoryRecoveryAgents.delete(agent.id);
     this.dispatch({
       type: "agent_removed",
       agentId: agent.id,
@@ -7654,6 +7788,7 @@ export class AgentManager {
     this.mcpTokenRegistry.revoke(agentId);
     this.clearProviderBackgroundWork(agentId);
     this.runs.discardAgentHistory(agentId);
+    this.pendingHistoryRecoveryAgents.delete(agentId);
   }
 
   private emitClosedAgent(

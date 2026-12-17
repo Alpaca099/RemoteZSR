@@ -1,5 +1,6 @@
 import { useHardwareKeyboardPresent } from "@/keyboard";
-import { AndroidAccountGate } from "@/lmp-account/gate";
+import { getDesktopLmpAuthBridge } from "@/lmp-account/desktop-bridge";
+import { AccountGate } from "@/lmp-account/gate";
 import { LaunchScreen, useNativeSplashLaunchCommit } from "@/native-splash";
 import {
   WindowLayoutActionsHost,
@@ -27,7 +28,7 @@ import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { PortalProvider } from "@gorhom/portal";
 import { LucideProvider } from "lucide-react-native/context";
 import * as Linking from "expo-linking";
-import { useNavigationContainerRef, usePathname, useRouter } from "expo-router";
+import { type Href, useNavigationContainerRef, usePathname, useRouter } from "expo-router";
 import {
   createContext,
   type ReactNode,
@@ -870,6 +871,18 @@ function SettingsRouteEntryBridge() {
   return null;
 }
 
+function DesktopDevicesNavigationListener() {
+  const router = useRouter();
+  useEffect(() => {
+    const bridge = getDesktopLmpAuthBridge();
+    if (!bridge) return;
+    return bridge.onOpenDevices(() => {
+      router.navigate("/devices" as Href);
+    });
+  }, [router]);
+  return null;
+}
+
 function AppShell() {
   useEffect(() => {
     if (getDesktopHost()) void ensureOsNotificationPermission();
@@ -887,12 +900,14 @@ function AppShell() {
     storeReady &&
     (pathname === "/new" ||
       pathname === "/schedules" ||
+      pathname === "/devices" ||
       isCompactSettingsRoute ||
       routeHasKnownHost);
   return (
     <AppShellLayoutProvider chromeEnabled={shouldShowAppChrome}>
       <MobilePanelsProvider>
         <SettingsRouteEntryBridge />
+        <DesktopDevicesNavigationListener />
         <HorizontalScrollProvider>
           <OpenProjectListener />
           <AgentNavigationListener />
@@ -990,9 +1005,9 @@ function RootAppTree() {
       onTouchEnd={reportNativeUserActivity}
     >
       <View style={layoutStyles.surfaceFill}>
-        <AndroidAccountGate>
+        <AccountGate>
           <SignedInApp />
-        </AndroidAccountGate>
+        </AccountGate>
       </View>
       <LaunchScreen />
     </GestureHandlerRootView>

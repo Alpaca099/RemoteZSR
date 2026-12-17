@@ -75,3 +75,10 @@ LMP token 有效 7 天，可重新登录续期。微信 code 仅用一次，摘�
 - 每个账号最多同时保留 5 个会话，含小程序与桌面。浏览器用 sessionStorage 保存当前登录，关闭页面前可主动退出。设备 ID 仅标识一次登录，不代表物理设备绑定或远控许可。
 
 部署时将 index.html、qr.js、QR-LICENSE.txt、ui.js 与 accounts.mjs 放在同一目录。Caddy 将 /account、/account/ui.js、/account/qr.js、/v1/\* 原路径转发至 127.0.0.1:3103。将 /accounts/health 重写为 /health 后转发。对应渠道的微信字段留空时暂停该渠道登录，配置后重启 lmp-accounts。
+
+## 网页版（Web Edition）部署与 CORS
+
+- **构建静态产物**：`npm run build:web --workspace=@getpaseo/app`（输出至 `packages/app/dist/`）。
+- **生产部署示例**：参见同目录 `web.caddy.example`（将 `packages/app/dist/` 部署到 `https://app.letmeplay.cn`，同源反代 `/v1/*` 与 `/updates/*` 至 `127.0.0.1:3103`，禁止暴露 `/internal/*`）。
+- **CORS 白名单**：`accounts.mjs` 已为 `/v1/*` 与 `/updates/*` 放行 `https://app.letmeplay.cn`、`https://letmeplay.cn`、`https://www.letmeplay.cn`、`http://localhost:*`、`http://127.0.0.1:*` 以及环境变量 `LMP_CORS_ORIGINS` 中配置的域名；`/internal/*` 永不下发 CORS 头。
+- **本地一键联调**：运行 `powershell -ExecutionPolicy Bypass -File scripts/web-cn.ps1`，在 `http://127.0.0.1:8088` 启动网页版，并自动将 `/lmp-api/*` 反代至 `https://api.letmeplay.cn:8446/*`。

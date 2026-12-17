@@ -1,5 +1,5 @@
 import { protectConsoleStreams } from "./diagnostics/console-streams.js";
-import { requireLogin, closeLoginWindow } from "./features/lmp-login.js";
+import { initDesktopAccountService } from "./features/lmp-login.js";
 protectConsoleStreams();
 
 process.emitWarning = (() => {}) as typeof process.emitWarning;
@@ -1193,7 +1193,7 @@ async function bootstrap(): Promise<void> {
   }
 
   await app.whenReady();
-  if (app.isPackaged && process.platform === "win32") await requireLogin();
+  await initDesktopAccountService();
   installAppSessionPermissions(session.defaultSession, {
     trustedOrigin: APP_TRUSTED_ORIGIN,
     externalProtocolPolicy,
@@ -1294,7 +1294,6 @@ async function bootstrap(): Promise<void> {
   // Protocol + IPC handlers and the first window now exist: release any
   // second-instance launches that arrived during cold start.
   bootstrapIsComplete = true;
-  closeLoginWindow();
   resolveBootstrapComplete();
 
   if (pendingInternalNavigation) {

@@ -3,7 +3,6 @@ import { openLoginWindow } from "./lmp-login.js";
 import { getActivePaseoBrowserWebContentsForHostWindow } from "./browser-webviews/index.js";
 
 const accountUrl = "https://api.letmeplay.cn:8446/account";
-let accountWindow: BrowserWindow | undefined;
 let checkingAccount = false;
 
 async function checkAccountService(): Promise<void> {
@@ -40,46 +39,7 @@ async function checkAccountService(): Promise<void> {
 }
 
 function openAccountCenter(): void {
-  if (app.isPackaged && process.platform === "win32") return openLoginWindow();
-  if (accountWindow && !accountWindow.isDestroyed()) {
-    if (accountWindow.isMinimized()) accountWindow.restore();
-    accountWindow.show();
-    accountWindow.focus();
-    return;
-  }
-  const win = new BrowserWindow({
-    width: 540,
-    height: 800,
-    minWidth: 360,
-    minHeight: 480,
-    title: "Let Me Play · 邮箱登录与设备管理",
-    backgroundColor: "#f3f6f3",
-    webPreferences: {
-      partition: "persist:lmp-account",
-      sandbox: true,
-      nodeIntegration: false,
-      contextIsolation: true,
-    },
-  });
-  accountWindow = win;
-  win.setMenu(null);
-  win.once("closed", () => {
-    if (accountWindow === win) accountWindow = undefined;
-  });
-  win.on("page-title-updated", (event) => event.preventDefault());
-  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) =>
-    callback(false),
-  );
-  win.webContents.on("will-navigate", (event, url) => {
-    if (url !== accountUrl) event.preventDefault();
-  });
-  win.webContents.on("will-redirect", (event) => event.preventDefault());
-  void win.loadURL(accountUrl).catch(() => {
-    if (win.isDestroyed()) return;
-    win.close();
-    dialog.showErrorBox("Let Me Play · 账号中心", "暂时无法打开账号中心，请检查网络连接后重试。");
-  });
+  openLoginWindow();
 }
 
 interface ShowContextMenuInput {

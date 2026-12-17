@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Paseo",
-  "short_name": "Paseo",
-  "description": "Monitor and control local AI coding agents from anywhere.",
+  "name": "Let Me Play",
+  "short_name": "LMP",
+  "description": "Let Me Play · 多 CLI 云端控制平台",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#181B1A",
-  "background_color": "#181B1A",
+  "theme_color": "#181615",
+  "background_color": "#181615",
   "categories": ["developer", "productivity", "utilities"],
   "icons": [
     {

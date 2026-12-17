@@ -1,5 +1,4 @@
 import { router, usePathname } from "expo-router";
-import { AndroidAccountRow } from "@/lmp-account/gate";
 import { SidebarViewSlot } from "@/plugins/sidebar-view";
 import { useAddHost } from "@/hosts/add-host";
 import type { LucideIcon } from "lucide-react-native";
@@ -45,11 +44,7 @@ import { SidebarSeparator } from "@/components/sidebar/sidebar-separator";
 import { SidebarListTopScrimProvider } from "@/components/sidebar/sidebar-list-scroll";
 import { SidebarToastRegion, SidebarToastStage } from "@/components/sidebar/sidebar-toast-region";
 import { SidebarSelectionHost, useIsSidebarSelectionMode } from "@/sidebar-selection";
-import {
-  SidebarNavRows,
-  useOpenNewWorkspace,
-  useVisibleSidebarNavItems,
-} from "@/components/sidebar/sidebar-nav-rows";
+import { SidebarNavRows, useOpenNewWorkspace } from "@/components/sidebar/sidebar-nav-rows";
 import { SidebarFooterIconHighlight } from "@/components/sidebar/sidebar-footer-icon-highlight";
 import { SidebarHelpMenu } from "@/components/sidebar/sidebar-help-menu";
 import { SidebarHostPicker } from "@/components/sidebar/sidebar-host-picker";
@@ -384,11 +379,8 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
     ],
   );
 
-  const hasDesktopNavRows = useVisibleSidebarNavItems().length > 0;
-  let desktopTopScrimHeight = 0;
-  if (!isCompactLayout) {
-    desktopTopScrimHeight = hasDesktopNavRows ? SPACING[2] : SPACING[4];
-  }
+  const hasDesktopNavRows = true;
+  const desktopTopScrimHeight = isCompactLayout ? 0 : SPACING[2];
 
   const renderSidebarContent = useCallback(
     (phoneListTop: ReactNode) => {
@@ -501,8 +493,6 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
 type SidebarWorkspaceListProps = React.ComponentProps<typeof SidebarWorkspaceList>;
 
 function DesktopSidebarNavRows({ onBeforeNavigate }: { onBeforeNavigate: () => void }) {
-  const hasNavRows = useVisibleSidebarNavItems().length > 0;
-  if (!hasNavRows) return null;
   return (
     <SidebarNavScroll>
       <SidebarNavRows style={styles.sidebarHeaderGroup} onBeforeNavigate={onBeforeNavigate} />
@@ -817,46 +807,6 @@ function IconTooltipContent({
   );
 }
 
-function LmpAccountRow() {
-  const bridge = (
-    globalThis as unknown as {
-      paseoDesktop?: {
-        lmpAccount?: (action: string) => Promise<string>;
-        onLmpEmail?: (fn: (email: string) => void) => () => void;
-      };
-    }
-  ).paseoDesktop;
-  const [email, setEmail] = useState("");
-  useEffect(() => {
-    if (!bridge?.lmpAccount) return;
-    void bridge
-      .lmpAccount("email")
-      .then(setEmail)
-      .catch(() => {});
-    return bridge.onLmpEmail?.(setEmail);
-  }, [bridge]);
-  const openPanel = useCallback(() => void bridge?.lmpAccount?.("open"), [bridge]);
-  const logout = useCallback(() => void bridge?.lmpAccount?.("logout"), [bridge]);
-  if (!email) return null;
-  return (
-    <View style={styles.accountPanel}>
-      <Pressable accessibilityRole="button" onPress={openPanel}>
-        <Text numberOfLines={1} ellipsizeMode="middle" style={styles.accountEmail}>
-          {email}
-        </Text>
-      </Pressable>
-      <View style={styles.accountActions}>
-        <Pressable accessibilityRole="button" onPress={openPanel}>
-          <Text style={styles.accountOpen}>设备管理</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={logout}>
-          <Text style={styles.accountLogout}>退出登录</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
 export function SidebarFooter({
   handleOpenProject,
   handleArchived,
@@ -898,8 +848,6 @@ export function SidebarFooter({
     <UsageSidebarRoot>
       <View style={styles.footerContainer} testID="sidebar-footer">
         <SidebarFooterRows onBeforeNavigate={onBeforeNavigate} />
-        <LmpAccountRow />
-        <AndroidAccountRow />
         <View style={styles.sidebarFooter} testID="sidebar-footer-bottom-line">
           {isInline("add-project") ? (
             <FooterIconButton
@@ -1054,14 +1002,9 @@ const desktopListTopGapNode = <DesktopListTopGap />;
 
 const styles = StyleSheet.create((theme) => ({
   retryBox: { padding: 16, gap: 12 },
-  retryNote: { color: "#969b9a", lineHeight: 21 },
-  retryButton: { padding: 10, borderRadius: 8, backgroundColor: "#17694e" },
-  retryText: { color: "#fff", textAlign: "center" },
-  accountPanel: { paddingHorizontal: 12, paddingVertical: 8, gap: 4 },
-  accountEmail: { color: "#709d90", fontWeight: "600" },
-  accountActions: { flexDirection: "row", gap: 16 },
-  accountOpen: { color: "#709d90", fontSize: 13 },
-  accountLogout: { color: "#938989", fontSize: 13 },
+  retryNote: { color: theme.colors.foregroundMuted, lineHeight: 21 },
+  retryButton: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.accent },
+  retryText: { color: theme.colors.accentForeground, textAlign: "center", fontWeight: "600" },
   // The rows start flush: the chrome row or top band above them gives the inset.
   sidebarHeaderGroup: {
     gap: 2,

@@ -454,3 +454,33 @@ test("one mobile and one desktop, no control before binding, explicit replacemen
   await call("bindings/remove",{...desktop,code},extra);
   await call("me",null,pc,401);
 });
+
+test("CORS allowlist permits official web and localhost origins but never /internal/*", async (t) => {
+  const { server } = await setup(t);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const preflight = await fetch(`${base}/v1/email/send`, {
+    method: "OPTIONS",
+    headers: { Origin: "https://app.letmeplay.cn" },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "https://app.letmeplay.cn");
+
+  const localPreflight = await fetch(`${base}/v1/me`, {
+    method: "OPTIONS",
+    headers: { Origin: "http://127.0.0.1:8088" },
+  });
+  assert.equal(localPreflight.status, 204);
+  assert.equal(localPreflight.headers.get("access-control-allow-origin"), "http://127.0.0.1:8088");
+
+  const blocked = await fetch(`${base}/v1/me`, {
+    method: "GET",
+    headers: { Origin: "https://evil.example" },
+  });
+  assert.equal(blocked.headers.get("access-control-allow-origin"), null);
+
+  const internal = await fetch(`${base}/internal/relay`, {
+    method: "GET",
+    headers: { Origin: "https://app.letmeplay.cn" },
+  });
+  assert.equal(internal.headers.get("access-control-allow-origin"), null);
+});

@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
-import type { PaseoApi } from "@getpaseo/client";
+import type { PaseoApi } from "@getpaseo/plugin/server";
 import {
   COMPOSER_ROUTE_META_KEY,
   ENGINE_CATALOG,
@@ -79,6 +79,11 @@ function loadExternalModule<T>(specifier: string): T | null {
   }
   if (typeof process.argv[1] === "string" && path.isAbsolute(process.argv[1])) {
     candidates.push(process.argv[1]);
+  }
+  const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  if (typeof resourcesPath === "string" && resourcesPath.length > 0) {
+    candidates.push(path.join(resourcesPath, "app.asar", "package.json"));
+    candidates.push(path.join(resourcesPath, "app", "package.json"));
   }
   candidates.push(path.join(process.cwd(), "package.json"));
 

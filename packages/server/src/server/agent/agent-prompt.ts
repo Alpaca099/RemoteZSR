@@ -8,12 +8,15 @@ import type { Logger } from "pino";
 
 import type { UploadedImage } from "@getpaseo/protocol/agent-types";
 import type { ActiveTurnBehavior, AgentAttachment } from "@getpaseo/protocol/messages";
-import type { AgentPromptInput, AgentRunOptions } from "./agent-sdk-types.js";
+import type { AgentPromptInput, AgentRunOptions, AgentSessionConfig } from "./agent-sdk-types.js";
 import type { AgentManager, AgentPromptSubmissionOptions, ManagedAgent } from "./agent-manager.js";
 import { ForegroundPromptStart } from "./agent-run-state.js";
 import type { AgentStorage } from "./agent-storage.js";
 import { ensureAgentLoaded } from "./agent-loading.js";
-import { isStaleProviderSessionError } from "./stale-provider-session-error.js";
+import {
+  isMissingProviderRolloutError,
+  isStaleProviderSessionError,
+} from "./stale-provider-session-error.js";
 
 export type AgentUnarchiveController = Pick<AgentManager, "notifyAgentState" | "unarchiveSnapshot">;
 
@@ -27,7 +30,15 @@ export type AgentRunController = Pick<
   | "steerOrReplaceActiveTurn"
   | "streamAgent"
 > & {
-  reloadAgentSession(agentId: string): Promise<unknown>;
+  reloadAgentSession(
+    agentId: string,
+    overrides?: Partial<AgentSessionConfig>,
+    options?: {
+      rehydrateFromDisk?: boolean;
+      requireVoiceSpeak?: boolean;
+      resetPersistenceHandle?: boolean;
+    },
+  ): Promise<unknown>;
 };
 
 export class AgentTurnBusyError extends Error {}
@@ -183,11 +194,21 @@ async function startAgentRunWithPluginRecovery(
     await agentManager.reloadStalePluginSession(agentId);
     return await startAgentRunInner(agentManager, agentId, prompt, logger, options, promptStart);
   } catch (error) {
-    if (!isStaleProviderSessionError(error)) throw error;
-    logger.info({ agentId, err: error }, "Provider session went stale; reopening from persistence");
-    // The live session belongs to a retired plugin runtime. Reload swaps in a
-    // fresh session on the current runtime while preserving history and labels.
-    await agentManager.reloadAgentSession(agentId);
+    const missingRollout = isMissingProviderRolloutError(error);
+    if (!isStaleProviderSessionError(error) && !missingRollout) throw error;
+    logger.info(
+      { agentId, err: error },
+      missingRollout
+        ? "Provider session rollout missing; starting fresh session with timeline handoff"
+        : "Provider session went stale; reopening from persistence",
+    );
+    // The live session belongs to a retired plugin runtime or a missing provider rollout.
+    // Reload swaps in a fresh session while preserving history and labels.
+    await agentManager.reloadAgentSession(
+      agentId,
+      undefined,
+      missingRollout ? { resetPersistenceHandle: true } : undefined,
+    );
     return await startAgentRunInner(agentManager, agentId, prompt, logger, options, promptStart);
   }
 }
@@ -290,12 +311,19 @@ async function startAgentRunInner(
       try {
         await drainAgentRunIterator(iterator);
       } catch (error) {
-        if (!isStaleProviderSessionError(error)) throw error;
+        const missingRollout = isMissingProviderRolloutError(error);
+        if (!isStaleProviderSessionError(error) && !missingRollout) throw error;
         logger.info(
           { agentId, err: error },
-          "Provider session went stale; reopening from persistence",
+          missingRollout
+            ? "Provider session rollout missing; starting fresh session with timeline handoff"
+            : "Provider session went stale; reopening from persistence",
         );
-        await agentManager.reloadAgentSession(agentId);
+        await agentManager.reloadAgentSession(
+          agentId,
+          undefined,
+          missingRollout ? { resetPersistenceHandle: true } : undefined,
+        );
         const retry = await startOrReplaceRun(agentManager, agentId, prompt, options, promptStart);
         await drainAgentRunIterator(retry.iterator);
       }

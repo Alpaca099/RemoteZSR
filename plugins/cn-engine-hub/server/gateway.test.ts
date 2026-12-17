@@ -5,7 +5,11 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import { COMPOSER_ROUTE_META_KEY, ROUTE_TARGET_DIRECT } from "../shared/contracts.js";
-import { applyAgentOpenHook, ensureIsolatedCodexHome } from "./config-sync.js";
+import {
+  applyAgentOpenHook,
+  ensureIsolatedCodexHome,
+  syncCodexSessionRollouts,
+} from "./config-sync.js";
 import { resolveDirectExecutable } from "./engine-manager.js";
 import { LocalModelGateway, parseGatewayUrl } from "./gateway.js";
 import { HubStore } from "./store.js";
@@ -724,5 +728,121 @@ describe("cn-engine-hub V2 gateway, protocol translator, model mapping & per-ses
       command: claudeExe,
       prefixArgs: [],
     });
+  });
+
+  it("bidirectionally syncs Codex rollout files between ~/.codex and isolated CODEX_HOME without touching auth.json", async () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), "cnhub-rollout-sync-"));
+    cleanups.push(() => rmSync(tmpDir, { recursive: true, force: true }));
+
+    const userCodexHome = path.join(tmpDir, "user-codex");
+    const hubDataDir = path.join(tmpDir, "hub-data");
+    const officialRolloutRel = path.join(
+      "sessions",
+      "2026",
+      "12",
+      "18",
+      "rollout-2026-12-18-thread-official.jsonl",
+    );
+    const officialRolloutPath = path.join(userCodexHome, officialRolloutRel);
+    mkdirSync(path.dirname(officialRolloutPath), { recursive: true });
+    writeFileSync(officialRolloutPath, '{"type":"session_meta","id":"thread-official"}\n', "utf8");
+    writeFileSync(
+      path.join(userCodexHome, "auth.json"),
+      '{"tokens":{"access_token":"secret-official-token"}}\n',
+      "utf8",
+    );
+    writeFileSync(path.join(userCodexHome, "config.toml"), 'model = "gpt-5.4"\n', "utf8");
+
+    const store = new HubStore(hubDataDir);
+    const ds = store.upsertRoute({
+      name: "DeepSeek",
+      protocol: "openai",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      models: ["deepseek-chat"],
+      tierMapping: { opus: "deepseek-chat", sonnet: "deepseek-chat", haiku: "deepseek-chat" },
+      apiKey: "sk-ds-rollout",
+      enabled: true,
+      setActive: true,
+    });
+    const gateway = new LocalModelGateway(store, 0);
+    await gateway.start(0);
+    cleanups.push(() => gateway.stop());
+
+    const settings = {
+      npmRegistry: "https://registry.npmmirror.com",
+      gatewayEnabled: true,
+      gatewayPort: gateway.getStatus().port,
+      autoInjectGatewayEnv: true,
+      autoInjectGlobalMcp: false,
+      autoInjectSystemPrompt: false,
+      proxyUrl: "",
+      noProxy: "127.0.0.1,localhost",
+      circuitBreakerThreshold: 3,
+      circuitBreakerCooldownSec: 60,
+    };
+
+    const makeReq = (routeTarget: string): PluginSessionOpenRequest => ({
+      agentId: "agent-codex-switch",
+      workspaceId: "w1",
+      provider: "codex",
+      cwd: tmpDir,
+      reason: "refresh",
+      purpose: "interactive",
+      title: null,
+      background: false,
+      labels: {},
+      metadata: { [COMPOSER_ROUTE_META_KEY]: routeTarget },
+      capabilities: { tools: true, disabledTools: [], appendSystemPrompt: true, mcpServers: true },
+      tools: [],
+      env: {},
+      mcpServers: {},
+    });
+
+    // Step 1: Switch Official -> Third-Party route: copies official rollout into isolated CODEX_HOME
+    const gatewayOpen = applyAgentOpenHook(
+      makeReq(`route:${ds.id}::deepseek-chat`),
+      store,
+      gateway,
+      settings,
+      undefined,
+      { hasOfficialAuth: () => true, hubDataDir, userCodexHome },
+    );
+    const isolatedHome = gatewayOpen?.env.CODEX_HOME;
+    expect(isolatedHome).toBeTruthy();
+    expect(readFileSync(path.join(isolatedHome!, officialRolloutRel), "utf8")).toContain(
+      "thread-official",
+    );
+    // auth.json must remain strictly isolated (never copied into isolated CODEX_HOME)
+    expect(existsSync(path.join(isolatedHome!, "auth.json"))).toBe(false);
+
+    // Unmodified file must NOT be needlessly re-copied in reverse
+    expect(syncCodexSessionRollouts(isolatedHome!, userCodexHome)).toBe(0);
+
+    // Step 2: New rollout written inside isolated CODEX_HOME while using Third-Party route
+    const isolatedRolloutRel = path.join(
+      "archived_sessions",
+      "rollout-2026-12-18-thread-gateway.jsonl.zst",
+    );
+    const isolatedRolloutPath = path.join(isolatedHome!, isolatedRolloutRel);
+    mkdirSync(path.dirname(isolatedRolloutPath), { recursive: true });
+    writeFileSync(isolatedRolloutPath, "compressed-rollout-bytes", "utf8");
+
+    // Step 3: Switch Third-Party -> Official Direct: copies new isolated rollout back to ~/.codex
+    applyAgentOpenHook(makeReq(ROUTE_TARGET_DIRECT), store, gateway, settings, undefined, {
+      hasOfficialAuth: () => true,
+      hubDataDir,
+      userCodexHome,
+    });
+    expect(readFileSync(path.join(userCodexHome, isolatedRolloutRel), "utf8")).toBe(
+      "compressed-rollout-bytes",
+    );
+    // Official config.toml and auth.json must stay untouched
+    expect(readFileSync(path.join(userCodexHome, "config.toml"), "utf8")).toBe(
+      'model = "gpt-5.4"\n',
+    );
+    expect(readFileSync(path.join(userCodexHome, "auth.json"), "utf8")).toContain(
+      "secret-official-token",
+    );
   });
 });

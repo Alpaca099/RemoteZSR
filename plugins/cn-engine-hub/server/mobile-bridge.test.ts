@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import type { PaseoApi } from "@getpaseo/client";
+import type { PaseoApi } from "@getpaseo/plugin/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { COMPOSER_ROUTE_META_KEY, ROUTE_TARGET_DIRECT } from "../shared/contracts.js";
 import type { RuntimeHubSettings } from "./config-sync.js";

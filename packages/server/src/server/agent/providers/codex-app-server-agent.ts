@@ -2,6 +2,10 @@ import { readCodexModelPages } from "./codex-model-pages.js";
 import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
 import { applyProviderOptionsPatch } from "../option-controls.js";
 import { assertChangesAreLive, validateProviderOptions } from "../provider-options.js";
+import {
+  isMissingCodexRolloutMessage,
+  MissingProviderRolloutError,
+} from "../stale-provider-session-error.js";
 import { CodexBackgroundInventory } from "./codex/background-inventory.js";
 import {
   type CodexPromptInput,
@@ -4782,8 +4786,7 @@ export class CodexAppServerAgentSession implements AgentSession {
         this.applyImportedThreadSettings(response);
         this.logger.info({ threadId }, "Unarchived Codex thread to restore active Paseo agent");
       } else {
-        this.logger.warn({ error, threadId }, "Failed to resume persisted Codex thread");
-        throw new Error(`Failed to resume Codex thread ${threadId}: ${message}`, { cause: error });
+        this.rethrowCodexResumeError(threadId, message, error);
       }
     }
     await this.instructionSnapshot.apply(
@@ -4791,6 +4794,22 @@ export class CodexAppServerAgentSession implements AgentSession {
       this.client.request.bind(this.client),
       this.supportsInstructionSnapshots,
     );
+  }
+
+  private rethrowCodexResumeError(threadId: string, message: string, error: unknown): never {
+    if (isMissingCodexRolloutMessage(message)) {
+      this.logger.warn(
+        { error, threadId },
+        "Persisted Codex thread rollout is missing; signaling recoverable session reset",
+      );
+      throw new MissingProviderRolloutError(
+        threadId,
+        `Failed to resume Codex thread ${threadId}: ${message}`,
+        { cause: error },
+      );
+    }
+    this.logger.warn({ error, threadId }, "Failed to resume persisted Codex thread");
+    throw new Error(`Failed to resume Codex thread ${threadId}: ${message}`, { cause: error });
   }
 
   private rememberRestoredCollaborationMode(response: unknown): void {

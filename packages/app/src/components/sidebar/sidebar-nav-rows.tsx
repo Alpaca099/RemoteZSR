@@ -1,6 +1,9 @@
-import { router } from "expo-router";
+import { type Href, router, usePathname } from "expo-router";
+import Radio from "lucide-react-native/icons/radio";
 import { useCallback, useMemo, useRef } from "react";
-import { View, type StyleProp, type ViewStyle } from "react-native";
+import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { SidebarHeaderRow } from "@/components/sidebar/sidebar-header-row";
+import { useLmpAccount } from "@/lmp-account/context";
 import { PluginSidebarItem } from "@/plugins/sidebar-items";
 import { canCreateWorktreeForProjectKind } from "@/projects/host-projects";
 import { selectHostFeature } from "@/runtime/host-features";
@@ -25,16 +28,46 @@ export function useVisibleSidebarNavItems() {
   return useMemo(() => shownSidebarItems(arrangement.header), [arrangement]);
 }
 
+export function DeviceConnectionSidebarRow({ onBeforeNavigate }: SidebarNavRowProps) {
+  const pathname = usePathname();
+  const account = useLmpAccount();
+  const isActive = pathname === "/devices";
+
+  const handlePress = useCallback(() => {
+    onBeforeNavigate?.();
+    router.navigate("/devices" as Href);
+  }, [onBeforeNavigate]);
+
+  const isLive = account?.mode === "desktop" ? account.sharing : Boolean(account?.isConnected);
+  let dotStyle = navStyles.dotIdle;
+  if (isLive) {
+    dotStyle = navStyles.dotOnline;
+  } else if (account?.signedIn) {
+    dotStyle = navStyles.dotAccent;
+  }
+
+  const trailing = useMemo(() => <View style={[navStyles.statusDot, dotStyle]} />, [dotStyle]);
+
+  return (
+    <SidebarHeaderRow
+      icon={Radio}
+      label="设备连接"
+      variant="compact"
+      isActive={isActive}
+      onPress={handlePress}
+      trailing={trailing}
+      testID="sidebar-device-connection"
+    />
+  );
+}
+
 /**
- * Top-level sidebar plugin navigation, ordered and filtered by the user's
- * `sidebarNavItems` preference. Renders nothing — not even the group wrapper —
- * when no plugin items are visible.
+ * Top-level sidebar navigation: plugin rows (CLI 引擎 / API 路由) plus the unified
+ * 设备连接 account & relay control center.
  */
 export function SidebarNavRows({ style, onBeforeNavigate }: SidebarNavRowsProps) {
   const visibleItems = useVisibleSidebarNavItems();
   const groupRef = useRef<View | null>(null);
-
-  if (visibleItems.length === 0) return null;
 
   return (
     <View ref={groupRef} collapsable={false} style={style}>
@@ -47,9 +80,27 @@ export function SidebarNavRows({ style, onBeforeNavigate }: SidebarNavRowsProps)
           onBeforeNavigate={onBeforeNavigate}
         />
       ))}
+      <DeviceConnectionSidebarRow onBeforeNavigate={onBeforeNavigate} />
     </View>
   );
 }
+
+const navStyles = StyleSheet.create({
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 999,
+  },
+  dotOnline: {
+    backgroundColor: "#63C789",
+  },
+  dotAccent: {
+    backgroundColor: "#D97757",
+  },
+  dotIdle: {
+    backgroundColor: "#5C544E",
+  },
+});
 
 export function resolveOpenNewWorkspaceRoute(
   sessionState: ReturnType<typeof useSessionStore.getState>,

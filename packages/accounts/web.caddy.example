@@ -1,0 +1,29 @@
+# Caddy site block for hosting the Let Me Play Web Edition (https://app.letmeplay.cn).
+# Build the static bundle first:
+#   npm run build:web --workspace=@getpaseo/app
+# Then sync packages/app/dist/* to /var/www/lmp-web on the server.
+#
+# Same-origin /v1/* proxy avoids CORS preflights and works out-of-the-box with
+# packages/accounts running on 127.0.0.1:3103. Never proxy /internal/* publicly.
+
+app.letmeplay.cn {
+  encode zstd gzip
+
+  handle /v1/* {
+    reverse_proxy 127.0.0.1:3103 {
+      header_up X-Lmp-Client {remote_host}
+    }
+  }
+
+  handle /updates/* {
+    reverse_proxy 127.0.0.1:3103 {
+      header_up X-Lmp-Client {remote_host}
+    }
+  }
+
+  handle {
+    root * /var/www/lmp-web
+    try_files {path} /index.html
+    file_server
+  }
+}

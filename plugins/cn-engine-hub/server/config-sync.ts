@@ -9,6 +9,7 @@ import {
   statSync,
   symlinkSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -139,11 +140,115 @@ function inheritUserCodexAssets(isolatedDir: string, userCodexHome: string): voi
   }
 }
 
+const CODEX_SESSION_SUBDIRS = ["sessions", "archived_sessions"] as const;
+const DEFAULT_ROLLOUT_SYNC_MAX_FILES = 60;
+const DEFAULT_ROLLOUT_SYNC_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+interface RolloutFileEntry {
+  relPath: string;
+  absPath: string;
+  mtimeMs: number;
+  size: number;
+}
+
+function isCodexRolloutFilename(name: string): boolean {
+  return name.endsWith(".jsonl") || name.endsWith(".jsonl.zst");
+}
+
+function collectRolloutFiles(
+  baseDir: string,
+  relPrefix: string,
+  depth: number,
+  out: RolloutFileEntry[],
+): void {
+  if (depth > 5 || !existsSync(baseDir)) return;
+  let entries: string[];
+  try {
+    entries = readdirSync(baseDir);
+  } catch {
+    return;
+  }
+  for (const name of entries) {
+    const absPath = path.join(baseDir, name);
+    const relPath = relPrefix ? path.join(relPrefix, name) : name;
+    try {
+      const info = statSync(absPath);
+      if (info.isDirectory()) {
+        collectRolloutFiles(absPath, relPath, depth + 1, out);
+      } else if (info.isFile() && isCodexRolloutFilename(name)) {
+        out.push({ relPath, absPath, mtimeMs: info.mtimeMs, size: info.size });
+      }
+    } catch {
+      // Best-effort traversal; skip transient or unreadable entries.
+    }
+  }
+}
+
+/**
+ * Copies recent Codex session rollout files (`.jsonl` / `.jsonl.zst`) between two `CODEX_HOME`
+ * directories while strictly isolating `auth.json`, `config.toml`, and SQLite index files.
+ * This lets a Codex conversation resume natively when switching between Official and Third-Party routes.
+ */
+export function syncCodexSessionRollouts(
+  fromCodexHome: string,
+  toCodexHome: string,
+  options?: { maxFiles?: number; maxAgeMs?: number },
+): number {
+  const resolvedFrom = path.resolve(fromCodexHome);
+  const resolvedTo = path.resolve(toCodexHome);
+  if (resolvedFrom === resolvedTo || !existsSync(resolvedFrom)) return 0;
+
+  const maxFiles = options?.maxFiles ?? DEFAULT_ROLLOUT_SYNC_MAX_FILES;
+  const cutoffMs = Date.now() - (options?.maxAgeMs ?? DEFAULT_ROLLOUT_SYNC_MAX_AGE_MS);
+  const candidates: RolloutFileEntry[] = [];
+
+  for (const subDir of CODEX_SESSION_SUBDIRS) {
+    collectRolloutFiles(path.join(resolvedFrom, subDir), subDir, 0, candidates);
+  }
+
+  const recent = candidates
+    .filter((entry) => entry.mtimeMs >= cutoffMs)
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    .slice(0, maxFiles);
+
+  let copied = 0;
+  for (const entry of recent) {
+    const destPath = path.join(resolvedTo, entry.relPath);
+    try {
+      if (existsSync(destPath)) {
+        const destStat = statSync(destPath);
+        if (destStat.mtimeMs >= entry.mtimeMs && destStat.size >= entry.size) continue;
+      }
+      mkdirSync(path.dirname(destPath), { recursive: true });
+      copyFileSync(entry.absPath, destPath);
+      try {
+        const mtime = new Date(entry.mtimeMs);
+        utimesSync(destPath, mtime, mtime);
+      } catch {
+        // Best-effort mtime preservation
+      }
+      copied += 1;
+    } catch {
+      // Best-effort copy; never block session launch.
+    }
+  }
+  return copied;
+}
+
+export function resolveIsolatedCodexHomeDir(
+  agentId: string,
+  hubDataDir: string = resolveHubDataDir(),
+): string {
+  const safeId = agentId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "session";
+  return path.join(hubDataDir, "codex-sessions", safeId);
+}
+
 /**
  * Creates an isolated per-agent `CODEX_HOME` directory with a `config.toml`
  * pointing Codex CLI (`wire_api = "responses"`) at our dynamic local session URL
  * `/s/<agentId>/openai/v1`, without ever touching the user's `~/.codex` official login.
- * Inherits user-level `skills/`, `plugins/`, `rules/`, `prompts/`, `agents/`, and `AGENTS.md`.
+ * Inherits user-level `skills/`, `plugins/`, `rules/`, `prompts/`, `agents/`, and `AGENTS.md`,
+ * and copies recent rollout `.jsonl` files so existing Codex threads can resume natively.
  */
 export function ensureIsolatedCodexHome(
   agentId: string,
@@ -152,10 +257,10 @@ export function ensureIsolatedCodexHome(
   hubDataDir: string = resolveHubDataDir(),
   userCodexHome: string = path.join(os.homedir(), ".codex"),
 ): string {
-  const safeId = agentId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "session";
-  const dir = path.join(hubDataDir, "codex-sessions", safeId);
+  const dir = resolveIsolatedCodexHomeDir(agentId, hubDataDir);
   mkdirSync(dir, { recursive: true });
   inheritUserCodexAssets(dir, userCodexHome);
+  syncCodexSessionRollouts(userCodexHome, dir);
   const safeModel = model.replace(/"/g, '\\"');
   const safeUrl = baseUrl.replace(/"/g, '\\"');
   const toml = [
@@ -290,6 +395,8 @@ export function applyAgentOpenHook(
   sessionModes?: Map<string, "gateway" | "direct">,
   options?: {
     hasOfficialAuth?: (provider: string, env: Record<string, string | undefined>) => boolean;
+    hubDataDir?: string;
+    userCodexHome?: string;
   },
 ): PluginSessionOpenRequest | undefined {
   if (request.background) return undefined;
@@ -386,6 +493,8 @@ export function applyAgentOpenHook(
         request.agentId,
         urls.openaiBaseUrl,
         effectiveModel || "deepseek-chat",
+        options?.hubDataDir,
+        options?.userCodexHome,
       );
       nextEnv.CODEX_HOME = codexHome;
     }
@@ -393,6 +502,16 @@ export function applyAgentOpenHook(
     changed = true;
   } else {
     gateway.setSessionTarget(request.agentId, { kind: "direct" });
+    if (request.provider === "codex") {
+      const isolatedDir = resolveIsolatedCodexHomeDir(request.agentId, options?.hubDataDir);
+      if (existsSync(isolatedDir)) {
+        syncCodexSessionRollouts(
+          isolatedDir,
+          options?.userCodexHome ?? path.join(os.homedir(), ".codex"),
+          { maxFiles: 100 },
+        );
+      }
+    }
   }
 
   // 3. Global MCP servers injection

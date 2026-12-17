@@ -45,6 +45,33 @@ contextBridge.exposeInMainWorld("paseoDesktop", {
     ipcRenderer.on("lmp:email", receive);
     return () => ipcRenderer.removeListener("lmp:email", receive);
   },
+  lmpAuth: {
+    getState: () => ipcRenderer.invoke("lmp:auth:state"),
+    sendCode: (email: string) => ipcRenderer.invoke("lmp:auth:send-code", email),
+    verifyAndBind: (payload: {
+      email: string;
+      code: string;
+      label?: string;
+      enableSharing?: boolean;
+    }) => ipcRenderer.invoke("lmp:auth:verify-and-bind", payload),
+    bindCurrent: (label?: string) => ipcRenderer.invoke("lmp:auth:bind-current", label),
+    setSharing: (enabled: boolean) => ipcRenderer.invoke("lmp:auth:set-sharing", enabled),
+    refreshDevices: () => ipcRenderer.invoke("lmp:auth:devices"),
+    sendUnbindCode: (deviceId: string) => ipcRenderer.invoke("lmp:auth:send-unbind", deviceId),
+    confirmUnbind: (deviceId: string, code: string) =>
+      ipcRenderer.invoke("lmp:auth:confirm-unbind", deviceId, code),
+    logout: () => ipcRenderer.invoke("lmp:auth:logout"),
+    onStateChange: (fn: (state: unknown) => void) => {
+      const receive = (_: unknown, state: unknown) => fn(state);
+      ipcRenderer.on("lmp:auth:changed", receive);
+      return () => ipcRenderer.removeListener("lmp:auth:changed", receive);
+    },
+    onOpenDevices: (fn: () => void) => {
+      const receive = () => fn();
+      ipcRenderer.on("lmp:open-devices", receive);
+      return () => ipcRenderer.removeListener("lmp:open-devices", receive);
+    },
+  },
   platform: process.platform,
   deviceName: readArgValue("--paseo-device-name="),
   osVersion: readArgValue("--paseo-os-version="),

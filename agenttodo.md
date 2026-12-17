@@ -1,337 +1,111 @@
-# Let Me Play (LMP) — 服务端后端开发任务清单 (`agenttodo.md`)
+# Let Me Play (LMP) — 服务端交接与变更同步清单 (`agenttodo.md`)
 
 > **适用对象**：服务端开发同事 & 服务端 Coding Agent（Claude Code / Codex / Cursor / Antigravity 等）
-> **仓库定位**：客户端（Windows 桌面端 + 原生 Android/iOS App + 微信小程序）的 **统一 6 位数字配对码 UI 与通信接口已经全部开发完成并通过测试**，本文件列出服务端需要实现的全部模块、精确接口契约、安全护栏、验收方式以及客户端上线切入点。
-> **搜索定位标记**：在仓库内全局搜索 `[COWORKER-PAIR-CODE-HANDOFF]` 与 `[COWORKER-RELAY-HANDOFF]` 可直接跳到全部对接代码位置。
+> **最后更新**：2026-12-18（基于 `main` 最新提交，已完整合入 `lmp/0.23.0` 账号与远控体系并补齐客户端全部新特性）
 
 ---
 
-## 0. 架构背景与职责边界（先读 30 秒）
+## 0. 本次 `main` 合并与升级摘要（服务端 Agent 必读）
 
-LMP 是多 AI CLI（Claude Code / OpenAI Codex / OpenCode / Antigravity / DSH 等）的跨端遥控台：
+我们在 `origin/lmp/0.23.0`（`c302521d1`）基础上完成了以下重要升级，**请先拉取最新 `main`**：
 
-- **桌面端（PC）** 跑本地守护进程（`:6788`）与移动桥接服务（`:18766`），负责实际调度 CLI 与本地模型网关。
-- **原生 Android / iOS App** 走 Paseo 原生端到端加密（E2EE Noise NK）通道。
-- **微信小程序** 走标准 HTTPS JSON REST + WSS 通道。
-- **三端统一入口**：桌面端生成 **6 位数字短配对码**（如 `482 917`），手机端（原生 App 或微信小程序）输入 6 位数字即可自动完成连接。
+### 一、架构与产品方向变更（已废除旧方案）
 
-> **服务端原则**：
->
-> 1. 服务端 **不需要理解 AI 聊天业务逻辑**，也不存储任何聊天记录。
-> 2. 6 位配对码服务只是 5 分钟有效、单次消费的“凭证交换站”；原生通道全程端到端加密，服务端无法解密聊天内容。
-> 3. 微信小程序公网中继只做受鉴权的 HTTP / WebSocket 透明转发。
+1. **全面废除「6 位数字短配对码」与「免登录仅本地直连」**
+   - 桌面端（Windows）、网页版（Web Edition）、Android App 现**统一只走账号体系**（`https://api.letmeplay.cn:8446`，邮箱验证码登录 + 账号名下设备自动绑定与发现）。
+   - 旧的「6 位配对码服务」（原本文档 P0）**不再需要后端开发**，相关内容已归档至文末附录。
+   - 左上角原「手机连接」（二维码/6 位码入口）已替换为统一的 **「设备连接」**（`/devices`）控制中心。
+2. **所有现有账号/设备 HTTP 协议保持 100% 向前兼容**
+   - 客户端继续调用既有接口：`/v1/email/send`、`/v1/email/verify`、`/v1/me`、`/v1/logout`、`/v1/hosts`、`/v1/hosts/bind`、`/v1/hosts/:id/offer`、`/v1/hosts/:id`、`/v1/devices` 等，**数据库 Schema 与核心鉴权协议零破坏性变更**。
 
 ---
 
-## 1. 服务端总任务清单（按交付优先级排序）
+### 二、需要服务端同步部署 / 执行的事项（Action Items）
 
-### P0 — 必须优先交付：统一 6 位数字短配对码服务（`v1`）
+#### ✅ S1（优先）：更新并重启 `packages/accounts` 服务（支持网页版 CORS + 黑橙主题）
 
-- [ ] **P0.1** 实现 `GET /health` 健康检查接口
-- [ ] **P0.2** 实现 `POST /v1/pair-codes`（桌面端上传配对载荷，生成 6 位 CSPRNG 随机码并写入 Redis，TTL 默认 300s）
-- [ ] **P0.3** 实现 `GET /v1/pair-codes/:code`（手机端/小程序兑码并**单次原子消费**，返回载荷；重复兑换返回 `410 CODE_CONSUMED`，过期/不存在返回 `404 CODE_NOT_FOUND`）
-- [ ] **P0.4** 实现 `DELETE /v1/pair-codes/:code`（校验 `X-LMP-Revoke-Secret` 主动撤销配对码）
-- [ ] **P0.5** 实现**安全护栏**：单 IP 兑换限流（5~8 次/分钟，超限返回 `429 RATE_LIMITED` + `retryAfterSeconds`）、请求体上限（64 KB）、标准 CORS 响应头
-- [ ] **P0.6** 部署至中国大陆 ICP 备案域名 + 有效 HTTPS 证书（例：`https://api.your-domain.cn`），并跑通第 6 节验收脚本
+- **改动文件**：
+  - `packages/accounts/accounts.mjs`：为 `/v1/*` 与 `/updates/*` 增加严格的 CORS 白名单与 `OPTIONS` 预检响应：
+    - 默认放行：`https://app.letmeplay.cn`、`https://letmeplay.cn`、`https://www.letmeplay.cn`、`http://localhost:*`、`http://127.0.0.1:*`
+    - 可通过环境变量 `LMP_CORS_ORIGINS`（逗号分隔）追加自定义前端域名
+    - 安全约束：`/internal/*` **永远不返回 CORS 头**
+  - `packages/accounts/index.html`：账号中心页面已统一升级为 Claude Code 黑橙视觉风格（`#0c0b0a` / `#d97757`）
+  - `packages/accounts/test.mjs`：新增 CORS 与预检单测（全部 `19/19` 通过）
+- **服务端操作**：
+  1. 同步 `packages/accounts/` 到服务器部署目录并跑 `node --test packages/accounts/test.mjs`
+  2. 如前端使用其他域名，在 `/etc/lmp/accounts.env` 增加 `LMP_CORS_ORIGINS=https://your-web-domain.cn`
+  3. 重启 `lmp-accounts` 服务
 
-> **可运行参考实现已就绪**：直接查看仓库内 `docs/pair-code-server-reference.mjs`（零依赖 Node.js 完整实现，约 200 行；生产环境将内存 `Map` 替换为 Redis 即可，或按同等契约用 Go / Java / Python / Rust 重写）。
+#### 🌐 S2（新能力上线）：部署 LMP 网页版（Web Edition）
 
-### P1 — 微信小程序外网可用必须：微信小程序公网穿透中继
+- 客户端已新增完整 **纯账号制网页版**：浏览器打开 → 邮箱验证码登录 → 自动发现并连接账号下在线电脑（也可在 `/devices` 点击「进入电脑工作区」切换设备）→ 走既有中继 + 端到端加密通道直接远控电脑聊天。
+- **构建产物**：
+  ```bash
+  npm run build:web --workspace=@getpaseo/app
+  # 静态文件输出在 packages/app/dist/
+  ```
+- **生产部署参考**：已新增 `packages/accounts/web.caddy.example`（托管 `https://app.letmeplay.cn`，同源反代 `/v1/*` 和 `/updates/*` 至 `127.0.0.1:3103`，不暴露 `/internal/*`）。
+- **本地开发联调脚本**：`scripts/web-cn.ps1` / `scripts/web-cn.mjs`（默认监听 `http://127.0.0.1:8088`，自动反代 `/lmp-api/*` 到 `https://api.letmeplay.cn:8446/*`）。
 
-- [ ] **P1.1（内测最简路线 B1，5 分钟）**：用 Nginx / Caddy / Frp 将备案 HTTPS/WSS 域名反代至桌面端 `:18766`（支持 WebSocket Upgrade），桌面端填写 `mobilePublicUrl` 即可直接上线测试
-- [ ] **P1.2（商业多用户路线 B2，推荐）**：实现 PC 主动出站 WSS 反向隧道服务端（`WSS /lmp-host` + 公网转发入口 `https://<domain>/h/<hostId>/*` & `wss://<domain>/h/<hostId>/ws`），实现用户电脑无公网 IP 零配置穿透，并补全客户端 `plugins/cn-engine-hub/server/mobile-relay-adapter.ts` 中的 `OutboundWssRelayAdapter`
-- [ ] **P1.3（微信后台配置）**：将正式域名加入微信小程序后台 `request 合法域名`（`https://...`）与 `socket 合法域名`（`wss://...`）
+#### 📱 S3（可选 / 按需）：微信小程序公网穿透中继
 
-### P2 — 原生 App 国内低延迟加速（可选，当前可暂复用官方免费中继）
-
-- [ ] **P2.1** 使用仓库内置开源中继源码 `packages/relay/` 部署国内自建节点（Docker / Node / Edge 均可），提供 `wss://relay.your-domain.cn:443`
-- [ ] **P2.2** 替换客户端默认中继地址（`packages/server/src/server/config.ts` 的 `DEFAULT_RELAY_ENDPOINT` 或注入 `PASEO_RELAY_ENDPOINT`）
-
----
-
-## 2. P0 接口详细契约：6 位数字短配对码服务 (`v1`)
-
-> 基准路径示例：`https://api.your-domain.cn`
-> 编码规范：全部 JSON UTF-8；必须处理 `OPTIONS` 预检请求，CORS 必须允许以下请求头：
-> `authorization, content-type, x-lmp-token, x-lmp-revoke-secret`
-
-### 2.1 `GET /health`
-
-健康探针（供监控与负载均衡使用，不暴露任何业务数据）。
-
-- **Response `200 OK`**:
-
-```json
-{
-  "ok": true,
-  "service": "lmp-pair-code-v1"
-}
-```
+- 若后续仍计划上线微信小程序版本，请查阅文末「附录 B：微信小程序公网穿透中继」；当前 Web 版与 Android App 均直接走账号 + 原生 E2EE 中继，不依赖小程序桥接。
 
 ---
 
-### 2.2 `POST /v1/pair-codes`（桌面端申请 6 位配对码）
+### 三、客户端 & 服务端引擎本次全部更新内容（供另一侧 Agent 同步上下文）
 
-桌面端点击「手机连接」或「换一个新码」时调用。
+以下改动已合并进 `main` 并全部通过 `oxlint`、`typecheck` 与单元测试，打包新版桌面端或排错时请知晓：
 
-- **Request Headers**:
-  - `Content-Type: application/json`
-  - （可选生产增强）`Authorization` 或设备签名头（如后续加防滥用校验）
-- **Request Body**:
-
-```json
-{
-  "version": 1,
-  "hostName": "DESKTOP-XXXX",
-  "serverId": "srv_AcdbOFTIr3qS",
-  "nativeOfferUrl": "https://app.paseo.sh/#offer=eyJ2IjoyLCJzZXJ2ZXJJZCI6InNydl8uLi4ifQ",
-  "nativeDirectEndpoints": ["192.168.1.8:6788", "127.0.0.1:6788"],
-  "miniProgram": {
-    "url": "https://relay.your-domain.cn/h/h_9f8a7c6b",
-    "token": "lmp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-  },
-  "ttlSeconds": 300
-}
-```
-
-- **字段说明**:
-
-| 字段                    | 类型             | 必填 | 说明                                                                                 |
-| ----------------------- | ---------------- | ---- | ------------------------------------------------------------------------------------ |
-| `version`               | `number`         | 是   | 固定 `1`                                                                             |
-| `hostName`              | `string`         | 是   | 电脑名称（用于手机端展示）                                                           |
-| `serverId`              | `string \| null` | 否   | 原生守护进程稳定 ID                                                                  |
-| `nativeOfferUrl`        | `string \| null` | 否   | 原生 E2EE 配对链接（桌面端开启中继时有值；未开启时为 `null`）                        |
-| `nativeDirectEndpoints` | `string[]`       | 否   | 直连候选地址数组（局域网 / 模拟器兜底，如 `["192.168.1.8:6788", "127.0.0.1:6788"]`） |
-| `miniProgram.url`       | `string`         | 否   | 微信小程序访问的桥接基地址（局域网 IP 或公网中继 URL）                               |
-| `miniProgram.token`     | `string`         | 否   | 微信小程序 Bearer 鉴权密钥                                                           |
-| `ttlSeconds`            | `number`         | 否   | 有效期（秒），服务端需限制在 `[30, 900]` 之间，默认 `300`                            |
-
-- **Response `201 Created`**:
-
-```json
-{
-  "ok": true,
-  "code": "482917",
-  "expiresAt": 1797449200000,
-  "ttlSeconds": 300,
-  "revokeSecret": "rev_a1b2c3d4e5f60718293a4b5c6d7e8f90"
-}
-```
-
-- `code`：必须使用密码学安全随机数（CSPRNG）生成 6 位纯数字字符串（前导零保留，如 `"004812"`），并保证在当前活跃键中不冲突。
-- `expiresAt`：毫秒级 Unix 时间戳。
-- `revokeSecret`：桌面端缓存，用于后续 `DELETE` 撤销鉴权。
+1. **单窗口登录 + 本地登录态持久化 + 一步自动绑定**
+   - 改动：`packages/desktop/src/features/lmp-login.ts`、`main.ts`、`preload.ts`、`features/menu.ts`、`packages/app/src/lmp-account/*`
+   - 取消桌面端原先独立的 `510×750` 登录小窗口，改为应用内同窗口左右分栏的极简科幻黑橙登录/注册界面（桌面端、网页版、Android 一致）。
+   - 桌面端使用 Electron `safeStorage` 持久化登录 Token 与主机绑定凭证（`lmp-device-proofs.bin`），重启客户端自动恢复登录，无需反复收验证码。
+   - 新增 `verifyAndBind` 一步流程：验证邮箱后自动绑定本机主机；桌面端与服务端统一通过 `resolvePaseoHome(process.env)` 对齐数据目录，新增 `scripts/dev-cn.ps1 -CloudLogin` 供本地开发联调云账号。
+2. **统一「设备连接」页面（`/devices`）与网页端直达工作区**
+   - 改动：`packages/app/src/app/devices.tsx`、`packages/app/src/lmp-account/devices-screen.tsx`、`packages/app/src/components/left-sidebar.tsx`、`plugins/cn-engine-hub/index.client.tsx`
+   - 移除旧版「手机连接」菜单项与 6 位码入口；左上角统一改为「设备连接」。
+   - 修复网页端登录后停留在设备页无法进入聊天的问题：有在线设备时支持自动进入，且每台在线电脑卡片提供明确的「进入电脑工作区」按钮。
+3. **打包版 `cn-engine-hub` 内置插件修复（关键回归修复）**
+   - 改动：`packages/plugin/src/server/{contracts.ts,index.ts}`、`plugins/cn-engine-hub/{index.server.ts,server/engine-manager.ts,server/mobile-bridge.ts}`、`packages/server/src/server/plugins/cn-engine-hub-packaged.test.ts`
+   - 修复打包进 `LMP.exe` 后 `cn-engine-hub` 因直接引用 `@getpaseo/client` 导致编译失败、`CLI 引擎 / API 路由 / CC-SWITCH` 功能消失的问题；现改为从 `@getpaseo/plugin/server` 引入类型，并在 `mobile-bridge.ts` 增加 `process.resourcesPath/app.asar/package.json` 路径回退。
+   - **重要提醒**：构建 `LMP.exe` 前需确保先执行 `npm run build --workspace=@getpaseo/server` 以刷新 `packages/server/dist/server/builtin-plugins/cn-engine-hub`。
+4. **品牌去残留 + 交互式黑橙点阵背景**
+   - 改动：`packages/app/src/screens/startup-splash-screen.tsx`、`packages/app/src/components/icons/paseo-logo.tsx`、`packages/app/public/{index.html,manifest.json}`、`packages/app/src/lmp-account/sci-fi-backdrop{.web.tsx,.tsx}`、`packages/app/src/panels/agent-panel.tsx`、`packages/app/src/agent-stream/view.tsx`、`packages/app/src/screens/new-workspace-screen.tsx`
+   - 替换启动页与 HTML 残留的 Paseo 蝴蝶动画为 LMP 黑橙标识。
+   - 新增零空闲 CPU 占用的交互式橙色点阵点击涟漪背景（点击位置橙点放大扩散动画），应用于登录页、设备连接页、聊天会话页与新建会话页。
+5. **Codex `no rollout found for thread id` 双层自愈修复**
+   - 改动：`plugins/cn-engine-hub/server/config-sync.ts`、`packages/server/src/server/agent/{stale-provider-session-error.ts,providers/codex-app-server-agent.ts,agent-manager.ts,agent-prompt.ts,provider-switch/handoff-context.ts}`、`packages/server/src/server/agent/missing-rollout-recovery.test.ts`
+   - **第一层（预防）**：在 `~/.codex` 与隔离 `CODEX_HOME` 间双向增量同步最近 `.jsonl` / `.jsonl.zst` 会话 rollout 文件（保留 `mtime`，严格隔离 `auth.json`、`config.toml` 与 SQLite 文件），官方直连 ↔ 第三方路由切换优先原生续聊。
+   - **第二层（自愈）**：当 `thread/resume` 依然报 `no rollout found for thread id ...` 时抛出 `MissingProviderRolloutError`，`AgentManager` 与 `agent-prompt` 静默重置失效线程 ID 并创建新会话，100% 保留界面 `AgentTimeline` 历史，同时把历史对话压缩为 `<chat-history-summary>` 一次性注入新会话上下文，用户无感续聊。
 
 ---
 
-### 2.3 `GET /v1/pair-codes/:code`（手机端 / 小程序兑换配对码）
+## 1. 当前服务端待办清单（Checklist）
 
-原生 Android/iOS 与微信小程序输入 6 位数字后调用。
-
-- **Path Param**: `:code` — 6 位数字（服务端应兼容剔除空格和短横线，如 `482 917` / `482-917` → `482917`）。
-- **Query Param（可选）**: `?client=native` 或 `?client=miniprogram`（可用于服务端日志统计，不影响响应结构）。
-- **安全要求（必须实现）**:
-  1. **单 IP 滑动窗口限流**：每 IP 每 60 秒最多尝试 **5~8 次**，超限立即返回 `429`（防暴力枚举 6 位数字）。
-  2. **原子单次消费**：第一次成功兑换后立刻标记/置为已消费，第二次再用同一 6 位码必须返回 `410 CODE_CONSUMED`（建议在 Redis 中将已消费态短暂保留 60 秒以区分 `410` 与 `404`）。
-- **Response `200 OK`**:
-
-```json
-{
-  "ok": true,
-  "code": "482917",
-  "version": 1,
-  "hostName": "DESKTOP-XXXX",
-  "serverId": "srv_AcdbOFTIr3qS",
-  "nativeOfferUrl": "https://app.paseo.sh/#offer=eyJ2IjoyLCJzZXJ2ZXJJZCI6InNydl8uLi4ifQ",
-  "nativeDirectEndpoints": ["192.168.1.8:6788", "127.0.0.1:6788"],
-  "miniProgram": {
-    "url": "https://relay.your-domain.cn/h/h_9f8a7c6b",
-    "token": "lmp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-  },
-  "expiresAt": 1797449200000
-}
-```
-
-- **错误响应（客户端已按下列 HTTP 状态码与 `error` 枚举做精确中文提示）**:
-
-| HTTP  | `error` 枚举     | 响应示例                                                                                                       |
-| ----- | ---------------- | -------------------------------------------------------------------------------------------------------------- |
-| `400` | `INVALID_CODE`   | `{ "ok": false, "error": "INVALID_CODE", "message": "请输入 6 位数字配对码" }`                                 |
-| `404` | `CODE_NOT_FOUND` | `{ "ok": false, "error": "CODE_NOT_FOUND", "message": "配对码不存在或已过期，请在电脑端刷新" }`                |
-| `410` | `CODE_CONSUMED`  | `{ "ok": false, "error": "CODE_CONSUMED", "message": "该配对码已被使用，请在电脑端点击「换一个新码」" }`       |
-| `429` | `RATE_LIMITED`   | `{ "ok": false, "error": "RATE_LIMITED", "message": "尝试次数过多，请 60 秒后再试", "retryAfterSeconds": 60 }` |
+- [ ] **S1**：拉取 `main`，部署更新后的 `packages/accounts/`（CORS 白名单 + 黑橙账号页），运行 `node --test packages/accounts/test.mjs` 并重启 `lmp-accounts`
+- [ ] **S2**：执行 `npm run build:web --workspace=@getpaseo/app`，参照 `packages/accounts/web.caddy.example` 发布 LMP 网页版至 `https://app.letmeplay.cn`
+- [ ] **S3（如重新打包发布桌面端）**：基于最新 `main` 依次构建 `@getpaseo/plugin`、`@getpaseo/server`、`@getpaseo/app`、`@getpaseo/desktop`，验证安装包内「CLI 引擎 / API 路由 / 设备连接」均可正常加载
+- [ ] **S4（可选，仅微信小程序需要时）**：部署微信小程序公网穿透中继（见附录 B）
 
 ---
 
-### 2.4 `DELETE /v1/pair-codes/:code`（桌面端主动撤销配对码）
+## 附录 A：已废除的历史方案归档（6 位数字短配对码）
 
-桌面端点击「换一个新码」「立即作废」「重置密钥」或退出程序时调用。
-
-- **Request Header**: `X-LMP-Revoke-Secret: rev_...`（必须常量时间比对 `timingSafeEqual`）
-- **Response `200 OK`**: `{ "ok": true }`（密钥不匹配返回 `401 { "ok": false, "error": "UNAUTHORIZED" }`）
-
-### 2.5 推荐 Redis 存储设计（供后端参考）
-
-- 活跃配对码：`SET lmp:pair:<code> <json> EX <ttlSeconds> NX`
-- 原子兑换（Lua 脚本）：读取键 → 若不存在返回 `NOT_FOUND` → 若已标记 `consumed=true` 返回 `CONSUMED` → 否则标记 `consumed=true` 并将 TTL 缩短为 `min(剩余TTL, 60s)`，返回原载荷。
-- IP 限流：`INCR lmp:rl:pair:<ip>` + 首次 `EXPIRE 60`（或 Redis Sorted Set 滑动窗口）。
+> ⚠️ **状态：已废弃**。自 `2026-12-18` 起，桌面端、网页版与 Android App 全部切换为「邮箱账号登录 + 账号名下设备绑定」模式，客户端已移除 6 位配对码 UI 与免登录本地连接入口。**服务端无需再开发 `POST/GET/DELETE /v1/pair-codes` 接口。**
 
 ---
 
-## 3. P1 接口契约：微信小程序公网穿透中继（商业化多用户版）
+## 附录 B：微信小程序公网穿透中继（可选，仅后续启用小程序时参考）
 
-微信小程序不能直连用户家庭 NAT 后的局域网 IP，服务端需提供公网 HTTPS/WSS 入口，将请求透明转发至用户电脑的 `MobileBridgeServer`（本地 `127.0.0.1:18766`）。
+若后续需要支持微信小程序外网直连用户家庭 NAT 后的电脑（`MobileBridgeServer` 本地 `127.0.0.1:18766`），服务端可按以下契约提供公网 HTTPS/WSS 透传入口（客户端预留适配器位于 `plugins/cn-engine-hub/server/mobile-relay-adapter.ts` 的 `OutboundWssRelayAdapter`）：
 
-### 3.1 电脑端出站隧道接口：`WSS wss://relay.your-domain.cn/lmp-host`
+1. **PC 出站隧道**：`WSS wss://relay.your-domain.cn/lmp-host`
+   - PC 上线发送 `{ "type": "host_register", "hostName": "Alice-PC", "tokenHash": "<sha256(pairingToken)>" }`
+   - 服务端返回 `{ "type": "registered", "hostId": "h_9f8a7c6b", "publicUrl": "https://relay.your-domain.cn/h/h_9f8a7c6b" }`
+2. **HTTP / WS 透明转发**：
+   - 将 `https://relay.your-domain.cn/h/<hostId>/<path>` 与 `wss://relay.your-domain.cn/h/<hostId>/ws?token=<lmp_token>` 透传至对应 PC 的 `127.0.0.1:18766`（代理超时需 `>= 180s` 以兼容 CLI 安装接口 `/api/hub/engines/:id/install`）。
+3. **微信后台**：将正式域名加入小程序 `request 合法域名` 与 `socket 合法域名`。
+4. **自建原生 E2EE 中继参考**：仓库内已包含 `packages/relay/` 源码，客户端默认中继地址在 `packages/server/src/server/config.ts` 的 `DEFAULT_RELAY_ENDPOINT`（或通过 `PASEO_RELAY_ENDPOINT` 覆盖）。
 
-客户端预留适配器位置：`plugins/cn-engine-hub/server/mobile-relay-adapter.ts`（类 `OutboundWssRelayAdapter`）。
-
-1. **PC 注册上线**（PC → 服务端）：
-
-```json
-{
-  "type": "host_register",
-  "hostName": "Alice-PC",
-  "tokenHash": "<sha256(pairingToken)>"
-}
-```
-
-2. **服务端分配公网路由前缀**（服务端 → PC）：
-
-```json
-{
-  "type": "registered",
-  "hostId": "h_9f8a7c6b",
-  "publicUrl": "https://relay.your-domain.cn/h/h_9f8a7c6b"
-}
-```
-
-> PC 收到 `publicUrl` 后会自动将其填入 P0 的 `miniProgram.url`（包含在 6 位配对码与二维码里），**微信小程序端零改动**。
-
-3. **公网 HTTP 透传**：
-   - 小程序请求：`ANY https://relay.your-domain.cn/h/<hostId>/<path>`（原样携带 `Authorization: Bearer <token>`）
-   - 服务端通过隧道下发给对应 `<hostId>`：
-     ```json
-     {
-       "type": "http_request",
-       "reqId": "r_1",
-       "method": "POST",
-       "path": "/api/agents",
-       "headers": { "authorization": "Bearer lmp_...", "content-type": "application/json" },
-       "bodyBase64": "..."
-     }
-     ```
-   - PC 转发到本机 `127.0.0.1:18766` 后回传：
-     ```json
-     {
-       "type": "http_response",
-       "reqId": "r_1",
-       "status": 200,
-       "headers": { "content-type": "application/json" },
-       "bodyBase64": "..."
-     }
-     ```
-   - 注意：CLI 安装接口 `/api/hub/engines/:id/install` 最长耗时 180s，代理超时请设为 `>= 180s`。
-
-4. **公网 WebSocket 透传**：
-   - 小程序连接：`wss://relay.your-domain.cn/h/<hostId>/ws?token=<lmp_token>`
-   - 隧道消息：
-     - 服务端 → PC：`{ "type": "ws_open", "connId": "c_1", "query": "?token=..." }`
-     - 双向帧：`{ "type": "ws_frame", "connId": "c_1", "data": "<json string>" }`
-     - 断开：`{ "type": "ws_close", "connId": "c_1", "code": 1000 }`
-
-### 3.2 透传覆盖的桌面端桥接接口全清单（服务端只透传，无需解析）
-
-以下全部由桌面端 `plugins/cn-engine-hub/server/mobile-bridge.ts` 提供，鉴权头为 `Authorization: Bearer <token>`（WebSocket 用 `?token=<token>`）：
-
-- **基础探针与实时流**：
-  - `GET /health`（无鉴权）
-  - `GET /api/ping`
-  - `WS /ws?token=<token>`（事件流：`hello` / `ping`↔`pong` / `subscribe_agent` / `unsubscribe_agent` / `agent_update` / `timeline_event` / `login_event` / `install_log`）
-- **会话与聊天控制**：
-  - `GET /api/workspaces`
-  - `GET /api/agents?workspaceId=...`
-  - `POST /api/agents`
-  - `GET /api/agents/:id` / `DELETE /api/agents/:id`
-  - `GET /api/agents/:id/timeline?limit=120`
-  - `POST /api/agents/:id/prompt`
-  - `POST /api/agents/:id/stop`
-  - `POST /api/agents/:id/model`
-  - `POST /api/agents/:id/recover`（智能报错一键换线路重试）
-  - `POST /api/agents/:id/permissions/:requestId`（审批放行/拒绝）
-- **CLI 引擎与 API 路由管理**：
-  - `GET /api/hub/snapshot` / `GET /api/hub/composer-options` / `GET /api/hub/presets` / `GET /api/hub/catalog`
-  - `POST /api/hub/routes` / `POST /api/hub/routes/:id/activate` / `POST /api/hub/routes/:id/test` / `DELETE /api/hub/routes/:id`
-  - `POST /api/hub/engines/:id/install` / `POST /api/hub/engines/:id/bind` / `POST /api/hub/engines/:id/login`
-  - `POST /api/hub/login-input` / `POST /api/hub/login-cancel`
-  - `POST /api/hub/sync` / `POST /api/hub/prompt`
-
----
-
-## 4. P2 任务：自建原生 E2EE 中继（替代 `relay.paseo.sh:443`）
-
-- 仓库内置完整中继源码：`packages/relay/`（支持 Node / Docker / Cloudflare Workers）。
-- 原生 App 与桌面端之间使用 Noise NK 端到端加密二进制帧，服务端仅按 `serverId` 撮合转发。
-- 部署后开放 `wss://relay.your-domain.cn:443`，无需编写业务代码。
-
----
-
-## 5. 服务端上线后：客户端一键切换清单
-
-服务端部署拿到公网域名后，按此表修改即可全线切公网（**零业务代码重构**）：
-
-| 端                               | 配置位置 / 文件                                                                | 修改项                                                                                                                                            |
-| -------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **桌面端（配对码）**             | 设置 → 引擎与模型中枢 / `plugins/cn-engine-hub/server/pair-code-service.ts`    | 填 `pairCodeServiceUrl` 或设环境变量 `LMP_PAIR_CODE_SERVICE_URL=https://api.your-domain.cn`                                                       |
-| **原生 Android / iOS（配对码）** | `packages/app/src/hosts/pair-code-client.ts`                                   | 改 `DEFAULT_PRODUCTION_PAIR_CODE_URL = "https://api.your-domain.cn"`，或编译 APK 时设 `EXPO_PUBLIC_LMP_PAIR_SERVICE_URL`                          |
-| **微信小程序（配对码 & 中继）**  | `packages/miniprogram/utils/lmp-client.js` & `project.config.json`             | 改 `DEFAULT_PAIR_CODE_SERVICE_URL = "https://api.your-domain.cn"`；`project.config.json` 填正式 `appid` 并置 `urlCheck: true`；微信后台加合法域名 |
-| **桌面端（小程序中继）**         | 设置 → 引擎与模型中枢 / `plugins/cn-engine-hub/server/mobile-relay-adapter.ts` | 选「公网反代域名」填 `mobilePublicUrl`，或选「自建出站中继」填 `mobileRelayServerUrl` 并补全 `OutboundWssRelayAdapter`                            |
-| **桌面端（原生 E2EE 中继）**     | `packages/server/src/server/config.ts`                                         | 改 `DEFAULT_RELAY_ENDPOINT` 或注入 `PASEO_RELAY_ENDPOINT=relay.your-domain.cn:443`                                                                |
-
----
-
-## 6. 服务端自测与验收脚本（上线前必跑）
-
-以部署地址 `BASE=https://api.your-domain.cn`（本地参考服务可用 `node docs/pair-code-server-reference.mjs`，`BASE=http://127.0.0.1:8787`）为例：
-
-```bash
-BASE="http://127.0.0.1:8787"
-
-# 1. 健康检查（期望 200）
-curl -i "$BASE/health"
-
-# 2. 桌面端发码（期望 201，返回 6 位 code + revokeSecret）
-RESP=$(curl -s -X POST "$BASE/v1/pair-codes" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "version": 1,
-    "hostName": "Test-PC",
-    "serverId": "srv_demo",
-    "nativeOfferUrl": "https://app.paseo.sh/#offer=eyJ2IjoyfQ",
-    "nativeDirectEndpoints": ["127.0.0.1:6788"],
-    "miniProgram": { "url": "https://relay.your-domain.cn/h/demo", "token": "lmp_demo" },
-    "ttlSeconds": 300
-  }')
-echo "$RESP"
-
-# 3. 手机端首次兑换（期望 200，返回完整载荷）
-CODE="<替换上面返回的6位code>"
-curl -i "$BASE/v1/pair-codes/$CODE?client=native"
-
-# 4. 二次重复兑换同一码（期望 410 CODE_CONSUMED）
-curl -i "$BASE/v1/pair-codes/$CODE"
-
-# 5. 非法格式（期望 400 INVALID_CODE）与不存在码（期望 404 CODE_NOT_FOUND）
-curl -i "$BASE/v1/pair-codes/abc"
-curl -i "$BASE/v1/pair-codes/999999"
-
-# 6. 连续请求 10 次错误码（期望触发 429 RATE_LIMITED）
-for i in $(seq 1 10); do
-  curl -s -o /dev/null -w "%{http_code}\n" "$BASE/v1/pair-codes/000000"
-done
-
-# 7. 发新码并校验 DELETE 撤销（期望 200，随后 GET 返回 404）
-```
-
-> 更多中继部署细节、Nginx 反代模板与背景说明请配套查阅 `docs/SERVER_RELAY_HANDOFF.md` 与 `docs/pair-code-server-reference.mjs`。
+> 更多背景资料可参考 `packages/accounts/README.md` 与 `docs/SERVER_RELAY_HANDOFF.md`。

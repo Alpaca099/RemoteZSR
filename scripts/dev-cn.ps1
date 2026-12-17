@@ -1,4 +1,12 @@
+param(
+    [switch]$CloudLogin
+)
+
 $ErrorActionPreference = "Stop"
+
+if ($CloudLogin) {
+    $env:LMP_DEV_ACCOUNT = "1"
+}
 
 # Auto-refresh Machine + User PATH so recently installed CLIs (e.g. agy.exe) are always found
 $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")

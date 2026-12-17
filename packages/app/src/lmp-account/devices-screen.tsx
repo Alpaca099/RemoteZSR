@@ -1,0 +1,767 @@
+import { useCallback, useEffect, useRef } from "react";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useRouter } from "expo-router";
+import { FormTextInput } from "@/components/ui/form-field";
+import { PressHighlight } from "@/components/ui/press-highlight";
+import { useHosts } from "@/runtime/host-runtime";
+import { buildNewWorkspaceRoute } from "@/utils/host-routes";
+import type { Computer, Device } from "./api";
+import { AccountActionButton } from "./auth-screens";
+import { useLmpAccount, type LmpAccountContextValue } from "./context";
+import { SciFiBackdrop, StatusPill, TechCard } from "./sci-fi-backdrop";
+
+function formatDeviceKind(kind?: string): string {
+  if (kind === "desktop") return "电脑端";
+  if (kind === "mobile") return "控制端";
+  return "旧设备";
+}
+
+function resolveComputerPill(
+  isActive: boolean,
+  online: boolean,
+): { label: string; tone: "online" | "accent" | "neutral" } {
+  if (isActive) return { label: "已加密连接", tone: "online" };
+  if (online) return { label: "在线", tone: "accent" };
+  return { label: "离线", tone: "neutral" };
+}
+
+function resolveHeroStatusLabel(account: LmpAccountContextValue): string {
+  if (account.mode === "desktop") {
+    return account.sharing ? "远控共享在线" : "远控共享已暂停";
+  }
+  return account.isConnected ? "已加密连入电脑" : "待连接电脑";
+}
+
+function ComputerCard({
+  computer,
+  selected,
+  connected,
+  pending,
+  onSelect,
+  onEnterWorkspace,
+  onDisconnect,
+}: {
+  computer: Computer;
+  selected: boolean;
+  connected: boolean;
+  pending: boolean;
+  onSelect: (c: Computer) => void;
+  onEnterWorkspace: () => void;
+  onDisconnect: () => void;
+}) {
+  const handleConnect = useCallback(() => onSelect(computer), [computer, onSelect]);
+  const isActive = selected && connected;
+  const pill = resolveComputerPill(isActive, computer.online);
+
+  return (
+    <View style={[s.itemCard, isActive && s.itemCardActive]}>
+      <View style={s.itemHeader}>
+        <View style={s.itemTitleRow}>
+          <View style={[s.statusDot, computer.online ? s.dotOnline : s.dotOffline]} />
+          <Text style={s.itemTitle} numberOfLines={1}>
+            {computer.label}
+          </Text>
+        </View>
+        <StatusPill label={pill.label} tone={pill.tone} />
+      </View>
+      <View style={s.itemActions}>
+        {isActive ? (
+          <>
+            <AccountActionButton
+              label="进入电脑工作区"
+              disabled={pending}
+              onPress={onEnterWorkspace}
+              compact
+            />
+            <AccountActionButton
+              label="断开连接"
+              disabled={pending}
+              onPress={onDisconnect}
+              variant="secondary"
+              compact
+            />
+          </>
+        ) : (
+          <AccountActionButton
+            label={computer.online ? "一键连接并控制此电脑" : "等待电脑上线"}
+            disabled={!computer.online || pending}
+            onPress={handleConnect}
+            compact
+          />
+        )}
+      </View>
+    </View>
+  );
+}
+
+function BoundDeviceCard({
+  device,
+  pending,
+  removing,
+  pin,
+  onChangePin,
+  onStartRemove,
+  onConfirmRemove,
+  onCancelRemove,
+}: {
+  device: Device;
+  pending: boolean;
+  removing: boolean;
+  pin: string;
+  onChangePin: (v: string) => void;
+  onStartRemove: (d: Device) => void;
+  onConfirmRemove: () => void;
+  onCancelRemove: () => void;
+}) {
+  const handleRemove = useCallback(() => onStartRemove(device), [device, onStartRemove]);
+
+  return (
+    <View style={[s.itemCard, device.current && s.itemCardCurrent]}>
+      <View style={s.itemHeader}>
+        <View style={s.itemMetaBlock}>
+          <View style={s.itemTitleRow}>
+            <View style={[s.statusDot, device.online ? s.dotOnline : s.dotOffline]} />
+            <Text style={s.itemTitle} numberOfLines={1}>
+              {device.label}
+            </Text>
+          </View>
+          <Text style={s.itemSub}>
+            {formatDeviceKind(device.kind)}
+            {device.current ? " · 本机" : ""} · {device.online ? "在线" : "离线"} ·{" "}
+            {new Date(device.seen).toLocaleString()}
+          </Text>
+        </View>
+        <AccountActionButton
+          label="解绑"
+          disabled={pending}
+          onPress={handleRemove}
+          variant="ghost"
+          compact
+        />
+      </View>
+
+      {removing ? (
+        <View style={s.unbindInline}>
+          <Text style={s.unbindHint}>请输入发送到账号邮箱的 6 位解绑验证码：</Text>
+          <View style={s.otpRow}>
+            <View style={s.otpInputWrap}>
+              <FormTextInput
+                style={s.input}
+                initialValue=""
+                placeholder="6 位验证码"
+                placeholderTextColor="#756C65"
+                keyboardType="number-pad"
+                maxLength={6}
+                onChangeText={onChangePin}
+              />
+            </View>
+            <AccountActionButton
+              label="确认解绑"
+              disabled={pending || pin.length !== 6}
+              onPress={onConfirmRemove}
+              variant="danger"
+              compact
+            />
+            <AccountActionButton label="取消" onPress={onCancelRemove} variant="ghost" compact />
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const SWITCH_ON = { checked: true } as const;
+const SWITCH_OFF = { checked: false } as const;
+
+function DesktopSharingSection({ account }: { account: LmpAccountContextValue }) {
+  const handleToggle = useCallback(() => {
+    account.setSharing?.(!account.sharing);
+  }, [account]);
+
+  return (
+    <TechCard style={s.sectionCard}>
+      <View style={s.sectionHead}>
+        <View style={s.sectionHeadText}>
+          <Text style={s.sectionKicker}>HOST NODE // DESKTOP</Text>
+          <Text style={s.sectionTitle}>同账号远程控制</Text>
+          <Text style={s.sectionDesc}>
+            开启后，使用同一邮箱登录的网页版或手机端将自动发现这台电脑并建立端到端加密连接。
+          </Text>
+        </View>
+        <PressHighlight
+          accessibilityRole="switch"
+          accessibilityState={account.sharing ? SWITCH_ON : SWITCH_OFF}
+          disabled={account.pending}
+          onPress={handleToggle}
+          style={[s.switchTrack, account.sharing && s.switchTrackOn, account.pending && s.dim]}
+        >
+          <View style={[s.switchThumb, account.sharing && s.switchThumbOn]} />
+        </PressHighlight>
+      </View>
+
+      <View style={s.telemetryGrid}>
+        <View style={s.telemetryCell}>
+          <Text style={s.telemetryLabel}>本机名称</Text>
+          <Text style={s.telemetryValue}>{account.deviceLabel || "我的电脑"}</Text>
+        </View>
+        <View style={s.telemetryCell}>
+          <Text style={s.telemetryLabel}>加密中继</Text>
+          <Text style={s.telemetryValue}>{account.relayEndpoint}</Text>
+        </View>
+        <View style={s.telemetryCell}>
+          <Text style={s.telemetryLabel}>共享状态</Text>
+          <Text style={[s.telemetryValue, account.sharing && s.telemetryAccent]}>
+            {account.sharing ? "已开启 · 同账号可直连" : "已关闭"}
+          </Text>
+        </View>
+      </View>
+
+      {!!account.healthText && <Text style={s.subtleMeta}>{account.healthText}</Text>}
+    </TechCard>
+  );
+}
+
+function RemoteComputersSection({
+  account,
+  onSelectAndEnter,
+  onEnterWorkspace,
+}: {
+  account: LmpAccountContextValue;
+  onSelectAndEnter: (computer: Computer) => void;
+  onEnterWorkspace: () => void;
+}) {
+  const handleDisconnect = useCallback(() => account.disconnectComputer?.(), [account]);
+
+  return (
+    <TechCard style={s.sectionCard}>
+      <View style={s.sectionHead}>
+        <View style={s.sectionHeadText}>
+          <Text style={s.sectionKicker}>REMOTE TARGETS // E2EE</Text>
+          <Text style={s.sectionTitle}>我的在线电脑</Text>
+          <Text style={s.sectionDesc}>
+            同一邮箱下开启远程共享的电脑会直接出现在这里，点击即可进入工作区。
+          </Text>
+        </View>
+        <View style={s.inlineActions}>
+          {account.diagnose ? (
+            <AccountActionButton
+              label="连接诊断"
+              disabled={account.pending}
+              onPress={account.diagnose}
+              variant="secondary"
+              compact
+            />
+          ) : null}
+        </View>
+      </View>
+
+      {!!account.statusText && <Text style={s.subtleMeta}>{account.statusText}</Text>}
+      {!!account.healthText && <Text style={s.healthLine}>{account.healthText}</Text>}
+      {!!account.diagnosisText && <Text style={s.subtleMeta}>{account.diagnosisText}</Text>}
+
+      {account.computers.length > 0 ? (
+        <View style={s.itemList}>
+          {account.computers.map((c) => (
+            <ComputerCard
+              key={c.id}
+              computer={c}
+              selected={account.selectedComputerId === c.id}
+              connected={account.isConnected}
+              pending={account.pending}
+              onSelect={onSelectAndEnter}
+              onEnterWorkspace={onEnterWorkspace}
+              onDisconnect={handleDisconnect}
+            />
+          ))}
+        </View>
+      ) : (
+        <View style={s.emptyBox}>
+          <Text style={s.emptyTitle}>暂未检测到在线电脑</Text>
+          <Text style={s.emptySub}>
+            请确保你的电脑端 LMP 已登录同一邮箱，并在左上角「设备连接」中打开「同账号远程控制」。
+          </Text>
+        </View>
+      )}
+    </TechCard>
+  );
+}
+
+function DevicesHeroCard({
+  account,
+  isWide,
+  pillLabel,
+  isOnlinePill,
+  canEnterWorkspace,
+  onEnterWorkspace,
+}: {
+  account: LmpAccountContextValue;
+  isWide: boolean;
+  pillLabel: string;
+  isOnlinePill: boolean;
+  canEnterWorkspace: boolean;
+  onEnterWorkspace: () => void;
+}) {
+  return (
+    <TechCard style={s.heroCard}>
+      <View style={[s.heroRow, !isWide && s.heroRowStacked]}>
+        <View style={s.heroMeta}>
+          <Text style={s.sectionKicker}>ACCOUNT & RELAY CONTROL</Text>
+          <Text style={s.heroTitle}>设备连接</Text>
+          <View style={s.heroBadges}>
+            <StatusPill label={account.email || "未登录"} tone="accent" />
+            <StatusPill label={pillLabel} tone={isOnlinePill ? "online" : "neutral"} />
+          </View>
+        </View>
+        <View style={s.heroActions}>
+          {canEnterWorkspace ? (
+            <AccountActionButton
+              label="进入电脑工作区"
+              disabled={account.pending}
+              onPress={onEnterWorkspace}
+              compact
+            />
+          ) : null}
+          <AccountActionButton
+            label={account.pending ? "同步中…" : "刷新状态"}
+            disabled={account.pending}
+            onPress={account.refreshAll}
+            variant="secondary"
+            compact
+          />
+          <AccountActionButton
+            label="退出登录"
+            disabled={account.pending}
+            onPress={account.logout}
+            variant="ghost"
+            compact
+          />
+        </View>
+      </View>
+      {!!account.error && (
+        <View style={s.errorBanner}>
+          <Text style={s.errorText}>{account.error}</Text>
+        </View>
+      )}
+    </TechCard>
+  );
+}
+
+export function DevicesScreen() {
+  const account = useLmpAccount();
+  const router = useRouter();
+  const hosts = useHosts();
+  const { width } = useWindowDimensions();
+  const isWide = width >= 860;
+  const enterAfterConnectRef = useRef(false);
+
+  const activeServerId = account?.serverId || hosts[0]?.serverId || "";
+
+  const handleEnterWorkspace = useCallback(() => {
+    if (!activeServerId) return;
+    router.replace(buildNewWorkspaceRoute({ serverId: activeServerId }));
+  }, [activeServerId, router]);
+
+  const handleSelectAndEnter = useCallback(
+    (computer: Computer) => {
+      enterAfterConnectRef.current = true;
+      account?.selectComputer?.(computer);
+    },
+    [account],
+  );
+
+  useEffect(() => {
+    if (enterAfterConnectRef.current && account?.isConnected && activeServerId) {
+      enterAfterConnectRef.current = false;
+      router.replace(buildNewWorkspaceRoute({ serverId: activeServerId }));
+    }
+  }, [account?.isConnected, activeServerId, router]);
+
+  useEffect(() => {
+    if (account?.enabled && account.signedIn) {
+      account.refreshAll();
+    }
+    // Only refresh once on mount to avoid infinite refresh loops.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (!account || account.mode === "local-dev" || !account.enabled) {
+    return (
+      <View style={s.screen}>
+        <SciFiBackdrop variant="devices" interactive />
+        <ScrollView contentContainerStyle={s.scroll}>
+          <View style={s.inner}>
+            <TechCard style={s.sectionCard}>
+              <Text style={s.sectionKicker}>LOCAL DEV MODE</Text>
+              <Text style={s.heroTitle}>设备连接与云端账号</Text>
+              <Text style={s.sectionDesc}>
+                当前处于本地开发模式（未启用云端账号门禁）。使用打包后的 Windows 客户端 `LMP.exe`
+                或在开发启动时设置环境变量
+                `LMP_DEV_ACCOUNT=1`，即可在此统一管理账号登录、同账号远程控制和已绑定设备。
+              </Text>
+            </TechCard>
+          </View>
+        </ScrollView>
+      </View>
+    );
+  }
+
+  const desktopCount = account.devices.filter((d) => d.kind === "desktop").length;
+  const controllerCount = account.devices.filter((d) => d.kind === "mobile").length;
+  const isOnlinePill = account.mode === "desktop" ? account.sharing : account.isConnected;
+  const pillLabel = resolveHeroStatusLabel(account);
+
+  return (
+    <View style={s.screen}>
+      <SciFiBackdrop variant="devices" interactive />
+      <ScrollView contentContainerStyle={s.scroll}>
+        <View style={s.inner}>
+          <DevicesHeroCard
+            account={account}
+            isWide={isWide}
+            pillLabel={pillLabel}
+            isOnlinePill={isOnlinePill}
+            canEnterWorkspace={
+              account.mode === "remote" && account.isConnected && Boolean(activeServerId)
+            }
+            onEnterWorkspace={handleEnterWorkspace}
+          />
+
+          {account.mode === "desktop" ? (
+            <DesktopSharingSection account={account} />
+          ) : (
+            <RemoteComputersSection
+              account={account}
+              onSelectAndEnter={handleSelectAndEnter}
+              onEnterWorkspace={handleEnterWorkspace}
+            />
+          )}
+
+          <TechCard style={s.sectionCard}>
+            <View style={s.sectionHead}>
+              <View style={s.sectionHeadText}>
+                <Text style={s.sectionKicker}>BOUND SLOTS</Text>
+                <Text style={s.sectionTitle}>
+                  账号已绑定设备（电脑 {desktopCount}/1 · 控制端 {controllerCount}/1）
+                </Text>
+                <Text style={s.sectionDesc}>
+                  登录即自动绑定当前设备并持久记住登录态。需要更换设备时，直接解绑对应旧设备即可。
+                </Text>
+              </View>
+            </View>
+
+            <View style={s.itemList}>
+              {account.devices.map((device) => (
+                <BoundDeviceCard
+                  key={device.id}
+                  device={device}
+                  pending={account.pending}
+                  removing={account.removingDevice?.id === device.id}
+                  pin={account.unbindPin}
+                  onChangePin={account.setUnbindPin}
+                  onStartRemove={account.startRemoveDevice}
+                  onConfirmRemove={account.confirmRemoveDevice}
+                  onCancelRemove={account.cancelRemoveDevice}
+                />
+              ))}
+            </View>
+
+            {account.checkUpdate || account.requestNotifications ? (
+              <View style={s.extraRow}>
+                {account.checkUpdate ? (
+                  <AccountActionButton
+                    label={
+                      account.updateProgress === null
+                        ? "检查客户端更新"
+                        : `正在下载 ${account.updateProgress}%`
+                    }
+                    onPress={account.checkUpdate}
+                    variant="secondary"
+                    compact
+                  />
+                ) : null}
+                {account.requestNotifications ? (
+                  <AccountActionButton
+                    label="开启任务通知"
+                    onPress={account.requestNotifications}
+                    variant="secondary"
+                    compact
+                  />
+                ) : null}
+              </View>
+            ) : null}
+          </TechCard>
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: "#141211",
+  },
+  scroll: {
+    flexGrow: 1,
+    paddingHorizontal: 28,
+    paddingVertical: 28,
+  },
+  inner: {
+    width: "100%",
+    maxWidth: 940,
+    alignSelf: "center",
+    gap: 18,
+  },
+  heroCard: {
+    padding: 24,
+    gap: 14,
+  },
+  heroRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 16,
+  },
+  heroRowStacked: {
+    flexDirection: "column",
+    alignItems: "flex-start",
+  },
+  heroMeta: {
+    gap: 8,
+    flex: 1,
+  },
+  heroTitle: {
+    color: "#F7F2ED",
+    fontSize: 24,
+    fontWeight: "700",
+  },
+  heroBadges: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  heroActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  sectionCard: {
+    padding: 24,
+    gap: 16,
+  },
+  sectionHead: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 16,
+  },
+  sectionHeadText: {
+    flex: 1,
+    gap: 5,
+  },
+  sectionKicker: {
+    color: "#D97757",
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 1.8,
+  },
+  sectionTitle: {
+    color: "#F4EFEA",
+    fontSize: 17,
+    fontWeight: "700",
+  },
+  sectionDesc: {
+    color: "#9E948C",
+    fontSize: 13.5,
+    lineHeight: 20,
+  },
+  inlineActions: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  switchTrack: {
+    width: 52,
+    height: 30,
+    borderRadius: 999,
+    backgroundColor: "#2C2623",
+    borderWidth: 1,
+    borderColor: "#433A34",
+    padding: 3,
+    justifyContent: "center",
+  },
+  switchTrackOn: {
+    backgroundColor: "rgba(217, 119, 87, 0.28)",
+    borderColor: "#D97757",
+  },
+  switchThumb: {
+    width: 22,
+    height: 22,
+    borderRadius: 999,
+    backgroundColor: "#8A8078",
+    alignSelf: "flex-start",
+  },
+  switchThumbOn: {
+    backgroundColor: "#D97757",
+    alignSelf: "flex-end",
+  },
+  dim: {
+    opacity: 0.48,
+  },
+  telemetryGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+  },
+  telemetryCell: {
+    flexGrow: 1,
+    minWidth: 180,
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: "#141211",
+    borderWidth: 1,
+    borderColor: "#2D2723",
+    gap: 4,
+  },
+  telemetryLabel: {
+    color: "#877E76",
+    fontSize: 12,
+  },
+  telemetryValue: {
+    color: "#EFE8E2",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  telemetryAccent: {
+    color: "#9DE2B7",
+  },
+  itemList: {
+    gap: 10,
+  },
+  itemCard: {
+    padding: 15,
+    borderRadius: 12,
+    backgroundColor: "#141211",
+    borderWidth: 1,
+    borderColor: "#2D2723",
+    gap: 12,
+  },
+  itemCardActive: {
+    borderColor: "rgba(99, 199, 137, 0.45)",
+  },
+  itemCardCurrent: {
+    borderColor: "rgba(217, 119, 87, 0.4)",
+  },
+  itemHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  itemMetaBlock: {
+    flex: 1,
+    gap: 4,
+  },
+  itemTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 999,
+  },
+  dotOnline: {
+    backgroundColor: "#63C789",
+  },
+  dotOffline: {
+    backgroundColor: "#6A625B",
+  },
+  itemTitle: {
+    color: "#F4EFEA",
+    fontSize: 14.5,
+    fontWeight: "600",
+    flexShrink: 1,
+  },
+  itemSub: {
+    color: "#8F857D",
+    fontSize: 12.5,
+  },
+  itemActions: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  unbindInline: {
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#2A2420",
+    gap: 8,
+  },
+  unbindHint: {
+    color: "#D9B9A8",
+    fontSize: 12.5,
+  },
+  otpRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  otpInputWrap: {
+    flex: 1,
+  },
+  input: {
+    backgroundColor: "#1C1917",
+    color: "#F7F2ED",
+    borderRadius: 9,
+    borderColor: "#3B3430",
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  emptyBox: {
+    padding: 20,
+    borderRadius: 12,
+    backgroundColor: "#141211",
+    borderWidth: 1,
+    borderColor: "#2C2622",
+    gap: 6,
+  },
+  emptyTitle: {
+    color: "#E8DFD8",
+    fontSize: 14.5,
+    fontWeight: "600",
+  },
+  emptySub: {
+    color: "#948A82",
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  subtleMeta: {
+    color: "#948A82",
+    fontSize: 13,
+  },
+  healthLine: {
+    color: "#9DE2B7",
+    fontSize: 13,
+    fontWeight: "500",
+  },
+  errorBanner: {
+    backgroundColor: "rgba(217, 119, 87, 0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(217, 119, 87, 0.35)",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  errorText: {
+    color: "#F2A586",
+    fontSize: 13,
+  },
+  extraRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    paddingTop: 4,
+  },
+});

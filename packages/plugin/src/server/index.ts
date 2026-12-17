@@ -6,6 +6,7 @@ export type {
   UsageDetail,
 } from "./usage.js";
 export type {
+  PaseoApi,
   PluginHandlerContext,
   PluginServerContext,
   PluginServerContribution,

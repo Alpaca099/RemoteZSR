@@ -1,5 +1,4 @@
-import type { PaseoApi } from "@getpaseo/client";
-import type { PluginServerContext } from "@getpaseo/plugin/server";
+import type { PaseoApi, PluginServerContext } from "@getpaseo/plugin/server";
 import {
   COMPOSER_ROUTE_META_KEY,
   ENGINE_CATALOG,

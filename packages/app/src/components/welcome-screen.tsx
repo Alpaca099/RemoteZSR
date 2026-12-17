@@ -19,6 +19,8 @@ import { PaseoLogo } from "@/components/icons/paseo-logo";
 import { isFdroidBuild } from "@/constants/build-profile";
 import { isWeb } from "@/constants/platform";
 import { isElectronRuntime } from "@/desktop/host";
+import { useLmpAccount } from "@/lmp-account/context";
+import { DevicesScreen } from "@/lmp-account/devices-screen";
 
 interface WelcomeAction {
   key: "scan-qr" | "direct-connection" | "remote-ssh" | "paste-pairing-link";
@@ -155,7 +157,28 @@ function useAnyHostOnline(serverIds: string[]): string | null {
   );
 }
 
+function RemoteAccountWelcomeScreen() {
+  const router = useRouter();
+  const hosts = useHosts();
+  const anyOnlineServerId = useAnyHostOnline(hosts.map((h) => h.serverId));
+
+  useEffect(() => {
+    if (!anyOnlineServerId) return;
+    router.replace(buildNewWorkspaceRoute({ serverId: anyOnlineServerId }));
+  }, [anyOnlineServerId, router]);
+
+  return <DevicesScreen />;
+}
+
 export function WelcomeScreen() {
+  const account = useLmpAccount();
+  if (account?.mode === "remote") {
+    return <RemoteAccountWelcomeScreen />;
+  }
+  return <LegacyWelcomeScreen />;
+}
+
+function LegacyWelcomeScreen() {
   const { theme } = useUnistyles();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();

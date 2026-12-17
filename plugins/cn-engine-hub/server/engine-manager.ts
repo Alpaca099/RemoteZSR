@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { PaseoApi } from "@getpaseo/client";
 import {
   execCommand,
   spawnProcess,
+  type PaseoApi,
   type PluginTerminalCreateRequest,
 } from "@getpaseo/plugin/server";
 import {
