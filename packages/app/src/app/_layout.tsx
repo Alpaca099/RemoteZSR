@@ -1,4 +1,5 @@
 import { useHardwareKeyboardPresent } from "@/keyboard";
+import { AndroidAccountGate } from "@/lmp-account/gate";
 import { LaunchScreen, useNativeSplashLaunchCommit } from "@/native-splash";
 import {
   WindowLayoutActionsHost,
@@ -975,15 +976,17 @@ function RootAppTree() {
       onTouchEnd={reportNativeUserActivity}
     >
       <View style={layoutStyles.surfaceFill}>
-        <IconStrokeProvider>
-          <AddHostProvider>
-            <RootProviders>
-              <RuntimeProviders>
-                <AppShell />
-              </RuntimeProviders>
-            </RootProviders>
-          </AddHostProvider>
-        </IconStrokeProvider>
+        <AndroidAccountGate>
+          <IconStrokeProvider>
+            <AddHostProvider>
+              <RootProviders>
+                <RuntimeProviders>
+                  <AppShell />
+                </RuntimeProviders>
+              </RootProviders>
+            </AddHostProvider>
+          </IconStrokeProvider>
+        </AndroidAccountGate>
       </View>
       <LaunchScreen />
     </GestureHandlerRootView>

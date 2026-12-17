@@ -1,4 +1,5 @@
 import { router, usePathname } from "expo-router";
+import { AndroidAccountRow } from "@/lmp-account/gate";
 import { SidebarViewSlot } from "@/plugins/sidebar-view";
 import { useAddHost } from "@/hosts/add-host";
 import type { LucideIcon } from "lucide-react-native";
@@ -887,6 +888,7 @@ export function SidebarFooter({
       <View style={styles.footerContainer} testID="sidebar-footer">
         <SidebarFooterRows onBeforeNavigate={onBeforeNavigate} />
         <LmpAccountRow />
+        <AndroidAccountRow />
         <View style={styles.sidebarFooter} testID="sidebar-footer-bottom-line">
           {isInline("add-project") ? (
             <FooterIconButton
