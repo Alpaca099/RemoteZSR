@@ -223,7 +223,7 @@ for (const tab of featureTabs) {
 
 async function loadRelease(card) {
   const platform = card.dataset.download;
-  const desktop = platform === "windows";
+  const android = platform === "android";
   const base = "/updates/" + platform + "/";
   const link = card.querySelector("a");
   const label = card.querySelector(".release-version");
@@ -237,7 +237,7 @@ async function loadRelease(card) {
   link.classList.add("disabled");
   link.setAttribute("aria-disabled", "true");
   try {
-    const result = await fetch(base + (desktop ? "latest.yml" : "latest.json"), {
+    const result = await fetch(base + (android ? "latest.json" : "latest.yml"), {
       cache: "no-store",
       signal: AbortSignal.timeout(15000),
     });
@@ -247,9 +247,12 @@ async function loadRelease(card) {
     }
     if (!result.ok) throw new Error();
     const { version, path, files, sha256, releaseNotes } = await result.json();
-    const expected = desktop
-      ? "LMP-Setup-" + version + "-x64.exe"
-      : "LMP-Beta-" + version + "-arm64.apk";
+    const expected =
+      platform === "windows"
+        ? "LMP-Setup-" + version + "-x64.exe"
+        : platform === "windows-arm64"
+          ? "LMP-Setup-" + version + "-arm64.exe"
+          : "LMP-Beta-" + version + "-arm64.apk";
     const size = files?.[0]?.size;
     if (
       typeof version !== "string" ||

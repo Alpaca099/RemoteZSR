@@ -5,6 +5,8 @@ import {pipeline} from "node:stream/promises";
 const hash=s=>createHash("sha256").update(s).digest("hex");
 const valid=v=>typeof v==="string"&&/^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.test(v);
 const number=v=>v.split(".").reduce((n,x)=>1000*n+Number(x),0);
+const platforms=["windows","windows-arm64","android"];
+const isAndroid=p=>p==="android";
 function check(ok,status=400){if(!ok)throw Object.assign(Error("release"),{status})}
 function digestFile(file) {
   const fd=openSync(file,"r"),buffer=Buffer.allocUnsafe(1024*1024),digest=createHash("sha256");
@@ -35,7 +37,7 @@ export function releases(db,path){
  }
  function record(req,u,control,fail){
    const p=req.headers["x-lmp-platform"],v=req.headers["x-lmp-version"];
-   if(!["windows","android"].includes(p)||!valid(v))return;
+   if(!platforms.includes(p)||!valid(v))return;
    const prev=one("SELECT * FROM app_versions WHERE uid=? AND platform=?",u.id,p);
    if(!prev||prev.version!==v||Date.now()-prev.seen>300000)
      run("INSERT INTO app_versions VALUES(?,?,?,?,?) ON CONFLICT(uid,platform) DO UPDATE SET version=excluded.version,seen=excluded.seen,previous=excluded.previous",u.id,p,v,Date.now(),prev?.version===v?prev.previous:prev?.version||"");
@@ -49,8 +51,8 @@ export function releases(db,path){
  function serve(req,res){
    const [,prefix,platform,name,...extra]=req.url.split("?")[0].split("/");
    const end=status=>{res.statusCode=status;res.end()};
-   if(extra.length||prefix!=="updates"||!["windows","android"].includes(platform)||!["HEAD","GET"].includes(req.method))return end(404);
-   if(name===(platform==="windows"?"latest.yml":"latest.json")){
+   if(extra.length||prefix!=="updates"||!platforms.includes(platform)||!["HEAD","GET"].includes(req.method))return end(404);
+   if(name===(isAndroid(platform)?"latest.json":"latest.yml")){
      const h=req.headers["x-lmp-audience"]||"";
      const r=pick(platform,/^[a-f0-9]{64}$/.test(h)?h:"");
      if(!r)return end(404);
@@ -71,7 +73,7 @@ export function releases(db,path){
      res.setHeader("Content-Range","bytes "+start+"-"+endByte+"/"+r.bytes);
    }
    res.setHeader("Accept-Ranges","bytes");
-   res.setHeader("Content-Type",platform==="android"?"application/vnd.android.package-archive":"application/octet-stream");
+   res.setHeader("Content-Type",isAndroid(platform)?"application/vnd.android.package-archive":"application/octet-stream");
    res.setHeader("Content-Disposition",'attachment; filename="'+r.name+'"');
    res.setHeader("Content-Length",endByte-start+1);
    if(req.method==="HEAD")return res.end();
@@ -80,10 +82,10 @@ export function releases(db,path){
  }
  async function upload(req){
    const platform=req.headers["x-platform"],version=req.headers["x-version"];
-   check(["windows","android"].includes(platform)&&valid(version));
+   check(platforms.includes(platform)&&valid(version));
    const bytes=Number(req.headers["content-length"]);
    check(Number.isInteger(bytes)&&bytes>1024*1024&&bytes<=524288000,413);
-   const id=randomUUID(),name=platform==="windows"?"LMP-Setup-"+version+"-x64.exe":"LMP-Beta-"+version+"-arm64.apk";
+   const id=randomUUID(),name=platform==="windows"?"LMP-Setup-"+version+"-x64.exe":platform==="windows-arm64"?"LMP-Setup-"+version+"-arm64.exe":"LMP-Beta-"+version+"-arm64.apk";
    check(!one("SELECT id FROM releases WHERE name=?",name),409);
    mkdirSync(dir,{recursive:true,mode:0o700});
    const file=join(dir,id),h=createHash("sha256"),s=createHash("sha512");
@@ -93,7 +95,7 @@ export function releases(db,path){
        if(magic.length<4)magic=Buffer.concat([magic,b.subarray(0,4)]);
        h.update(b);s.update(b);yield b;
      }},createWriteStream(file,{flags:"wx",mode:0o600}));
-     check(statSync(file).size===bytes&&magic.toString("hex").startsWith(platform==="windows"?"4d5a":"504b0304"));
+     check(statSync(file).size===bytes&&magic.toString("hex").startsWith(isAndroid(platform)?"504b0304":"4d5a"));
      const sha256=h.digest("hex");
      check(sha256===req.headers["x-sha256"]);
      approved(name,sha256);

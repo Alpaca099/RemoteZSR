@@ -190,7 +190,7 @@ listen(el("copyInvite"),"click",()=>navigator.clipboard.writeText(el("invitation
 for(const [id,step] of [["older",-25],["newer",25],["refreshInvite",0]])listen(el(id),"click",()=>{offset=Math.max(0,offset+step);showInvites().catch(report)});
 showInvites().catch(report);
 
-const platformName=p=>p==="windows"?"Windows":"Android";
+const platformName=p=>p==="windows"?"Windows":p==="windows-arm64"?"Windows ARM64":"Android";
 async function refreshVersions(){
   const sequence=++versionSequence;
   const {rows,stats}=await api("releases");
@@ -238,8 +238,8 @@ let uploadRequest=null,uploadCancelled=false;
 listen(el("cancelUpload"),"click",()=>{uploadCancelled=true;uploadRequest?.abort()});
 listen(el("upload"),"click",async()=>{
   const file=el("binary").files[0],status=el("uploadStatus");
-  const match=/^LMP-(Setup|Beta)-(\d+\.\d+\.\d+)-(x64\.exe|arm64\.apk)$/.exec(file?.name||"");
-  if(!match||((match[1]==="Setup")!==(match[3]==="x64.exe"))||file.size>524288000){status.textContent="请核对文件名和大小（最大 500 MiB）。";return}
+  const match=/^LMP-(Setup|Beta)-(\d+\.\d+\.\d+)-(x64\.exe|arm64\.exe|arm64\.apk)$/.exec(file?.name||"");
+  if(!match||(match[1]==="Setup"&&match[3]==="arm64.apk")||(match[1]==="Beta"&&match[3]!=="arm64.apk")||file.size>524288000){status.textContent="请核对文件名和大小（最大 500 MiB）。";return}
   el("upload").disabled=true;el("cancelUpload").disabled=false;uploadCancelled=false;
   try{
     status.textContent="计算 SHA-256…";
@@ -248,7 +248,7 @@ listen(el("upload"),"click",async()=>{
     const sha=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,"0")).join("");
     await new Promise((resolve,reject)=>{
       const xhr=new XMLHttpRequest();uploadRequest=xhr;xhr.timeout=1800000;xhr.open("POST","/upload");
-      for(const [k,v] of Object.entries({"X-LMP-Ops":"1","Content-Type":"application/octet-stream","X-Version":match[2],"X-Platform":match[1]==="Setup"?"windows":"android","X-Sha256":sha}))xhr.setRequestHeader(k,v);
+      for(const [k,v] of Object.entries({"X-LMP-Ops":"1","Content-Type":"application/octet-stream","X-Version":match[2],"X-Platform":match[1]==="Beta"?"android":match[3]==="x64.exe"?"windows":"windows-arm64","X-Sha256":sha}))xhr.setRequestHeader(k,v);
       listen(xhr.upload,"progress",e=>status.textContent="上传中 "+Math.floor(e.loaded/file.size*100)+"%");
       listen(xhr,"error",()=>reject(Error("上传连接中断，请刷新版本列表确认草稿状态。")));
       listen(xhr,"timeout",()=>reject(Error("上传超时，请刷新版本列表核对后重试。")));

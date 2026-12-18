@@ -12,7 +12,7 @@ nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}nav button{background:#e1e
 <main><h1>运营管理</h1><nav aria-label="后台导航"><button data-tab="overview">数据概览</button><button data-tab="users">用户设备</button><button data-tab="invites">内测邀请</button><button data-tab="versions">版本发布</button><button data-tab="audit">操作日志</button><button data-tab="system">系统状态</button></nav><p id="notice" role="status" aria-live="polite"></p><section data-panel="overview"><h2>数据概览</h2><button id="refreshOverview">刷新概览</button><div id="stats"></div></section>
 <section data-panel="system"><h2>系统自检</h2><div class="row"><button id="refreshHealth">运行自检</button><span id="healthStatus" role="status">尚未运行</span></div><div id="healthDetails"></div><small>数据库完整性检查可能需要几秒钟，结果不会显示数据库路径或任何密钥。近期上报按近 30 天、每个账号每个平台统计。</small><h2>数据库备份</h2><button id="refreshBackup">刷新备份状态</button><p id="backupStatus" role="status"></p><small>每日自动备份，保留 14 份。每份备份均复制到独立临时库并验证完整性与外键。</small></section>
 <section data-panel="versions"><h2>版本发布</h2>
-<small>选择 LMP-Setup-版本-x64.exe 或 LMP-Beta-版本-arm64.apk。请核实包内版本和签名，上传校验后再发布。</small>
+<small>选择 LMP-Setup-版本-x64.exe、LMP-Setup-版本-arm64.exe 或 LMP-Beta-版本-arm64.apk。请核实包内版本和签名，上传校验后再发布。</small>
 <div class="row"><input type="file" id="binary" accept=".apk,.exe"><button id="upload">上传草稿</button><button id="cancelUpload" disabled>取消上传</button><button id="reloadVersions">刷新</button></div>
 <p id="uploadStatus" role="status"></p>
 <div class="row"><select id="candidate"></select><input id="audience" type="email" placeholder="指定已注册邮箱，留空不限"><label>灰度比例 <input type="number" id="percent" min="1" max="100" value="100" style="width:80px"> %</label></div>
