@@ -17,6 +17,17 @@ export function operations(path, port = 3114) {
   const run = (sql, ...args) => db.prepare(sql).run(...args);
   one("SELECT id FROM bound_devices LIMIT 1");
   db.exec("CREATE TABLE IF NOT EXISTS ops_invite_notes(id TEXT PRIMARY KEY,note TEXT NOT NULL)");
+  db.exec(`CREATE TABLE IF NOT EXISTS announcements(
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    level TEXT NOT NULL DEFAULT 'info',
+    pinned INTEGER NOT NULL DEFAULT 0,
+    published INTEGER NOT NULL DEFAULT 0,
+    created INTEGER NOT NULL,
+    updated INTEGER NOT NULL,
+    expires INTEGER NOT NULL DEFAULT 0
+  )`);
   const auditTypes = new Set([
     "disable",
     "enable",
@@ -27,6 +38,8 @@ export function operations(path, port = 3114) {
     "cancelInvite",
     "publishRelease",
     "withdrawRelease",
+    "saveAnnouncement",
+    "deleteAnnouncement",
   ]);
   function audit({ type = "", uid = "", from = 0, to = 8640000000000000, before = 0, limit = 30 }) {
     check((type === "" || auditTypes.has(type)) && typeof uid === "string" && uid.length <= 36);
@@ -304,12 +317,103 @@ export function operations(path, port = 3114) {
       throw e;
     }
   }
+  function announcements({
+    action,
+    id,
+    title,
+    body,
+    level = "info",
+    pinned = false,
+    published = false,
+    expires = 0,
+  }) {
+    if (action === "announcements")
+      return {
+        rows: all(
+          "SELECT id,title,body,level,pinned,published,created,updated,expires FROM announcements ORDER BY pinned DESC,updated DESC",
+        ),
+        now: Date.now(),
+      };
+    if (action === "deleteAnnouncement") {
+      check(typeof id === "string" && id.length === 36);
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        check(run("DELETE FROM announcements WHERE id=?", id).changes === 1, 404);
+        run(
+          "INSERT INTO audit(at,uid,event) VALUES(?,?,?)",
+          Date.now(),
+          id,
+          "ops deleteAnnouncement",
+        );
+        db.exec("COMMIT");
+        return { ok: true };
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    }
+    check(action === "saveAnnouncement");
+    check(typeof title === "string" && title.trim().length >= 1 && title.trim().length <= 120);
+    check(typeof body === "string" && body.trim().length >= 1 && body.trim().length <= 4000);
+    check(["info", "warning", "important"].includes(level));
+    check(typeof pinned === "boolean" && typeof published === "boolean");
+    check(Number.isSafeInteger(expires) && expires >= 0);
+    const now = Date.now();
+    const cleanTitle = title.trim();
+    const cleanBody = body.trim();
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (id === undefined || id === null || id === "") {
+        id = randomUUID();
+        run(
+          "INSERT INTO announcements(id,title,body,level,pinned,published,created,updated,expires) VALUES(?,?,?,?,?,?,?,?,?)",
+          id,
+          cleanTitle,
+          cleanBody,
+          level,
+          Number(pinned),
+          Number(published),
+          now,
+          now,
+          expires,
+        );
+      } else {
+        check(typeof id === "string" && id.length === 36);
+        check(one("SELECT id FROM announcements WHERE id=?", id), 404);
+        run(
+          "UPDATE announcements SET title=?,body=?,level=?,pinned=?,published=?,updated=?,expires=? WHERE id=?",
+          cleanTitle,
+          cleanBody,
+          level,
+          Number(pinned),
+          Number(published),
+          now,
+          expires,
+          id,
+        );
+      }
+      run(
+        "INSERT INTO audit(at,uid,event) VALUES(?,?,?)",
+        now,
+        id,
+        "ops saveAnnouncement " + cleanTitle.slice(0, 60),
+      );
+      db.exec("COMMIT");
+      return { ok: true, id };
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  }
   const release = releases(db, path);
   function dispatch(data) {
     const handlers = {
       audit: () => audit(data),
       backupStatus,
       health,
+      announcements: () => announcements(data),
+      saveAnnouncement: () => announcements(data),
+      deleteAnnouncement: () => announcements(data),
       releases: () => release.manage(data),
       publishRelease: () => release.manage(data),
       withdrawRelease: () => release.manage(data),
@@ -358,15 +462,23 @@ export function operations(path, port = 3114) {
       let size = 0;
       for await (const piece of req) {
         size += piece.length;
-        check(size <= 4096, 413);
+        check(size <= 16384, 413);
         chunks.push(piece);
       }
       const data = JSON.parse(Buffer.concat(chunks).toString());
       check(data && typeof data === "object");
       if (
-        !["overview", "invites", "issue", "releases", "health", "audit", "backupStatus"].includes(
-          data.action,
-        )
+        ![
+          "overview",
+          "invites",
+          "issue",
+          "releases",
+          "health",
+          "audit",
+          "backupStatus",
+          "announcements",
+          "saveAnnouncement",
+        ].includes(data.action)
       )
         check(typeof data.id === "string" && data.id.length === 36);
       const result = dispatch(data);

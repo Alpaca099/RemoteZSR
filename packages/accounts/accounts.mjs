@@ -297,6 +297,19 @@ export function accounts(
       get("SELECT 1");
       return { status: "ok" };
     }
+    if (route === "GET /v1/announcements") {
+      try {
+        return {
+          announcements: db
+            .prepare(
+              "SELECT id,title,body,level,pinned,created,updated FROM announcements WHERE published=1 AND (expires=0 OR expires>?) ORDER BY pinned DESC,updated DESC LIMIT 20",
+            )
+            .all(Date.now()),
+        };
+      } catch {
+        return { announcements: [] };
+      }
+    }
 
     const control = /^POST \/v1\/control\/(publish|stop|list|select|release|ready)$/.exec(
       route,

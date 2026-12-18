@@ -217,7 +217,8 @@
     <nav aria-label="后台导航">
       <button data-tab="overview">数据概览</button><button data-tab="users">用户设备</button
       ><button data-tab="invites">内测邀请</button><button data-tab="versions">版本发布</button
-      ><button data-tab="audit">操作日志</button><button data-tab="system">系统状态</button>
+      ><button data-tab="announcements">公告管理</button><button data-tab="audit">操作日志</button
+      ><button data-tab="system">系统状态</button>
     </nav>
     <p id="notice" role="status" aria-live="polite"></p>
     <section data-panel="overview">
@@ -297,6 +298,49 @@
         >到达率统计全量或指定账号发布时，近 30
         天上报过低版本、后来上报本版本的账号占比。首次安装及比例灰度不计。按每个账号每个平台最近上报统计。版本变化人数不等于成功安装次数。</small
       >
+    </section>
+    <section data-panel="announcements">
+      <h2>公告牌</h2>
+      <small>已发布的公告会显示在官网首页公告牌；按置顶和更新时间排序，过期后自动隐藏。</small>
+      <div class="row">
+        <input id="annTitle" placeholder="公告标题" maxlength="120" style="min-width: 240px" />
+        <select id="annLevel">
+          <option value="info">普通</option>
+          <option value="warning">提醒</option>
+          <option value="important">重要</option>
+        </select>
+        <label><input type="checkbox" id="annPinned" /> 置顶</label>
+        <label><input type="checkbox" id="annPublished" checked /> 发布</label>
+      </div>
+      <textarea
+        id="annBody"
+        rows="4"
+        maxlength="4000"
+        style="width: 100%; font: inherit"
+        placeholder="公告内容"
+      ></textarea>
+      <div class="row">
+        <label>过期时间（留空为永久）<input type="datetime-local" id="annExpires" /></label>
+        <button id="saveAnnouncement">保存公告</button>
+        <button id="cancelAnnEdit" disabled>取消编辑</button>
+        <button id="reloadAnnouncements">刷新</button>
+      </div>
+      <p id="announcementStatus" role="status"></p>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>标题</th>
+              <th>级别</th>
+              <th>状态</th>
+              <th>更新时间</th>
+              <th>过期时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="announcements"></tbody>
+        </table>
+      </div>
     </section>
     <section data-panel="invites">
       <h2>内测邀请</h2>

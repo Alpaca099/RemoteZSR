@@ -25,6 +25,8 @@ const actionNames = {
   cancelInvite: "撤销邀请码",
   publishRelease: "发布版本",
   withdrawRelease: "撤回版本",
+  saveAnnouncement: "保存公告",
+  deleteAnnouncement: "删除公告",
 };
 const errors = {
   400: "输入或文件校验未通过，请检查内容。",
@@ -39,6 +41,7 @@ function buttonUnavailable(id) {
   if (id === "auditPrev") return !auditHistory.length;
   if (id === "auditNext") return !auditNext;
   if (id === "publish") return !el("candidate").value;
+  if (id === "cancelAnnEdit") return !editingAnnouncementId;
   return false;
 }
 function inviteStatus(row) {
@@ -593,9 +596,116 @@ listen(el("upload"), "click", async () => {
 listen(el("reloadVersions"), "click", () => withButton(el("reloadVersions"), refreshVersions));
 refreshVersions().catch(report);
 
+const announcementLevels = { info: "普通", warning: "提醒", important: "重要" };
+let editingAnnouncementId = "";
+function localDateTime(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    d.getFullYear() +
+    "-" +
+    pad(d.getMonth() + 1) +
+    "-" +
+    pad(d.getDate()) +
+    "T" +
+    pad(d.getHours()) +
+    ":" +
+    pad(d.getMinutes())
+  );
+}
+function resetAnnouncementForm() {
+  editingAnnouncementId = "";
+  el("annTitle").value = "";
+  el("annBody").value = "";
+  el("annLevel").value = "info";
+  el("annPinned").checked = false;
+  el("annPublished").checked = true;
+  el("annExpires").value = "";
+  el("cancelAnnEdit").disabled = true;
+  el("saveAnnouncement").textContent = "保存公告";
+}
+function editAnnouncement(row) {
+  editingAnnouncementId = row.id;
+  el("annTitle").value = row.title;
+  el("annBody").value = row.body;
+  el("annLevel").value = row.level;
+  el("annPinned").checked = !!row.pinned;
+  el("annPublished").checked = !!row.published;
+  el("annExpires").value = localDateTime(row.expires);
+  el("cancelAnnEdit").disabled = false;
+  el("saveAnnouncement").textContent = "更新公告";
+  el("annTitle").focus();
+}
+async function refreshAnnouncements() {
+  const { rows } = await api("announcements");
+  const body = el("announcements");
+  body.replaceChildren();
+  el("announcementStatus").textContent = rows.length ? "" : "暂无公告";
+  for (const row of rows) {
+    const tr = add(body, "tr", "");
+    add(tr, "td", row.title);
+    add(tr, "td", announcementLevels[row.level] || row.level);
+    add(
+      tr,
+      "td",
+      row.published ? (row.expires && row.expires <= Date.now() ? "已过期" : "已发布") : "草稿",
+    );
+    add(tr, "td", date(row.updated));
+    add(tr, "td", row.expires ? date(row.expires) : "—");
+    const ops = add(tr, "td", "");
+    const edit = add(ops, "button", "编辑");
+    listen(edit, "click", () => editAnnouncement(row));
+    const del = add(ops, "button", "删除");
+    listen(del, "click", () =>
+      withButton(del, async () => {
+        if (!confirm("删除公告“" + row.title + "”？")) return;
+        await api("deleteAnnouncement", { id: row.id });
+        if (editingAnnouncementId === row.id) resetAnnouncementForm();
+        await refreshAnnouncements();
+        el("notice").textContent = "公告已删除";
+      }),
+    );
+  }
+}
+listen(el("saveAnnouncement"), "click", () =>
+  withButton(el("saveAnnouncement"), async () => {
+    const title = el("annTitle").value.trim();
+    const text = el("annBody").value.trim();
+    if (!title || !text) {
+      el("announcementStatus").textContent = "请填写公告标题和内容";
+      return;
+    }
+    const expiresValue = el("annExpires").value;
+    const expires = expiresValue ? new Date(expiresValue).getTime() : 0;
+    if (!Number.isSafeInteger(expires) || expires < 0) {
+      el("announcementStatus").textContent = "过期时间格式不正确";
+      return;
+    }
+    await api("saveAnnouncement", {
+      ...(editingAnnouncementId ? { id: editingAnnouncementId } : {}),
+      title,
+      body: text,
+      level: el("annLevel").value,
+      pinned: el("annPinned").checked,
+      published: el("annPublished").checked,
+      expires,
+    });
+    resetAnnouncementForm();
+    await refreshAnnouncements();
+    el("notice").textContent = "公告已保存";
+  }),
+);
+listen(el("cancelAnnEdit"), "click", resetAnnouncementForm);
+listen(el("reloadAnnouncements"), "click", () =>
+  withButton(el("reloadAnnouncements"), refreshAnnouncements),
+);
+resetAnnouncementForm();
+refreshAnnouncements().catch(report);
+
 // Keep navigation local to the browser and preserve the existing server access boundary.
 function navigate(name) {
-  const valid = ["overview", "users", "invites", "versions", "audit", "system"];
+  const valid = ["overview", "users", "invites", "versions", "announcements", "audit", "system"];
   if (!valid.includes(name)) name = "overview";
   for (const panel of document.querySelectorAll("[data-panel]"))
     panel.hidden = panel.dataset.panel !== name;
