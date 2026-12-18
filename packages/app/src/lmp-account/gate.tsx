@@ -83,6 +83,7 @@ async function checkAndroidUpdate(manual = false, email = "") {
       sha256: string;
       required?: boolean;
       releaseNotes?: string;
+      files?: { url?: string }[];
     };
     const version = String(release.version).replace(/^v/, "");
     if (!/^\d+\.\d+\.\d+$/.test(version) || release.prerelease || release.draft) throw Error();
@@ -110,7 +111,14 @@ async function checkAndroidUpdate(manual = false, email = "") {
             text: "下载更新",
             onPress: async () => {
               try {
-                await NativeModules.LmpUpdater.install(version, release.sha256);
+                const fileUrl = release.files?.[0]?.url;
+                const downloadUrl =
+                  typeof fileUrl === "string" && fileUrl.startsWith("https://")
+                    ? fileUrl
+                    : "https://api.letmeplay.cn:8446/updates/android/LMP-Beta-" +
+                      version +
+                      "-arm64.apk";
+                await NativeModules.LmpUpdater.install(version, release.sha256, downloadUrl);
               } catch {
                 Alert.alert("更新未完成", "请检查网络、存储空间及安装包签名。开发版请联系邀请人。");
               } finally {

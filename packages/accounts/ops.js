@@ -682,6 +682,10 @@ listen(el("saveAnnouncement"), "click", () =>
       el("announcementStatus").textContent = "过期时间格式不正确";
       return;
     }
+    if (el("annPublished").checked && expires > 0 && expires <= Date.now()) {
+      el("announcementStatus").textContent = "过期时间必须晚于当前时间（或留空表示永久）";
+      return;
+    }
     await api("saveAnnouncement", {
       ...(editingAnnouncementId ? { id: editingAnnouncementId } : {}),
       title,

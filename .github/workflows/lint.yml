@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   lint:
-    name: Format and lint
+    name: Format, lint and checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -33,3 +33,12 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Accounts tests
+        run: node --test packages/accounts/releases.test.mjs packages/accounts/ops.test.mjs
+
+      - name: Desktop update feed tests
+        run: npx vitest run packages/desktop/src/features/app-update-feed.test.ts

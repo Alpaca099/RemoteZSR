@@ -46,6 +46,7 @@ export function releases(db, path) {
     check(pins[name] === sha);
   }
   const dir = join(dirname(path), "releases");
+  const cdnBase = (process.env.LMP_CDN_BASE ?? "").trim().replace(/\/+$/, "");
   db.exec(`CREATE TABLE IF NOT EXISTS releases(id TEXT PRIMARY KEY,platform TEXT,version TEXT,name TEXT UNIQUE,bytes INTEGER,sha256 TEXT,sha512 TEXT,notes TEXT DEFAULT '',published INTEGER DEFAULT 0,rollout INTEGER DEFAULT 100,target TEXT DEFAULT '',recipient TEXT DEFAULT '',mandatory INTEGER DEFAULT 0,downloads INTEGER DEFAULT 0);
  CREATE TABLE IF NOT EXISTS release_targets(release TEXT,uid TEXT,completed INTEGER DEFAULT 0,PRIMARY KEY(release,uid));
  CREATE TABLE IF NOT EXISTS app_versions(uid TEXT,platform TEXT,version TEXT,seen INTEGER,previous TEXT,PRIMARY KEY(uid,platform));`);
@@ -105,7 +106,11 @@ export function releases(db, path) {
       const h = req.headers["x-lmp-audience"] || "";
       const r = pick(platform, /^[a-f0-9]{64}$/.test(h) ? h : "");
       if (!r) return end(404);
-      const file = { url: r.name, sha512: r.sha512, size: r.bytes };
+      const file = {
+        url: cdnBase ? `${cdnBase}/updates/${platform}/${r.name}` : r.name,
+        sha512: r.sha512,
+        size: r.bytes,
+      };
       const data = {
         version: r.version,
         files: [file],

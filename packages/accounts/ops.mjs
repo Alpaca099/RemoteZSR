@@ -359,6 +359,7 @@ export function operations(path, port = 3114) {
     check(typeof pinned === "boolean" && typeof published === "boolean");
     check(Number.isSafeInteger(expires) && expires >= 0);
     const now = Date.now();
+    check(!published || expires === 0 || expires > now);
     const cleanTitle = title.trim();
     const cleanBody = body.trim();
     db.exec("BEGIN IMMEDIATE");

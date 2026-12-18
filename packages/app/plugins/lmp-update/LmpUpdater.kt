@@ -8,15 +8,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 class LmpUpdater(private val ctx: ReactApplicationContext): ReactContextBaseJavaModule(ctx) {
   override fun getName() = "LmpUpdater"
   private val busy = AtomicBoolean()
-  @ReactMethod fun install(version:String, sha:String, promise:Promise){
+  @ReactMethod fun install(version:String, sha:String, url:String, promise:Promise){
     if(!busy.compareAndSet(false,true)){promise.reject("busy","busy");return}
     Thread {
       try {
         require(Regex("[0-9]+[.][0-9]+[.][0-9]+").matches(version))
+        require(url.startsWith("https://"))
         val dir=File(ctx.cacheDir,"lmp-update").apply{mkdirs()}
         val apk=File(dir,"update.apk")
-        val conn=java.net.URL("https://api.letmeplay.cn:8446/updates/android/LMP-Beta-$version-arm64.apk").openConnection() as java.net.HttpURLConnection
-        conn.instanceFollowRedirects=false
+        val conn=java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        conn.instanceFollowRedirects=true
         conn.connectTimeout=15000
         conn.readTimeout=30000
         val digest=MessageDigest.getInstance("SHA-256")

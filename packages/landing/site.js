@@ -221,6 +221,31 @@ for (const tab of featureTabs) {
   });
 }
 
+function expectedReleaseName(platform, version) {
+  if (platform === "windows") return "LMP-Setup-" + version + "-x64.exe";
+  if (platform === "windows-arm64") return "LMP-Setup-" + version + "-arm64.exe";
+  return "LMP-Beta-" + version + "-arm64.apk";
+}
+function resolvesReleaseFile(files, path) {
+  const url = files?.[0]?.url;
+  if (url === path) return path;
+  if (typeof url === "string" && url.startsWith("https://") && url.endsWith("/" + path)) return url;
+  return null;
+}
+function isValidRelease({ version, path, files, sha256 }, expected) {
+  const size = files?.[0]?.size;
+  return (
+    typeof version === "string" &&
+    /^\d+\.\d+\.\d+$/.test(version) &&
+    path === expected &&
+    Array.isArray(files) &&
+    resolvesReleaseFile(files, path) !== null &&
+    Number.isSafeInteger(size) &&
+    size > 0 &&
+    typeof sha256 === "string" &&
+    /^[a-f0-9]{64}$/i.test(sha256)
+  );
+}
 async function loadRelease(card) {
   const platform = card.dataset.download;
   const android = platform === "android";
@@ -247,27 +272,15 @@ async function loadRelease(card) {
     }
     if (!result.ok) throw new Error();
     const { version, path, files, sha256, releaseNotes } = await result.json();
-    let expected = "LMP-Beta-" + version + "-arm64.apk";
-    if (platform === "windows") expected = "LMP-Setup-" + version + "-x64.exe";
-    else if (platform === "windows-arm64") expected = "LMP-Setup-" + version + "-arm64.exe";
-    const size = files?.[0]?.size;
-    if (
-      typeof version !== "string" ||
-      !/^\d+\.\d+\.\d+$/.test(version) ||
-      path !== expected ||
-      !Array.isArray(files) ||
-      files[0]?.url !== path ||
-      !Number.isSafeInteger(size) ||
-      size <= 0 ||
-      typeof sha256 !== "string" ||
-      !/^[a-f0-9]{64}$/i.test(sha256)
-    )
-      throw new Error();
+    const expected = expectedReleaseName(platform, version);
+    if (!isValidRelease({ version, path, files, sha256 }, expected)) throw new Error();
+    const size = files[0].size;
+    const fileUrl = resolvesReleaseFile(files, path);
     label.textContent = "v" + version + " · " + (size / 1048576).toFixed(1) + " MiB";
     note.textContent = typeof releaseNotes === "string" ? releaseNotes : "";
     details.querySelector("code").textContent = sha256;
     details.hidden = false;
-    link.href = base + path;
+    link.href = fileUrl === path ? base + path : fileUrl;
     link.download = path;
     link.classList.remove("disabled");
     link.removeAttribute("aria-disabled");
