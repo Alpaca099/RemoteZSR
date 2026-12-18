@@ -967,6 +967,15 @@ export function accounts(
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Referrer-Policy", "no-referrer");
       const urlPath = (req.url || "/").split("?")[0];
+      if (urlPath === "/v1/announcements") {
+        res.setHeader("Access-Control-Allow-Origin", "*");
+        res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+        if (req.method === "OPTIONS") {
+          res.statusCode = 204;
+          return res.end();
+        }
+      }
       const corsEligible = urlPath.startsWith("/v1/") || urlPath.startsWith("/updates/");
       const corsOrigin = corsEligible ? resolveCorsOrigin(req.headers.origin) : null;
       if (corsOrigin) {
