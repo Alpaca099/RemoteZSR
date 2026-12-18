@@ -11,12 +11,14 @@ import {
   closeTuiRpc,
   deleteMcpRpc,
   deleteRouteRpc,
+  deleteSecretaryMemoryRpc,
   engineInstallLogsSub,
   engineLoginEventsSub,
   getComposerOptionsRpc,
   getHubSnapshotRpc,
   getMobileBridgeStatusRpc,
   getPairCodeRpc,
+  getSecretaryStateRpc,
   hubSettings,
   installEngineRpc,
   loginCancelRpc,
@@ -27,16 +29,24 @@ import {
   refreshPairCodeRpc,
   reorderRouteRpc,
   resetCircuitRpc,
+  resetSecretaryRpc,
   revokePairCodeRpc,
   rotateMobileTokenRpc,
   savePromptRpc,
+  saveSecretaryConfigRpc,
+  saveSecretaryProfileRpc,
+  sendSecretaryPromptRpc,
   setRoutedEnginesRpc,
+  stopSecretaryConversationRpc,
+  stopSecretaryRpc,
   syncConfigsRpc,
   syncSessionRouteRpc,
   testRouteRpc,
+  transcribeSecretaryAudioRpc,
   updateEnginesRpc,
   upsertMcpRpc,
   upsertRouteRpc,
+  upsertSecretaryMemoryRpc,
   type ComposerEngineOption,
   type ComposerRouteOption,
   type EngineId,
@@ -52,6 +62,9 @@ import {
 import { EngineManager } from "./server/engine-manager.js";
 import { LocalModelGateway, type SessionRouteTarget } from "./server/gateway.js";
 import { MobileBridgeServer } from "./server/mobile-bridge.js";
+import { SecretaryMemoryStore, toSecretaryConfigView } from "./server/secretary/memory-store.js";
+import { SECRETARY_META_KEY, SecretaryOrchestrator } from "./server/secretary/orchestrator.js";
+import { transcribeSecretaryAudio } from "./server/secretary/transcribe.js";
 import { HubStore, toModelRouteView } from "./server/store.js";
 
 const DEFAULT_SETTINGS: RuntimeHubSettings = {
@@ -61,6 +74,7 @@ const DEFAULT_SETTINGS: RuntimeHubSettings = {
   autoInjectGatewayEnv: true,
   autoInjectGlobalMcp: true,
   autoInjectSystemPrompt: true,
+  autoPreinstallDefaults: true,
   autoUpdateManagedEngines: true,
   autoUpdateIntervalHours: 24,
   proxyUrl: "",
@@ -79,15 +93,27 @@ export default function contribute(server: PluginServerContext) {
   const store = new HubStore();
   const gateway = new LocalModelGateway(store, DEFAULT_SETTINGS.gatewayPort);
   const engineManager = new EngineManager();
+  const secretaryMemoryStore = new SecretaryMemoryStore();
+  const secretary = new SecretaryOrchestrator({
+    memoryStore: secretaryMemoryStore,
+    hubStore: store,
+    engineManager,
+  });
   const settingsApi = server.registerSettings(hubSettings);
 
   let currentSettings: RuntimeHubSettings = { ...DEFAULT_SETTINGS };
   let livePaseo: PaseoApi | null = server.paseo ?? null;
   const sessionModes = new Map<string, "gateway" | "direct">();
+  let preinstallStartupTimer: ReturnType<typeof setTimeout> | null = null;
+  let preinstallTriggered = false;
   let autoUpdateStartupTimer: ReturnType<typeof setTimeout> | null = null;
   let autoUpdateIntervalTimer: ReturnType<typeof setInterval> | null = null;
 
   function clearAutoUpdateTimers(): void {
+    if (preinstallStartupTimer) {
+      clearTimeout(preinstallStartupTimer);
+      preinstallStartupTimer = null;
+    }
     if (autoUpdateStartupTimer) {
       clearTimeout(autoUpdateStartupTimer);
       autoUpdateStartupTimer = null;
@@ -96,6 +122,33 @@ export default function contribute(server: PluginServerContext) {
       clearInterval(autoUpdateIntervalTimer);
       autoUpdateIntervalTimer = null;
     }
+  }
+
+  function scheduleDefaultPreinstall(settings: RuntimeHubSettings): void {
+    if (preinstallTriggered || settings.autoPreinstallDefaults === false || !livePaseo) return;
+    if (preinstallStartupTimer) return;
+    preinstallStartupTimer = setTimeout(() => {
+      preinstallStartupTimer = null;
+      if (!livePaseo || preinstallTriggered || currentSettings.autoPreinstallDefaults === false) {
+        return;
+      }
+      preinstallTriggered = true;
+      void engineManager
+        .ensurePreinstalledEngines(livePaseo, {
+          registry: currentSettings.npmRegistry,
+          proxyUrl: currentSettings.proxyUrl,
+          onEngineReady: (engineId) => {
+            if (
+              engineId === "dsh" &&
+              store.getOrderedRoutes().some((r) => r.enabled && r.apiKey.trim())
+            ) {
+              syncNativeConfigs(store, gateway, ["dsh"]);
+            }
+          },
+        })
+        .catch(() => undefined);
+    }, 2_500);
+    preinstallStartupTimer.unref?.();
   }
 
   function scheduleAutoUpdates(settings: RuntimeHubSettings): void {
@@ -120,7 +173,10 @@ export default function contribute(server: PluginServerContext) {
   }
 
   function capturePaseo(paseo?: PaseoApi | null): void {
-    if (paseo) livePaseo = paseo;
+    if (paseo) {
+      livePaseo = paseo;
+      scheduleDefaultPreinstall(currentSettings);
+    }
   }
 
   function describeTarget(target: SessionRouteTarget | null): string {
@@ -343,6 +399,7 @@ export default function contribute(server: PluginServerContext) {
     }
 
     scheduleAutoUpdates(next);
+    scheduleDefaultPreinstall(next);
   }
 
   void settingsApi.read().then((state) => {
@@ -358,10 +415,25 @@ export default function contribute(server: PluginServerContext) {
     }
   });
 
-  // Dynamic per-conversation cc-switch injection on every agent session open
+  // Dynamic per-conversation cc-switch injection + Global Secretary tool/prompt injection
   server.addHook("agent.open.before", async ({ request }, { paseo }) => {
     capturePaseo(paseo);
-    return applyAgentOpenHook(request, store, gateway, currentSettings, sessionModes);
+    const hooked = applyAgentOpenHook(request, store, gateway, currentSettings, sessionModes);
+    if (request.metadata?.[SECRETARY_META_KEY] !== "true") {
+      return hooked;
+    }
+    const base = hooked ?? { ...request };
+    const nextTools = request.capabilities.tools
+      ? [...base.tools, ...secretary.createAgentTools()]
+      : base.tools;
+    const nextPrompt = request.capabilities.appendSystemPrompt
+      ? [...(base.appendSystemPrompt ?? []), secretary.buildSystemPrompt()]
+      : base.appendSystemPrompt;
+    return {
+      ...base,
+      tools: nextTools,
+      appendSystemPrompt: nextPrompt,
+    };
   });
 
   // Safety net: keep live session route synced from agent.metadata right before every turn
@@ -538,10 +610,18 @@ export default function contribute(server: PluginServerContext) {
   // Engine Store RPCs & live install log stream
   server.handle(installEngineRpc, async ({ engineId, registry }, { paseo }) => {
     capturePaseo(paseo);
-    return engineManager.installEngine(paseo, engineId, {
+    const res = await engineManager.installEngine(paseo, engineId, {
       registry: registry?.trim() || currentSettings.npmRegistry,
       proxyUrl: currentSettings.proxyUrl,
     });
+    if (
+      res.ok &&
+      engineId === "dsh" &&
+      store.getOrderedRoutes().some((r) => r.enabled && r.apiKey.trim())
+    ) {
+      syncNativeConfigs(store, gateway, ["dsh"]);
+    }
+    return res;
   });
 
   server.handle(checkEngineUpdatesRpc, async ({ engineId }, { paseo }) => {
@@ -731,6 +811,92 @@ export default function contribute(server: PluginServerContext) {
   // Native CLI config sync
   server.handle(syncConfigsRpc, async ({ targets }) => {
     return syncNativeConfigs(store, gateway, targets);
+  });
+
+  // Global AI Secretary ("大肥鱼") RPCs
+  server.handle(getSecretaryStateRpc, async (_input, { paseo }) => {
+    capturePaseo(paseo);
+    return secretary.getState(paseo);
+  });
+
+  server.handle(sendSecretaryPromptRpc, async ({ text, source, interrupt }, { paseo }) => {
+    capturePaseo(paseo);
+    return secretary.sendPrompt(paseo, { text, source, interrupt });
+  });
+
+  server.handle(stopSecretaryRpc, async (_input, { paseo }) => {
+    capturePaseo(paseo);
+    return secretary.stopActiveTurn(paseo);
+  });
+
+  server.handle(stopSecretaryConversationRpc, async ({ agentId, reason }, { paseo }) => {
+    capturePaseo(paseo);
+    return secretary.stopConversation(paseo, agentId, reason);
+  });
+
+  server.handle(resetSecretaryRpc, async (_input, { paseo }) => {
+    capturePaseo(paseo);
+    return secretary.resetSession(paseo);
+  });
+
+  server.handle(saveSecretaryConfigRpc, async (input, { paseo }) => {
+    capturePaseo(paseo);
+    const prev = secretaryMemoryStore.getConfig();
+    const nextProvider = input.provider !== undefined ? input.provider : prev.provider;
+    const nextEngineSpec = ENGINE_CATALOG.find((item) => item.id === nextProvider);
+    const normalizedPatch = { ...input };
+    if (
+      nextEngineSpec &&
+      !nextEngineSpec.supportsGatewayEnv &&
+      (normalizedPatch.routeTarget ?? prev.routeTarget).startsWith("route:")
+    ) {
+      normalizedPatch.routeTarget = ROUTE_TARGET_DIRECT;
+    }
+
+    secretaryMemoryStore.updateConfig(normalizedPatch);
+    const next = secretaryMemoryStore.getConfig();
+    const engineOrRouteChanged =
+      next.provider !== prev.provider ||
+      next.routeTarget !== prev.routeTarget ||
+      next.model !== prev.model;
+
+    let recreated = false;
+    if (engineOrRouteChanged && prev.secretaryAgentId) {
+      await secretary.resetSession(paseo);
+      recreated = true;
+    }
+    return {
+      ok: true,
+      config: toSecretaryConfigView(secretaryMemoryStore.getConfig()),
+      recreated,
+      message: recreated ? "已切换大肥鱼 CLI / 模型，下条指令将自动生效" : "大肥鱼秘书配置已保存",
+    };
+  });
+
+  server.handle(saveSecretaryProfileRpc, async (input) => {
+    const profile = secretaryMemoryStore.updateProfile(input);
+    return { ok: true, profile };
+  });
+
+  server.handle(upsertSecretaryMemoryRpc, async (input) => {
+    const memory = secretaryMemoryStore.upsertMemory(input);
+    return { ok: true, memory };
+  });
+
+  server.handle(deleteSecretaryMemoryRpc, async ({ id }) => {
+    return { ok: secretaryMemoryStore.deleteMemory(id) };
+  });
+
+  server.handle(transcribeSecretaryAudioRpc, async ({ pcm16Base64, sampleRate }, { paseo }) => {
+    capturePaseo(paseo);
+    const overview = await secretary.buildGlobalOverview(paseo).catch(() => []);
+    const workspaceNames = [...new Set(overview.map((c) => c.workspaceName))];
+    return transcribeSecretaryAudio(
+      { pcm16Base64, sampleRate, workspaceNames },
+      secretaryMemoryStore.getConfig(),
+      secretaryMemoryStore.getProfile(),
+      store,
+    );
   });
 
   return async () => {

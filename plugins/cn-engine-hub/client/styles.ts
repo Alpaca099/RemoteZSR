@@ -397,6 +397,78 @@ export function useHubStyles(theme: PluginScreenProps["theme"], compact: boolean
         codeInputFlex: {
           flex: 1,
         },
+        progressBox: {
+          padding: 11,
+          borderRadius: 10,
+          backgroundColor: theme.colors.surface0,
+          borderWidth: 1,
+          borderColor: theme.colors.border,
+          gap: 7,
+          marginTop: 4,
+        },
+        progressHeaderRow: {
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+        },
+        progressTitleWrap: {
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          flex: 1,
+        },
+        progressStageText: {
+          color: theme.colors.foreground,
+          fontSize: fsSm,
+          fontWeight: "600",
+          flexShrink: 1,
+        },
+        progressStatsText: {
+          color: theme.colors.accent,
+          fontSize: fsSm,
+          fontWeight: "700",
+        },
+        progressTrack: {
+          height: 8,
+          borderRadius: 999,
+          backgroundColor: theme.colors.surface2,
+          overflow: "hidden",
+        },
+        progressFill: {
+          height: "100%",
+          borderRadius: 999,
+          backgroundColor: theme.colors.accent,
+        },
+        progressStepRow: {
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 6,
+        },
+        progressStepPill: {
+          paddingHorizontal: 6,
+          paddingVertical: 2,
+          borderRadius: 5,
+          backgroundColor: theme.colors.surface2,
+        },
+        progressStepPillActive: {
+          backgroundColor: theme.colors.accent,
+        },
+        progressStepText: {
+          color: theme.colors.foregroundMuted,
+          fontSize: 10,
+          fontWeight: "600",
+        },
+        progressStepTextActive: {
+          color: theme.colors.accentForeground,
+          fontSize: 10,
+          fontWeight: "700",
+        },
+        progressDetailText: {
+          color: theme.colors.foregroundMuted,
+          fontSize: fsCode,
+        },
       }),
     [theme, compact, fsSm, fsBase, fsLg, fsXl, fsCode],
   );

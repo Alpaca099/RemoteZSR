@@ -304,4 +304,49 @@ describe("createSpeechService settings changes", () => {
 
     await runtime.stop();
   });
+
+  it("clears stale download errors and reports downloading when manually retrying a required model", async () => {
+    let attempt = 0;
+    let releaseRetry: (() => void) | null = null;
+    ensureSherpaOnnxModelMock.mockImplementation(() => {
+      attempt += 1;
+      if (attempt === 1) {
+        return Promise.reject(new Error("EPERM: simulated lock"));
+      }
+      return new Promise<string>((resolve) => {
+        releaseRetry = () => resolve("/tmp/model");
+      });
+    });
+    initializeLocalSpeechServicesMock.mockResolvedValue(
+      localSpeech({
+        dictationStt: createStubStt("dictation-local"),
+        defaultModelIds: ["sense-voice-int8"],
+      }),
+    );
+
+    const runtime = createSpeechService({
+      logger: pino({ level: "silent" }),
+      speechConfig: dictationOnly,
+    });
+    const failed = new Promise<void>((resolve) => {
+      runtime.onReadinessChange((snapshot) => {
+        if (snapshot.voiceFeature.reasonCode === "model_download_failed") {
+          resolve();
+        }
+      });
+    });
+
+    runtime.start();
+    await runtime.ready;
+    await failed;
+    expect(runtime.getReadiness().voiceFeature.reasonCode).toBe("model_download_failed");
+
+    runtime.downloadLocalModel("sense-voice-int8");
+    const retrying = runtime.getReadiness();
+    expect(retrying.voiceFeature.reasonCode).toBe("model_download_in_progress");
+    expect(retrying.download.error).toBeNull();
+
+    releaseRetry?.();
+    await runtime.stop();
+  });
 });

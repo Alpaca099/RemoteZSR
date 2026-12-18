@@ -17,6 +17,7 @@ import { useToast } from "@/contexts/toast-api-context";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useHostFeature } from "@/runtime/host-features";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
+import { LocalVoiceEnginePanel } from "./local-voice-engine-panel";
 import { SpeechProviderSheet } from "./speech-provider-sheet";
 import { useLocalSpeechModels } from "./use-local-speech-models";
 import {
@@ -118,6 +119,12 @@ export function HostVoicePage({ serverId }: { serverId: string }) {
 
   return (
     <View testID="voice-settings">
+      <LocalVoiceEnginePanel
+        features={features}
+        envOverrides={envOverrides}
+        localModels={localModels}
+        save={save}
+      />
       <SettingsSection title={t("settings.voice.dictation.title")} testID="voice-dictation">
         <SettingsCard>
           <FeatureSwitchRow

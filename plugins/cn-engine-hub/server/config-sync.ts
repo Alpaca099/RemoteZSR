@@ -33,6 +33,7 @@ export interface RuntimeHubSettings {
   autoInjectGatewayEnv: boolean;
   autoInjectGlobalMcp: boolean;
   autoInjectSystemPrompt: boolean;
+  autoPreinstallDefaults?: boolean;
   autoUpdateManagedEngines?: boolean;
   autoUpdateIntervalHours?: number;
   proxyUrl: string;
@@ -457,6 +458,13 @@ export function hasOfficialEngineAuth(
     return existsSync(path.join(home, ".claude", ".credentials.json"));
   }
 
+  if (clean === "dsh") {
+    if (typeof env.DEEPSEEK_API_KEY === "string" && env.DEEPSEEK_API_KEY.trim().length > 0) {
+      return true;
+    }
+    return existsSync(path.join(home, ".dsh", ".credentials.yaml"));
+  }
+
   return true;
 }
 
@@ -470,9 +478,13 @@ export function applyAgentOpenHook(
     hasOfficialAuth?: (provider: string, env: Record<string, string | undefined>) => boolean;
     hubDataDir?: string;
     userCodexHome?: string;
+    allowBackgroundSecretary?: boolean;
   },
 ): PluginSessionOpenRequest | undefined {
-  if (request.background) return undefined;
+  const isSecretaryAgent = request.metadata?.["lmp.secretary"] === "true";
+  if (request.background && !(isSecretaryAgent && options?.allowBackgroundSecretary !== false)) {
+    return undefined;
+  }
 
   const state = store.getState();
   const nextEnv: Record<string, string> = { ...request.env };

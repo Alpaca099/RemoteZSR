@@ -9,6 +9,7 @@ import {
   ensureSherpaOnnxModel,
   getSherpaOnnxModelDir,
   isSherpaOnnxModelInstalled,
+  moveDirectorySafely,
 } from "./model-downloader.js";
 import { getSherpaOnnxModelSpec } from "./model-catalog.js";
 
@@ -118,5 +119,33 @@ describe("sherpa model downloader", () => {
     });
 
     expect(out).toBe(modelDir);
+  });
+
+  test("moveDirectorySafely retries Windows EPERM locks and falls back to recursive copy", async () => {
+    const root = makeTmpDir();
+    const src = path.join(root, "src-model");
+    const dest = path.join(root, "dest-model");
+    try {
+      mkdirSync(src, { recursive: true });
+      writeFileSync(path.join(src, "model.int8.onnx"), "sensevoice-bytes");
+      writeFileSync(path.join(src, "tokens.txt"), "tokens");
+
+      let attempts = 0;
+      await moveDirectorySafely(src, dest, {
+        renameFn: async () => {
+          attempts += 1;
+          const err = new Error("EPERM: operation not permitted") as NodeJS.ErrnoException;
+          err.code = "EPERM";
+          throw err;
+        },
+        sleepFn: async () => undefined,
+      });
+
+      expect(attempts).toBeGreaterThan(1);
+      expect(existsSync(path.join(dest, "model.int8.onnx"))).toBe(true);
+      expect(existsSync(path.join(dest, "tokens.txt"))).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -1,6 +1,6 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import { createHash } from "node:crypto";
-import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { cp, mkdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -82,6 +82,64 @@ async function downloadToFile(options: DownloadToFileOptions): Promise<void> {
   } catch (error) {
     await rm(tmpPath, { force: true }).catch(() => undefined);
     throw error;
+  }
+}
+
+const WINDOWS_LOCK_RETRY_DELAYS_MS = [150, 250, 400, 600, 900, 1200, 1500] as const;
+
+function isTransientMoveLockError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null | undefined)?.code;
+  return code === "EPERM" || code === "EBUSY" || code === "EACCES" || code === "EXDEV";
+}
+
+/**
+ * Moves a freshly extracted model directory into its final location safely on Windows,
+ * where Defender / Search Indexer may transiently lock large `.onnx` files immediately
+ * after `tar` finishes extracting. Retries `rename` with backoff and falls back to a
+ * recursive copy if the lock persists (copy only requires read access on the source).
+ */
+export async function moveDirectorySafely(
+  srcDir: string,
+  destDir: string,
+  deps?: {
+    renameFn?: typeof rename;
+    cpFn?: typeof cp;
+    rmFn?: typeof rm;
+    sleepFn?: (ms: number) => Promise<void>;
+  },
+): Promise<void> {
+  const doRename = deps?.renameFn ?? rename;
+  const doCp = deps?.cpFn ?? cp;
+  const doRm = deps?.rmFn ?? rm;
+  const sleep =
+    deps?.sleepFn ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt <= WINDOWS_LOCK_RETRY_DELAYS_MS.length; attempt += 1) {
+    try {
+      await doRename(srcDir, destDir);
+      return;
+    } catch (error) {
+      lastErr = error;
+      if (!isTransientMoveLockError(error)) {
+        throw error;
+      }
+      const delayMs = WINDOWS_LOCK_RETRY_DELAYS_MS[attempt];
+      if (delayMs !== undefined) {
+        await sleep(delayMs);
+      }
+    }
+  }
+
+  // Persistent EPERM/EBUSY/EXDEV on source dir: copy into destination and clean up source best-effort
+  try {
+    await doCp(srcDir, destDir, { recursive: true, force: true });
+    await doRm(srcDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(
+      () => undefined,
+    );
+  } catch (copyError) {
+    await doRm(destDir, { recursive: true, force: true }).catch(() => undefined);
+    throw copyError ?? lastErr;
   }
 }
 
@@ -230,13 +288,19 @@ export async function ensureSherpaOnnxModel(
         },
         "Finalizing model artifacts",
       );
-      // A retained archive marks the model as not installed, so remove it before the model
-      // is moved into place. If removal fails, nothing at modelDir looks installed.
-      await rm(modelDir, { recursive: true, force: true });
-      await rm(archivePath, { force: true, maxRetries: 3 });
-      await rename(extractedModelDir, modelDir);
+      // Move extracted artifacts into place BEFORE deleting the verified archive so a
+      // transient OS lock never wipes out both the archive and extracted files; a retained
+      // archive marks the model not-installed until removal succeeds as the final commit step.
+      await rm(modelDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+      await moveDirectorySafely(extractedModelDir, modelDir);
+      await rm(archivePath, { force: true, maxRetries: 5, retryDelay: 150 });
     } finally {
-      await rm(extractionDir, { recursive: true, force: true });
+      await rm(extractionDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 150,
+      }).catch(() => undefined);
     }
 
     logger.info({ modelDir }, "Model download completed");

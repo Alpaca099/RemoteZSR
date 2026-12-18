@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,14 +13,18 @@ import {
   ENGINE_CATALOG,
   type EngineCatalogItem,
   type EngineId,
+  type EngineInstallOperation,
+  type EngineInstallProgress,
+  type EngineInstallStage,
   type EngineStatusView,
 } from "../shared/contracts.js";
 import { resolveHubDataDir } from "./store.js";
 
 export interface EngineInstallLogEvent {
   engineId: EngineId;
-  phase: "started" | "stdout" | "stderr" | "configuring" | "completed" | "failed";
+  phase: "started" | "progress" | "stdout" | "stderr" | "configuring" | "completed" | "failed";
   line: string;
+  progress?: EngineInstallProgress;
   timestamp: number;
 }
 
@@ -43,6 +47,7 @@ interface ActiveLoginSession {
   canceled: boolean;
   emittedUrls: Set<string>;
   timeoutTimer: ReturnType<typeof setTimeout>;
+  pollTimer: ReturnType<typeof setInterval> | null;
 }
 
 interface PendingTuiLaunch {
@@ -72,6 +77,129 @@ const LOGIN_SESSION_TIMEOUT_MS = 10 * 60_000;
 const TUI_IDLE_TIMEOUT_MS = 30 * 60_000;
 const TUI_REAP_INTERVAL_MS = 60_000;
 const DEFAULT_AUTO_UPDATE_INTERVAL_MS = 24 * 60 * 60_000;
+const PROGRESS_HEARTBEAT_MS = 1_200;
+const PROGRESS_RETENTION_MS = 30_000;
+
+export interface ParsedNpmProgressLine {
+  kind: "tarball" | "manifest" | "reify" | "summary" | "noise" | "other";
+  resourceName?: string;
+  packageCount?: number;
+}
+
+function extractNpmResourceName(urlOrPath: string): string {
+  const clean = urlOrPath.split("?")[0] ?? urlOrPath;
+  const tgzMatch = /\/([^/]+)\.tgz$/i.exec(clean);
+  if (tgzMatch?.[1]) return tgzMatch[1];
+  const scopedMatch = /\/(@[^/]+\/[^/]+?)(?:\/|$)/i.exec(clean);
+  if (scopedMatch?.[1]) {
+    try {
+      return decodeURIComponent(scopedMatch[1]);
+    } catch {
+      return scopedMatch[1];
+    }
+  }
+  const tail = clean.split("/").toReversed().find(Boolean);
+  if (!tail) return "";
+  try {
+    return decodeURIComponent(tail);
+  } catch {
+    return tail;
+  }
+}
+
+/**
+ * Classifies a single `npm install --loglevel=http` output line into a structured
+ * progress event so the UI can show honest download/extraction progress without noise.
+ */
+export function parseNpmProgressLine(rawLine: string): ParsedNpmProgressLine {
+  const line = rawLine.trim();
+  if (!line) return { kind: "noise" };
+
+  const httpMatch = /^npm\s+http\s+fetch\s+(?:GET|POST)\s+\d+\s+(\S+)/i.exec(line);
+  if (httpMatch?.[1]) {
+    const url = httpMatch[1];
+    const resourceName = extractNpmResourceName(url);
+    if (/\.tgz(?:$|\?)/i.test(url)) {
+      return { kind: "tarball", resourceName };
+    }
+    return { kind: "manifest", resourceName };
+  }
+
+  const summaryMatch = /^(?:added|changed|up to date|removed)\s+(\d+)\s+package/i.exec(line);
+  if (summaryMatch?.[1]) {
+    return { kind: "summary", packageCount: Number.parseInt(summaryMatch[1], 10) };
+  }
+
+  if (/\b(?:reify|postinstall|install scripts?|building fresh packages)\b/i.test(line)) {
+    return { kind: "reify" };
+  }
+
+  if (/^npm\s+(?:http|timing|verb|silly)\b/i.test(line)) {
+    return { kind: "noise" };
+  }
+
+  return { kind: "other" };
+}
+
+export function buildInstallProgressSnapshot(input: {
+  operation: EngineInstallOperation;
+  stage: EngineInstallStage;
+  stageLabel: string;
+  percent: number;
+  prevPercent?: number;
+  packagesFetched: number;
+  startedAt: number;
+  detail: string;
+  now?: number;
+}): EngineInstallProgress {
+  const now = input.now ?? Date.now();
+  const clampedTarget = Math.max(0, Math.min(100, Math.round(input.percent)));
+  const percent =
+    input.stage === "failed" ? clampedTarget : Math.max(input.prevPercent ?? 0, clampedTarget);
+  return {
+    operation: input.operation,
+    stage: input.stage,
+    stageLabel: input.stageLabel,
+    percent,
+    packagesFetched: Math.max(0, input.packagesFetched),
+    elapsedMs: Math.max(0, now - input.startedAt),
+    detail: input.detail,
+    updatedAt: now,
+  };
+}
+
+export function estimateDownloadPercent(input: {
+  manifestsFetched: number;
+  tarballsFetched: number;
+  elapsedMs: number;
+}): { stage: "resolving" | "downloading"; stageLabel: string; percent: number } {
+  const totalFetched = input.manifestsFetched + input.tarballsFetched;
+  if (input.tarballsFetched > 0) {
+    const ratio = 1 - Math.exp(-input.tarballsFetched / 16);
+    const pct = Math.min(76, Math.round(28 + 48 * ratio));
+    return {
+      stage: "downloading",
+      stageLabel: `正在下载依赖包（已拉取 ${totalFetched} 个资源）`,
+      percent: pct,
+    };
+  }
+  if (input.manifestsFetched > 0) {
+    const ratio = 1 - Math.exp(-input.manifestsFetched / 12);
+    const pct = Math.min(30, Math.round(12 + 18 * ratio));
+    return {
+      stage: "resolving",
+      stageLabel: `正在解析依赖树（已查询 ${input.manifestsFetched} 个包）`,
+      percent: pct,
+    };
+  }
+  // Gentle ramp during initial registry handshake so progress bar visibly moves
+  const handshakePct = Math.min(18, Math.round(6 + (input.elapsedMs / 1_000) * 1.4));
+  return {
+    stage: "resolving",
+    stageLabel: "正在连接国内镜像并解析依赖…",
+    percent: handshakePct,
+  };
+}
 
 interface ParsedSemver {
   major: number;
@@ -153,17 +281,35 @@ function getManagedEngineDir(engineId: EngineId): string {
   return path.join(resolveHubDataDir(), "engines", engineId);
 }
 
-function resolveManagedBinPath(item: EngineCatalogItem): string | null {
-  const binDir = path.join(getManagedEngineDir(item.id), "node_modules", ".bin");
+function getBundledEnginesDir(): string | null {
+  const fromEnv = process.env.LMP_BUNDLED_ENGINES_DIR?.trim();
+  if (fromEnv && existsSync(fromEnv)) return fromEnv;
+  const sibling = path.resolve(path.dirname(resolveHubDataDir()), "bundled-engines");
+  if (existsSync(sibling)) return sibling;
+  return null;
+}
+
+function findBinInEngineRoot(rootDir: string, binName: string): string | null {
+  const binDir = path.join(rootDir, "node_modules", ".bin");
   const candidates = IS_WIN
     ? [
-        path.join(binDir, `${item.binName}.cmd`),
-        path.join(binDir, `${item.binName}.exe`),
-        path.join(binDir, item.binName),
+        path.join(binDir, `${binName}.cmd`),
+        path.join(binDir, `${binName}.exe`),
+        path.join(binDir, binName),
       ]
-    : [path.join(binDir, item.binName)];
+    : [path.join(binDir, binName)];
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function resolveManagedBinPath(item: EngineCatalogItem): string | null {
+  const managed = findBinInEngineRoot(getManagedEngineDir(item.id), item.binName);
+  if (managed) return managed;
+  const bundledRoot = getBundledEnginesDir();
+  if (bundledRoot) {
+    return findBinInEngineRoot(path.join(bundledRoot, item.id), item.binName);
   }
   return null;
 }
@@ -179,6 +325,20 @@ function resolveKnownSystemBinPath(item: EngineCatalogItem): string | null {
   ];
   if (item.id === "antigravity") {
     extraCandidates.unshift(path.join(localAppData, "agy", "bin", "agy.exe"));
+  }
+  if (item.id === "dsh") {
+    extraCandidates.unshift(
+      path.join(
+        localAppData,
+        "Programs",
+        "DeepSeek Harness",
+        "resources",
+        "runtime",
+        "cli",
+        "bin",
+        "dsh.cmd",
+      ),
+    );
   }
   for (const candidate of extraCandidates) {
     if (existsSync(candidate)) return candidate;
@@ -298,6 +458,35 @@ function buildCleanOfficialEnv(binaryPath: string, proxyUrl?: string): NodeJS.Pr
   return env;
 }
 
+function resolveDshCredentialsPath(): string {
+  const dshHome = process.env.DSH_HOME?.trim() || path.join(os.homedir(), ".dsh");
+  return path.join(dshHome, ".credentials.yaml");
+}
+
+function hasDshCredentialsFile(credPath = resolveDshCredentialsPath()): boolean {
+  if (!existsSync(credPath)) return false;
+  try {
+    const content = readFileSync(credPath, "utf8");
+    return /(?:^|\n)\s*(?:token|secret)\s*:\s*\S+/i.test(content);
+  } catch {
+    return false;
+  }
+}
+
+function readDshCredentialHash(filePath: string): string | null {
+  if (!existsSync(filePath)) return null;
+  try {
+    const content = readFileSync(filePath, "utf8");
+    const credLines = content
+      .split(/\r?\n/)
+      .filter((line) => /^\s*(?:kind|token|secret|issuer)\s*:/i.test(line))
+      .join("\n");
+    return createHash("sha256").update(credLines).digest("hex");
+  } catch {
+    return null;
+  }
+}
+
 async function probeOfficialAuth(
   item: EngineCatalogItem,
   binPath: string,
@@ -372,6 +561,27 @@ async function probeOfficialAuth(
     return { authStatus: "unknown", authSummary: null };
   }
 
+  if (item.id === "dsh") {
+    const credPath = resolveDshCredentialsPath();
+    if (hasDshCredentialsFile(credPath)) {
+      return {
+        authStatus: "logged_in",
+        authSummary: "已识别本机 DeepSeek Harness 官方登录凭证 (~/.dsh/.credentials.yaml)",
+      };
+    }
+    if (process.env.DEEPSEEK_API_KEY?.trim()) {
+      return {
+        authStatus: "logged_in",
+        authSummary: "已检测到环境变量 DEEPSEEK_API_KEY",
+      };
+    }
+    return {
+      authStatus: "logged_out",
+      authSummary:
+        "未登录 DeepSeek 官方账号（可点击「登录官方账号」打开授权页，或在「API 路由」配置 DeepSeek Key）",
+    };
+  }
+
   return { authStatus: "unknown", authSummary: null };
 }
 
@@ -412,8 +622,8 @@ function getOfficialLoginCommand(engineId: EngineId): {
       };
     case "dsh":
       return {
-        args: [],
-        description: "DeepSeek Harness (DSH) 登录向导",
+        args: ["--profile", "web", "--no-open", "--port", "0"],
+        description: "DeepSeek Harness (DSH) 官方网页登录向导（本地安全授权页）",
       };
   }
 }
@@ -427,16 +637,17 @@ function stripAnsi(input: string): string {
   return input.replace(ANSI_ESCAPE_RE, "");
 }
 
-function extractAuthUrls(text: string): string[] {
+export function extractAuthUrls(text: string, options?: { allowLoopback?: boolean }): string[] {
   const matches = text.match(/https?:\/\/[^\s"'<>)\]]+/gi);
   if (!matches) return [];
+  const allowLoopback = options?.allowLoopback === true;
   const out: string[] = [];
   for (const raw of matches) {
     const cleaned = raw.replace(/[.,;]+$/, "");
     try {
       const parsed = new URL(cleaned);
       const host = parsed.hostname.toLowerCase();
-      if (host === "localhost" || host === "127.0.0.1" || host === "::1") {
+      if (!allowLoopback && (host === "localhost" || host === "127.0.0.1" || host === "::1")) {
         continue;
       }
       if (!out.includes(cleaned)) out.push(cleaned);
@@ -522,6 +733,9 @@ export function resolveDirectExecutable(
 
   try {
     const content = readFileSync(binaryPath, "utf8");
+    if (content.includes("ELECTRON_RUN_AS_NODE")) {
+      return { command: binaryPath, prefixArgs: [] };
+    }
     const binDir = path.dirname(binaryPath);
     const refs: string[] = [];
     const pattern = /"%~?dp0%?\\?([^"]+)"/giu;
@@ -608,8 +822,24 @@ export class EngineManager {
     EngineId,
     { version: string | null; checkedAt: number }
   >();
+  private readonly progressMap = new Map<EngineId, EngineInstallProgress>();
+  private readonly preinstallAttempted = new Set<EngineId>();
+  private preinstallInFlight = false;
   private lastAutoUpdateRunAt = 0;
   private autoUpdateInFlight = false;
+
+  getProgress(engineId: EngineId): EngineInstallProgress | null {
+    const entry = this.progressMap.get(engineId);
+    if (!entry) return null;
+    if (
+      (entry.stage === "completed" || entry.stage === "failed") &&
+      Date.now() - entry.updatedAt > PROGRESS_RETENTION_MS
+    ) {
+      this.progressMap.delete(engineId);
+      return null;
+    }
+    return entry;
+  }
 
   subscribeLogs(listener: LogListener): () => void {
     this.listeners.add(listener);
@@ -641,6 +871,7 @@ export class EngineManager {
     for (const session of this.activeLogins.values()) {
       session.canceled = true;
       clearTimeout(session.timeoutTimer);
+      if (session.pollTimer) clearInterval(session.pollTimer);
       killProcessTree(session.child.pid, true);
     }
     this.activeLogins.clear();
@@ -808,7 +1039,10 @@ export class EngineManager {
     }
 
     const direct = resolveDirectExecutable(detected.binaryPath);
-    const launchArgs = [...direct.prefixArgs];
+    const launchArgs =
+      input.engineId === "dsh"
+        ? [...direct.prefixArgs, "--profile", "web", "--port", "0"]
+        : [...direct.prefixArgs];
     const pendingId = `tui_${randomUUID().slice(0, 10)}`;
     const env = buildWrappedTuiEnv(detected.binaryPath, options);
     this.pendingTuiLaunches.push({
@@ -901,11 +1135,20 @@ export class EngineManager {
     }
   }
 
-  private emit(engineId: EngineId, phase: EngineInstallLogEvent["phase"], line: string): void {
+  private emit(
+    engineId: EngineId,
+    phase: EngineInstallLogEvent["phase"],
+    line: string,
+    progress?: EngineInstallProgress,
+  ): void {
+    if (progress) {
+      this.progressMap.set(engineId, progress);
+    }
     const event: EngineInstallLogEvent = {
       engineId,
       phase,
       line,
+      ...(progress ? { progress } : {}),
       timestamp: Date.now(),
     };
     for (const listener of this.listeners) {
@@ -1023,6 +1266,7 @@ export class EngineManager {
         npmPackage: item.npmPackage ?? null,
         authHint: item.authHint,
         docsUrl: item.docsUrl,
+        defaultPreinstall: Boolean(item.defaultPreinstall),
         supportsGatewayEnv: item.supportsGatewayEnv,
         wireProtocol: item.wireProtocol,
         installed: detected.installed,
@@ -1037,6 +1281,7 @@ export class EngineManager {
         authStatus,
         authSummary,
         installing: this.installing.has(item.id),
+        progress: this.getProgress(item.id),
       };
     });
   }
@@ -1163,6 +1408,7 @@ export class EngineManager {
       const res = await this.installEngine(paseo, candidate.id, {
         registry: options.registry,
         proxyUrl: options.proxyUrl,
+        operation: "update",
       });
       if (res.ok) {
         updated.push(candidate.id);
@@ -1226,6 +1472,72 @@ export class EngineManager {
     }
   }
 
+  /**
+   * Ensures engines marked `defaultPreinstall` (currently DeepSeek Harness / DSH)
+   * are installed and bound to LMP automatically on startup.
+   */
+  async ensurePreinstalledEngines(
+    paseo: PaseoApi,
+    options: {
+      registry: string;
+      proxyUrl?: string;
+      onEngineReady?: (engineId: EngineId) => void;
+    },
+  ): Promise<{
+    installed: EngineId[];
+    bound: EngineId[];
+    skipped: EngineId[];
+    failed: EngineId[];
+  }> {
+    const installed: EngineId[] = [];
+    const bound: EngineId[] = [];
+    const skipped: EngineId[] = [];
+    const failed: EngineId[] = [];
+    if (this.preinstallInFlight) {
+      return { installed, bound, skipped, failed };
+    }
+    this.preinstallInFlight = true;
+    try {
+      const defaults = ENGINE_CATALOG.filter((item) => item.defaultPreinstall);
+      if (defaults.length === 0) return { installed, bound, skipped, failed };
+      const statuses = await this.listStatuses(paseo, { refreshVersions: false });
+      for (const item of defaults) {
+        const status = statuses.find((s) => s.id === item.id);
+        if (status?.installed) {
+          if (!status.paseoEnabled) {
+            const bindRes = await this.bindToPaseo(paseo, item.id, true);
+            if (bindRes.ok) {
+              bound.push(item.id);
+              options.onEngineReady?.(item.id);
+            }
+          } else {
+            skipped.push(item.id);
+          }
+          continue;
+        }
+        if (this.preinstallAttempted.has(item.id) || this.installing.has(item.id)) {
+          skipped.push(item.id);
+          continue;
+        }
+        this.preinstallAttempted.add(item.id);
+        const res = await this.installEngine(paseo, item.id, {
+          registry: options.registry,
+          proxyUrl: options.proxyUrl,
+          operation: "preinstall",
+        });
+        if (res.ok) {
+          installed.push(item.id);
+          options.onEngineReady?.(item.id);
+        } else {
+          failed.push(item.id);
+        }
+      }
+      return { installed, bound, skipped, failed };
+    } finally {
+      this.preinstallInFlight = false;
+    }
+  }
+
   async bindToPaseo(
     paseo: PaseoApi,
     engineId: EngineId,
@@ -1233,12 +1545,6 @@ export class EngineManager {
   ): Promise<{ ok: boolean; message: string }> {
     const item = ENGINE_CATALOG.find((e) => e.id === engineId);
     if (!item) return { ok: false, message: `未知引擎: ${engineId}` };
-    if (engineId === "dsh") {
-      return {
-        ok: true,
-        message: "DSH 已由本插件独立管理，可通过模型路由同步配置并在终端或独立进程中使用",
-      };
-    }
 
     const detected = await this.detectEngine(item, true);
     if (enabled && !detected.binaryPath) {
@@ -1335,6 +1641,7 @@ export class EngineManager {
       const active = this.activeLogins.get(sessionId);
       if (!active) return;
       active.canceled = true;
+      if (active.pollTimer) clearInterval(active.pollTimer);
       this.activeLogins.delete(sessionId);
       killProcessTree(active.child.pid);
       this.emitLogin({
@@ -1353,13 +1660,50 @@ export class EngineManager {
       canceled: false,
       emittedUrls: new Set<string>(),
       timeoutTimer,
+      pollTimer: null,
     };
     this.activeLogins.set(sessionId, session);
+
+    let dshWatcherArmed = false;
+    const armDshCredentialWatcher = () => {
+      if (engineId !== "dsh" || dshWatcherArmed || session.canceled) return;
+      dshWatcherArmed = true;
+      const credPath = resolveDshCredentialsPath();
+      // Wait 3s after DSH Web UI announces its URL so any startup file init settles first
+      const armTimer = setTimeout(() => {
+        if (session.canceled) return;
+        const baselineHash = readDshCredentialHash(credPath);
+        session.pollTimer = setInterval(() => {
+          if (session.canceled) return;
+          const currentHash = readDshCredentialHash(credPath);
+          if (currentHash && currentHash !== baselineHash && hasDshCredentialsFile(credPath)) {
+            session.canceled = true;
+            clearTimeout(session.timeoutTimer);
+            if (session.pollTimer) {
+              clearInterval(session.pollTimer);
+              session.pollTimer = null;
+            }
+            this.activeLogins.delete(sessionId);
+            this.cache.delete(engineId);
+            this.emitLogin({
+              sessionId,
+              engineId,
+              phase: "completed",
+              line: `${item.name} 官方账号登录成功！已同步新凭证，临时授权服务将在片刻后自动关闭。`,
+            });
+            void paseo.providers.refresh({ providers: [engineId] }).catch(() => undefined);
+            setTimeout(() => killProcessTree(session.child.pid), 2_000).unref?.();
+          }
+        }, 2_000);
+        session.pollTimer.unref?.();
+      }, 3_000);
+      armTimer.unref?.();
+    };
 
     const emitTextLine = (rawLine: string) => {
       const line = stripAnsi(rawLine).trim();
       if (!line) return;
-      for (const url of extractAuthUrls(line)) {
+      for (const url of extractAuthUrls(line, { allowLoopback: engineId === "dsh" })) {
         if (!session.emittedUrls.has(url)) {
           session.emittedUrls.add(url);
           this.emitLogin({
@@ -1369,6 +1713,7 @@ export class EngineManager {
             url,
             line: `已获取官方登录链接：${url}`,
           });
+          armDshCredentialWatcher();
         }
       }
       this.emitLogin({
@@ -1418,6 +1763,7 @@ export class EngineManager {
 
     child.once("error", (err) => {
       clearTimeout(session.timeoutTimer);
+      if (session.pollTimer) clearInterval(session.pollTimer);
       stdoutReader.flushRemainder();
       stderrReader.flushRemainder();
       this.activeLogins.delete(sessionId);
@@ -1432,6 +1778,7 @@ export class EngineManager {
 
     child.once("close", (code) => {
       clearTimeout(session.timeoutTimer);
+      if (session.pollTimer) clearInterval(session.pollTimer);
       stdoutReader.flushRemainder();
       stderrReader.flushRemainder();
       this.activeLogins.delete(sessionId);
@@ -1489,6 +1836,7 @@ export class EngineManager {
     if (!session) return false;
     session.canceled = true;
     clearTimeout(session.timeoutTimer);
+    if (session.pollTimer) clearInterval(session.pollTimer);
     this.activeLogins.delete(sessionId);
     killProcessTree(session.child.pid);
     this.emitLogin({
@@ -1503,7 +1851,7 @@ export class EngineManager {
   async installEngine(
     paseo: PaseoApi,
     engineId: EngineId,
-    options: { registry: string; proxyUrl?: string },
+    options: { registry: string; proxyUrl?: string; operation?: EngineInstallOperation },
   ): Promise<{
     ok: boolean;
     engineId: EngineId;
@@ -1553,7 +1901,50 @@ export class EngineManager {
       };
     }
 
+    const wasInstalled =
+      this.cache.get(engineId)?.installed ?? resolveManagedBinPath(item) !== null;
+    const operation: EngineInstallOperation =
+      options.operation ?? (wasInstalled ? "update" : "install");
+    const opVerb =
+      operation === "update" ? "更新" : operation === "preinstall" ? "默认预装" : "安装";
+
     this.installing.add(engineId);
+    const startedAt = Date.now();
+    let currentPercent = 4;
+    let manifestsFetched = 0;
+    let tarballsFetched = 0;
+    let currentStage: EngineInstallStage = "preparing";
+    let currentStageLabel = `准备${opVerb}环境…`;
+    let latestDetail = `镜像源：${options.registry.trim() || "https://registry.npmmirror.com"}`;
+    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+    const pushProgress = (
+      phase: EngineInstallLogEvent["phase"],
+      line: string,
+      next: {
+        stage?: EngineInstallStage;
+        stageLabel?: string;
+        percent?: number;
+        detail?: string;
+      },
+    ) => {
+      if (next.stage) currentStage = next.stage;
+      if (next.stageLabel) currentStageLabel = next.stageLabel;
+      if (next.detail !== undefined) latestDetail = next.detail;
+      const snap = buildInstallProgressSnapshot({
+        operation,
+        stage: currentStage,
+        stageLabel: currentStageLabel,
+        percent: next.percent ?? currentPercent,
+        prevPercent: currentPercent,
+        packagesFetched: manifestsFetched + tarballsFetched,
+        startedAt,
+        detail: latestDetail,
+      });
+      currentPercent = snap.percent;
+      this.emit(engineId, phase, line, snap);
+    };
+
     const engineDir = getManagedEngineDir(engineId);
     const pkgSpec = `${item.npmPackage!}@latest`;
     const registry = options.registry.trim() || "https://registry.npmmirror.com";
@@ -1570,7 +1961,12 @@ export class EngineManager {
         );
       }
 
-      this.emit(engineId, "started", `开始安装 ${item.name} (${pkgSpec})，镜像源: ${registry}`);
+      pushProgress("started", `开始${opVerb} ${item.name} (${pkgSpec})，镜像源: ${registry}`, {
+        stage: "preparing",
+        stageLabel: `准备${opVerb}环境…`,
+        percent: 6,
+        detail: `${pkgSpec} · ${registry}`,
+      });
 
       const env: NodeJS.ProcessEnv = { ...process.env };
       if (options.proxyUrl?.trim()) {
@@ -1586,6 +1982,7 @@ export class EngineManager {
           engineDir,
           "--no-audit",
           "--no-fund",
+          "--loglevel=http",
           "--registry",
           registry,
           pkgSpec,
@@ -1596,13 +1993,89 @@ export class EngineManager {
         },
       );
 
+      heartbeatTimer = setInterval(() => {
+        if (
+          currentStage === "extracting" ||
+          currentStage === "verifying" ||
+          currentStage === "binding"
+        ) {
+          pushProgress("progress", "", {});
+          return;
+        }
+        const est = estimateDownloadPercent({
+          manifestsFetched,
+          tarballsFetched,
+          elapsedMs: Date.now() - startedAt,
+        });
+        pushProgress("progress", "", {
+          stage: est.stage,
+          stageLabel: est.stageLabel,
+          percent: est.percent,
+        });
+      }, PROGRESS_HEARTBEAT_MS);
+      heartbeatTimer.unref?.();
+
       let stderrTail = "";
+      let lastMilestoneLogged = 0;
       const forwardChunk = (phase: "stdout" | "stderr", chunk: Buffer | string) => {
         const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
         for (const rawLine of text.split(/\r?\n/)) {
           const line = rawLine.trim();
           if (!line) continue;
-          if (phase === "stderr") {
+          const parsed = parseNpmProgressLine(line);
+          if (parsed.kind === "manifest" || parsed.kind === "tarball") {
+            if (parsed.kind === "tarball") tarballsFetched += 1;
+            else manifestsFetched += 1;
+            const total = manifestsFetched + tarballsFetched;
+            const est = estimateDownloadPercent({
+              manifestsFetched,
+              tarballsFetched,
+              elapsedMs: Date.now() - startedAt,
+            });
+            const detail = parsed.resourceName ? `正在拉取 ${parsed.resourceName}` : latestDetail;
+            const shouldLogMilestone = total === 1 || total - lastMilestoneLogged >= 15;
+            if (shouldLogMilestone) {
+              lastMilestoneLogged = total;
+              pushProgress(
+                "stdout",
+                `${est.stageLabel}（当前：${parsed.resourceName || pkgSpec}）`,
+                {
+                  stage: est.stage,
+                  stageLabel: est.stageLabel,
+                  percent: est.percent,
+                  detail,
+                },
+              );
+            } else {
+              pushProgress("progress", "", {
+                stage: est.stage,
+                stageLabel: est.stageLabel,
+                percent: est.percent,
+                detail,
+              });
+            }
+            continue;
+          }
+
+          if (parsed.kind === "reify" || parsed.kind === "summary") {
+            const label =
+              parsed.packageCount !== undefined
+                ? `已完成 ${parsed.packageCount} 个依赖包安装，正在校验…`
+                : "正在解压并构建可执行文件…";
+            pushProgress("stdout", line, {
+              stage: "extracting",
+              stageLabel: label,
+              percent: parsed.kind === "summary" ? 86 : 80,
+              detail: line.slice(0, 120),
+            });
+            continue;
+          }
+
+          if (parsed.kind === "noise") {
+            continue;
+          }
+
+          if (phase === "stderr" && !/^npm\s+(?:warn|notice)\b/i.test(line)) {
             stderrTail = `${stderrTail}\n${line}`.slice(-600);
           }
           this.emit(engineId, phase, line);
@@ -1617,28 +2090,60 @@ export class EngineManager {
         child.once("close", (code) => resolve(code ?? 1));
       });
 
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+
       if (exitCode !== 0) {
-        const msg = `安装失败 (退出码 ${exitCode})${stderrTail ? `: ${stderrTail.trim()}` : ""}`;
-        this.emit(engineId, "failed", msg);
+        const msg = `${opVerb}失败 (退出码 ${exitCode})${stderrTail ? `: ${stderrTail.trim()}` : ""}`;
+        pushProgress("failed", msg, {
+          stage: "failed",
+          stageLabel: `${opVerb}失败`,
+          percent: currentPercent,
+          detail: stderrTail.trim().slice(0, 140) || `退出码 ${exitCode}`,
+        });
         return { ok: false, engineId, binaryPath: null, version: null, message: msg };
       }
+
+      pushProgress("configuring", "依赖已就绪，正在验证 CLI 可执行文件与版本号…", {
+        stage: "verifying",
+        stageLabel: "正在验证 CLI 版本与可执行文件…",
+        percent: 90,
+        detail: `检查 ${item.binName} --version`,
+      });
 
       this.cache.delete(engineId);
       const detected = await this.detectEngine(item, true);
       if (!detected.binaryPath) {
-        const msg = `npm 安装已完成，但未在 ${engineDir} 中找到可执行文件 ${item.binName}`;
-        this.emit(engineId, "failed", msg);
+        const msg = `npm ${opVerb}已完成，但未在 ${engineDir} 中找到可执行文件 ${item.binName}`;
+        pushProgress("failed", msg, {
+          stage: "failed",
+          stageLabel: "未找到 CLI 可执行文件",
+          percent: 90,
+          detail: msg,
+        });
         return { ok: false, engineId, binaryPath: null, version: null, message: msg };
       }
 
-      this.emit(
-        engineId,
+      pushProgress(
         "configuring",
-        `已安装 ${item.name} ${detected.version ?? ""}，正在自动绑定到 LMP…`,
+        `已${opVerb} ${item.name} ${detected.version ?? ""}，正在自动绑定到 LMP…`,
+        {
+          stage: "binding",
+          stageLabel: "正在绑定并注册到 LMP…",
+          percent: 95,
+          detail: `${item.name}${detected.version ? ` v${detected.version}` : ""}`,
+        },
       );
       const bindResult = await this.bindToPaseo(paseo, engineId, true);
-      const finalMsg = `${item.name} ${detected.version ?? ""} 安装完成！${bindResult.message}`;
-      this.emit(engineId, "completed", finalMsg);
+      const finalMsg = `${item.name} ${detected.version ?? ""} ${opVerb}完成！${bindResult.message}`;
+      pushProgress("completed", finalMsg, {
+        stage: "completed",
+        stageLabel: `${opVerb}完成${detected.version ? ` (v${detected.version})` : ""}`,
+        percent: 100,
+        detail: bindResult.message,
+      });
       return {
         ok: true,
         engineId,
@@ -1647,10 +2152,19 @@ export class EngineManager {
         message: finalMsg,
       };
     } catch (err) {
-      const msg = `安装异常: ${err instanceof Error ? err.message : String(err)}`;
-      this.emit(engineId, "failed", msg);
+      const msg = `${opVerb}异常: ${err instanceof Error ? err.message : String(err)}`;
+      pushProgress("failed", msg, {
+        stage: "failed",
+        stageLabel: `${opVerb}异常`,
+        percent: currentPercent,
+        detail: msg.slice(0, 140),
+      });
       return { ok: false, engineId, binaryPath: null, version: null, message: msg };
     } finally {
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
       this.installing.delete(engineId);
     }
   }

@@ -488,16 +488,23 @@ function resolveCapabilityReason(params: {
   readiness: SpeechReadinessSnapshot;
 }): string {
   const { state, readiness } = params;
-  if (state.available) {
-    return "";
+  if (!state.enabled) {
+    return state.message;
   }
 
-  if (readiness.voiceFeature.reasonCode === "model_download_in_progress") {
-    const baseMessage = readiness.voiceFeature.message.trim();
-    if (baseMessage.includes("Try again in a few minutes")) {
-      return baseMessage;
+  if (!readiness.voiceFeature.available) {
+    if (readiness.voiceFeature.reasonCode === "model_download_in_progress") {
+      const baseMessage = readiness.voiceFeature.message.trim();
+      if (baseMessage.includes("Try again in a few minutes")) {
+        return baseMessage;
+      }
+      return `${baseMessage} Try again in a few minutes.`;
     }
-    return `${baseMessage} Try again in a few minutes.`;
+    return readiness.voiceFeature.message;
+  }
+
+  if (state.available) {
+    return "";
   }
 
   return state.message;

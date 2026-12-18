@@ -41,19 +41,19 @@ describe("resolveSpeechConfig", () => {
     expect(result.speech.local).toEqual({
       modelsDir: path.join(paseoHome, "models", "local-speech"),
       models: {
-        dictationStt: "parakeet-tdt-0.6b-v2-int8",
-        voiceStt: "parakeet-tdt-0.6b-v2-int8",
-        voiceTts: "kokoro-en-v0_19",
+        dictationStt: "sense-voice-int8",
+        voiceStt: "sense-voice-int8",
+        voiceTts: "kokoro-int8-multi-lang-v1_1",
         voiceTtsSpeakerId: 0,
       },
     });
-    expect(result.speech.local?.models.dictationStt).toBe("parakeet-tdt-0.6b-v2-int8");
-    expect(result.speech.local?.models.voiceStt).toBe("parakeet-tdt-0.6b-v2-int8");
-    expect(result.speech.local?.models.voiceTts).toBe("kokoro-en-v0_19");
+    expect(result.speech.local?.models.dictationStt).toBe("sense-voice-int8");
+    expect(result.speech.local?.models.voiceStt).toBe("sense-voice-int8");
+    expect(result.speech.local?.models.voiceTts).toBe("kokoro-int8-multi-lang-v1_1");
     expect(result.speech.local?.models.voiceTtsSpeakerId).toBe(0);
     expect(result.speech.sttLanguages).toEqual({
       dictation: undefined,
-      voice: "en",
+      voice: "zh",
     });
   });
 
@@ -213,9 +213,9 @@ describe("resolveSpeechConfig", () => {
     expect(result.speech.local).toEqual({
       modelsDir: path.join("/tmp/paseo-home", "models", "local-speech"),
       models: {
-        dictationStt: "parakeet-tdt-0.6b-v2-int8",
-        voiceStt: "parakeet-tdt-0.6b-v2-int8",
-        voiceTts: "kokoro-en-v0_19",
+        dictationStt: "sense-voice-int8",
+        voiceStt: "sense-voice-int8",
+        voiceTts: "kokoro-int8-multi-lang-v1_1",
         voiceTtsSpeakerId: 0,
       },
     });
@@ -250,9 +250,9 @@ describe("resolveSpeechConfig", () => {
     expect(result.speech.local).toEqual({
       modelsDir: path.join("/tmp/paseo-home", "models", "local-speech"),
       models: {
-        dictationStt: "parakeet-tdt-0.6b-v2-int8",
-        voiceStt: "parakeet-tdt-0.6b-v2-int8",
-        voiceTts: "kokoro-en-v0_19",
+        dictationStt: "sense-voice-int8",
+        voiceStt: "sense-voice-int8",
+        voiceTts: "kokoro-int8-multi-lang-v1_1",
         voiceTtsSpeakerId: 0,
       },
     });
