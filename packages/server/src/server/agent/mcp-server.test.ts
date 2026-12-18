@@ -971,7 +971,7 @@ async function createAgentMcpServer(
   return server;
 }
 
-describe("bundled Paseo skill", () => {
+describe("bundled LMP skill", () => {
   it("documents only advertised create_workspace input names", async () => {
     const server = await createAgentMcpServer({
       agentManager: new BoundaryAgentManagerFake() as AgentManager,
@@ -984,7 +984,7 @@ describe("bundled Paseo skill", () => {
 
     try {
       const skill = await readFile(
-        new URL("../../../../../skills/paseo/SKILL.md", import.meta.url),
+        new URL("../../../../../skills/lmp/SKILL.md", import.meta.url),
         "utf8",
       );
       const paragraph = skill.split("\n").find((line) => line.startsWith("**`create_workspace`**"));
@@ -1025,7 +1025,7 @@ describe("bundled Paseo skill", () => {
 
     try {
       const skill = await readFile(
-        new URL("../../../../../skills/paseo/SKILL.md", import.meta.url),
+        new URL("../../../../../skills/lmp/SKILL.md", import.meta.url),
         "utf8",
       );
       const section = skill.split("Materialize the selected profile into the call:")[1]!;

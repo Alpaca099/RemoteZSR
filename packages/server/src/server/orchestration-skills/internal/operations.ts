@@ -44,9 +44,26 @@ export interface SkillTargets {
   codexDir: string;
 }
 
+export const RETIRED_BRAND_SKILL_NAMES = [
+  "paseo",
+  "paseo-advisor",
+  "paseo-committee",
+  "paseo-handoff",
+  "paseo-help",
+  "paseo-plugin",
+] as const;
+
+const RETIRED_BRAND_SKILL_RENAMES: Readonly<Record<string, string>> = {
+  paseo: "lmp",
+  "paseo-advisor": "lmp-advisor",
+  "paseo-committee": "lmp-committee",
+  "paseo-handoff": "lmp-handoff",
+};
+
 // Names the bundle used to ship. They are never selectable, but every scan still
 // covers them so an older install's copies get cleaned up.
 export const LEGACY_SKILL_NAMES = [
+  ...RETIRED_BRAND_SKILL_NAMES,
   "paseo-chat",
   "paseo-epic",
   "paseo-loop",
@@ -257,6 +274,84 @@ export async function autoUpdateInstalledSkills(
   // Automatic maintenance may repair selected skills, but removal is an
   // interactive operation because managed directories can contain user files.
   return applySkills(targets, selection, nonDestructivePlan(status));
+}
+
+async function isUnmodifiedManagedSkillDir(skillDir: string): Promise<boolean> {
+  const manifest = await readManagedFilesManifest(skillDir);
+  if (!manifest) return false;
+  const files = await hashSkillDir(skillDir);
+  if (!files) return false;
+  for (const [rel, sha] of files) {
+    if (manifest.files[rel] !== sha) return false;
+  }
+  return true;
+}
+
+function mapRetiredSelection(
+  selection: SkillSelection,
+  available: readonly string[],
+): { selection: SkillSelection; changed: boolean } {
+  if (selection.mode !== "custom") return { selection, changed: false };
+  const availableSet = new Set(available);
+  const mapped: string[] = [];
+  let changed = false;
+  for (const name of selection.skills) {
+    const renamed = RETIRED_BRAND_SKILL_RENAMES[name];
+    if (renamed && availableSet.has(renamed)) {
+      if (!mapped.includes(renamed)) mapped.push(renamed);
+      changed = true;
+    } else if (availableSet.has(name)) {
+      if (!mapped.includes(name)) mapped.push(name);
+    } else {
+      changed = true;
+    }
+  }
+  return { selection: changed ? { mode: "custom", skills: mapped } : selection, changed };
+}
+
+/**
+ * Safely migrates unmodified managed legacy `paseo*` skill copies installed before the LMP
+ * rename: deletes only directories whose files still strictly match `.paseo-managed-files.json`,
+ * then installs the replacement `lmp*` bundled skills. Any directory containing user edits or
+ * extra files is left untouched.
+ */
+export async function migrateRetiredBrandSkills(
+  targets: SkillTargets,
+  selection: SkillSelection,
+): Promise<{ migrated: boolean; selection: SkillSelection; selectionChanged: boolean }> {
+  const available = await listBundledSkills(targets.sourceDir);
+  const availableSet = new Set(available);
+  const retiredToCheck = RETIRED_BRAND_SKILL_NAMES.filter((name) => !availableSet.has(name));
+  if (retiredToCheck.length === 0) {
+    return { migrated: false, selection, selectionChanged: false };
+  }
+
+  const roots = [...new Set([...targets.installDirs, targets.codexDir])];
+  let removedAny = false;
+  for (const name of retiredToCheck) {
+    for (const root of roots) {
+      const skillDir = path.join(root, name);
+      if (!(await isUnmodifiedManagedSkillDir(skillDir))) continue;
+      await fs.rm(skillDir, { recursive: true, force: true });
+      removedAny = true;
+    }
+  }
+
+  if (!removedAny) {
+    return { migrated: false, selection, selectionChanged: false };
+  }
+
+  const mapped = mapRetiredSelection(selection, available);
+  const desired = resolveDesiredSkills(mapped.selection, available);
+  if (desired.size > 0) {
+    await syncSkills({
+      sourceDir: targets.sourceDir,
+      installDirs: targets.installDirs,
+      codexDir: targets.codexDir,
+      skillNames: [...desired].sort(compareStrings),
+    });
+  }
+  return { migrated: true, selection: mapped.selection, selectionChanged: mapped.changed };
 }
 
 export async function uninstallSkills(

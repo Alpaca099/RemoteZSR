@@ -39,6 +39,8 @@ export const hubSettings = defineSettings({
     autoInjectGatewayEnv: z.boolean().default(true),
     autoInjectGlobalMcp: z.boolean().default(true),
     autoInjectSystemPrompt: z.boolean().default(true),
+    autoUpdateManagedEngines: z.boolean().default(true),
+    autoUpdateIntervalHours: z.number().int().min(1).max(168).default(24),
     proxyUrl: z.string().default(""),
     noProxy: z.string().default("127.0.0.1,localhost,::1"),
     circuitBreakerThreshold: z.number().int().min(1).max(20).default(3),
@@ -453,6 +455,9 @@ export const EngineStatusViewSchema = z.object({
   installSource: z.enum(["managed", "system", "none"]),
   binaryPath: z.string().nullable(),
   version: z.string().nullable(),
+  latestVersion: z.string().nullable(),
+  updateAvailable: z.boolean(),
+  lastCheckedAt: z.number().nullable(),
   paseoEnabled: z.boolean(),
   paseoStatus: z.string().nullable(),
   authStatus: z.enum(["logged_in", "logged_out", "unknown"]),
@@ -574,6 +579,34 @@ export const installEngineRpc = defineRpc({
     engineId: EngineIdSchema,
     binaryPath: z.string().nullable(),
     version: z.string().nullable(),
+    message: z.string(),
+  }),
+});
+
+export const checkEngineUpdatesRpc = defineRpc({
+  name: "engine.check_updates",
+  input: z.object({
+    engineId: EngineIdSchema.optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    checkedCount: z.number().int(),
+    updatesAvailable: z.number().int(),
+    message: z.string(),
+  }),
+});
+
+export const updateEnginesRpc = defineRpc({
+  name: "engine.update_all",
+  input: z.object({
+    engineIds: z.array(EngineIdSchema).optional(),
+    onlyManaged: z.boolean().optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    updated: z.array(EngineIdSchema),
+    skipped: z.array(EngineIdSchema),
+    failed: z.array(EngineIdSchema),
     message: z.string(),
   }),
 });

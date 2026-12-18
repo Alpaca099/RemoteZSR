@@ -33,6 +33,8 @@ export interface RuntimeHubSettings {
   autoInjectGatewayEnv: boolean;
   autoInjectGlobalMcp: boolean;
   autoInjectSystemPrompt: boolean;
+  autoUpdateManagedEngines?: boolean;
+  autoUpdateIntervalHours?: number;
   proxyUrl: string;
   noProxy: string;
   circuitBreakerThreshold: number;
@@ -82,8 +84,63 @@ const INHERITED_CODEX_DIRS = [
   "prompts",
   "agents",
   "sessions",
+  "mcp",
+  "vendor_imports",
 ] as const;
 const INHERITED_CODEX_FILES = ["AGENTS.md", "AGENTS.override.md", "instructions.md"] as const;
+
+const INHERITED_CODEX_TOML_ROOTS = new Set([
+  "marketplaces",
+  "plugins",
+  "mcp_servers",
+  "features",
+  "skills",
+  "apps",
+  "projects",
+  "memories",
+]);
+
+function parseTomlHeaderRoot(trimmedLine: string): string | null {
+  const match = /^\[\[?\s*([A-Za-z0-9_-]+)\s*(?:\.[^\]\r\n]+)?\]\]?\s*(?:#.*)?$/.exec(trimmedLine);
+  return match ? match[1]!.toLowerCase() : null;
+}
+
+/**
+ * Extracts safe capability sections (`[plugins.*]`, `[marketplaces.*]`, `[mcp_servers.*]`,
+ * `[features]`, `[[skills.config]]`, `[apps.*]`, `[projects.*]`, `[memories]`) from a user's
+ * `~/.codex/config.toml` so isolated third-party gateway sessions retain every installed Codex
+ * plugin and MCP server without ever leaking official `model_provider` / `profiles` / auth config.
+ */
+export function extractInheritableCodexConfigSections(rawToml: string): string {
+  const lines = rawToml.split(/\r?\n/);
+  const keptBlocks: string[] = [];
+  let currentBlock: string[] = [];
+  let keeping = false;
+
+  const flush = () => {
+    if (!keeping || currentBlock.length === 0) return;
+    const trimmed = currentBlock.join("\n").trim();
+    if (trimmed) keptBlocks.push(trimmed);
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("[")) {
+      const root = parseTomlHeaderRoot(trimmed);
+      if (root !== null) {
+        flush();
+        keeping = INHERITED_CODEX_TOML_ROOTS.has(root);
+        currentBlock = keeping ? [line] : [];
+        continue;
+      }
+    }
+    if (keeping) {
+      currentBlock.push(line);
+    }
+  }
+  flush();
+  return keptBlocks.join("\n\n");
+}
 
 function pathExistsRaw(targetPath: string): boolean {
   try {
@@ -263,8 +320,8 @@ export function ensureIsolatedCodexHome(
   syncCodexSessionRollouts(userCodexHome, dir);
   const safeModel = model.replace(/"/g, '\\"');
   const safeUrl = baseUrl.replace(/"/g, '\\"');
-  const toml = [
-    "# Managed by Paseo cn-engine-hub (isolated per-session Codex config; never modifies ~/.codex)",
+  const baseToml = [
+    "# Managed by Let Me Play cn-engine-hub (isolated per-session Codex config; never modifies ~/.codex)",
     `model = "${safeModel}"`,
     'approval_policy = "on-request"',
     'sandbox_mode = "workspace-write"',
@@ -278,7 +335,23 @@ export function ensureIsolatedCodexHome(
     "requires_openai_auth = false",
     "",
   ].join("\n");
-  writeFileSync(path.join(dir, "config.toml"), toml, "utf8");
+
+  let inheritedSections = "";
+  const userConfigPath = path.join(userCodexHome, "config.toml");
+  if (existsSync(userConfigPath)) {
+    try {
+      inheritedSections = extractInheritableCodexConfigSections(
+        readFileSync(userConfigPath, "utf8"),
+      );
+    } catch {
+      // Best-effort: never block isolated session launch if user config cannot be read
+    }
+  }
+
+  const finalToml = inheritedSections
+    ? `${baseToml}# Inherited user plugins, marketplaces, MCP servers, features, and skills from ~/.codex/config.toml\n${inheritedSections}\n`
+    : baseToml;
+  writeFileSync(path.join(dir, "config.toml"), finalToml, "utf8");
   return dir;
 }
 

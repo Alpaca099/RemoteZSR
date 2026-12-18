@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ENGINE_CATALOG,
   bindEngineRpc,
+  checkEngineUpdatesRpc,
   engineInstallLogsSub,
   engineLoginEventsSub,
   getHubSnapshotRpc,
@@ -20,6 +21,7 @@ import {
   loginEngineRpc,
   loginInputRpc,
   openTuiRpc,
+  updateEnginesRpc,
   type EngineId,
   type EngineStatusView,
 } from "../shared/contracts.js";
@@ -85,6 +87,8 @@ export function EnginesScreen({
 
   const getSnapshot = useRpc(getHubSnapshotRpc);
   const installEngine = useRpc(installEngineRpc);
+  const checkEngineUpdates = useRpc(checkEngineUpdatesRpc);
+  const updateEngines = useRpc(updateEnginesRpc);
   const bindEngine = useRpc(bindEngineRpc);
   const loginEngine = useRpc(loginEngineRpc);
   const loginInput = useRpc(loginInputRpc);
@@ -169,6 +173,26 @@ export function EnginesScreen({
 
   const installMutation = useMutation({
     mutationFn: (engineId: EngineId) => installEngine({ engineId }),
+    onSuccess: (res) => {
+      toast.show(res.message, { variant: res.ok ? "success" : "warning" });
+      void refreshSnapshot(true);
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+  });
+
+  const checkUpdatesMutation = useMutation({
+    mutationFn: () => checkEngineUpdates({}),
+    onSuccess: (res) => {
+      toast.show(res.message, {
+        variant: res.updatesAvailable > 0 ? "info" : "success",
+      });
+      void refreshSnapshot(false);
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
+  });
+
+  const updateAllMutation = useMutation({
+    mutationFn: () => updateEngines({}),
     onSuccess: (res) => {
       toast.show(res.message, { variant: res.ok ? "success" : "warning" });
       void refreshSnapshot(true);
@@ -357,6 +381,10 @@ export function EnginesScreen({
 
   const styles = useHubStyles(theme, layout.compact);
   const data = snapshotQuery.data;
+  const updatableCount = useMemo(
+    () => (data?.engines ?? []).filter((engine) => engine.updateAvailable).length,
+    [data?.engines],
+  );
   const canUseBuiltinBrowser = Boolean(navigation?.openBrowser && activeWorkspace);
   const canSubmitCode = Boolean(
     loginState.sessionId &&
@@ -374,6 +402,30 @@ export function EnginesScreen({
           </Text>
         </View>
         <View style={styles.rowInline}>
+          {updatableCount > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              style={styles.primaryBtn}
+              disabled={updateAllMutation.isPending || installMutation.isPending}
+              onPress={() => updateAllMutation.mutate()}
+            >
+              <Icon name="ArrowUpCircle" size={14} color={theme.colors.accentForeground} />
+              <Text style={styles.primaryBtnText}>
+                {updateAllMutation.isPending ? "批量更新中…" : `一键更新 (${updatableCount})`}
+              </Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            style={styles.secondaryBtn}
+            disabled={checkUpdatesMutation.isPending}
+            onPress={() => checkUpdatesMutation.mutate()}
+          >
+            <Icon name="Sparkles" size={14} color={theme.colors.accent} />
+            <Text style={styles.secondaryBtnText}>
+              {checkUpdatesMutation.isPending ? "检查中…" : "检查更新"}
+            </Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             style={styles.primaryBtn}
@@ -406,10 +458,9 @@ export function EnginesScreen({
             <View style={styles.infoBanner}>
               <Icon name="ShieldCheck" size={16} color={theme.colors.statusSuccess} />
               <Text style={styles.infoBannerText}>
-                有官方订阅的 CLI 可直接点下方「登录官方账号」（或在对话里输入
-                /login），在应用内获取官方授权链接并用浏览器一键登录；没有官方订阅也没关系，在「API
-                路由」配好 DeepSeek / 智谱 / Kimi / 中转站后，在新建对话模型列表里选「其他厂商 API /
-                第三方中转站」即可免登录直接使用。
+                各引擎原生插件、Skills 与 MCP 均自动兼容继承（Codex
+                第三方路由隔离模式也会完整继承原生插件与 MCP 配置）；通过 LMP 托管安装的 CLI
+                默认在空闲时通过国内镜像静默自动更新，也可点击右上角随时检查或一键升级。
               </Text>
             </View>
 
@@ -420,7 +471,10 @@ export function EnginesScreen({
                 theme={theme}
                 styles={styles}
                 busy={
-                  installMutation.isPending || bindMutation.isPending || openTuiMutation.isPending
+                  installMutation.isPending ||
+                  updateAllMutation.isPending ||
+                  bindMutation.isPending ||
+                  openTuiMutation.isPending
                 }
                 canOpenTui={Boolean(activeWorkspace)}
                 onInstall={() => installMutation.mutate(engine.id)}
@@ -630,6 +684,18 @@ export function EnginesScreen({
   );
 }
 
+function getPrimaryActionLabel(engine: EngineStatusView): string {
+  if (engine.installing) return "安装 / 更新中…";
+  if (engine.installMethod === "manual") {
+    return engine.installed ? "重新检测并绑定" : "检测本机安装";
+  }
+  if (!engine.installed) return "一键国内镜像安装";
+  if (engine.updateAvailable && engine.latestVersion) {
+    return `立即更新至 v${engine.latestVersion}`;
+  }
+  return "更新 / 重新绑定";
+}
+
 function EngineCard({
   engine,
   theme,
@@ -674,6 +740,11 @@ function EngineCard({
                 {engine.supportsGatewayEnv ? "支持任意 cc-switch 模型" : "官方订阅直连"}
               </Text>
             </View>
+            {engine.updateAvailable && engine.latestVersion ? (
+              <View style={styles.warningBadge}>
+                <Text style={styles.warningBadgeText}>可更新至 v{engine.latestVersion}</Text>
+              </View>
+            ) : null}
             {engine.paseoStatus === "available" ? (
               <View style={styles.primaryBadge}>
                 <Text style={styles.primaryBadgeText}>LMP 就绪</Text>
@@ -714,17 +785,7 @@ function EngineCard({
           onPress={onInstall}
         >
           <Icon name="Download" size={14} color={theme.colors.accentForeground} />
-          <Text style={styles.primaryBtnText}>
-            {engine.installing
-              ? "安装中…"
-              : engine.installMethod === "manual"
-                ? engine.installed
-                  ? "重新检测并绑定"
-                  : "检测本机安装"
-                : engine.installed
-                  ? "更新 / 重新绑定"
-                  : "一键国内镜像安装"}
-          </Text>
+          <Text style={styles.primaryBtnText}>{getPrimaryActionLabel(engine)}</Text>
         </Pressable>
 
         {engine.installed ? (

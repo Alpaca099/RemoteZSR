@@ -3574,7 +3574,7 @@ export const en = {
       skills: {
         sectionTitle: "Skills",
         title: "Let Me Play skills",
-        description: "Install bundled help, plugin, and orchestration skills",
+        description: "Install bundled multi-agent orchestration skills",
         docs: "Skills",
         openDocs: "Open skills documentation",
         unavailable: "Connect to this host to manage orchestration skills",

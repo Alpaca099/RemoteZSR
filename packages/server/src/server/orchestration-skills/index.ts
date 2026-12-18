@@ -7,6 +7,7 @@ import {
   type SkillsSaveResult,
   type SkillsSnapshot,
 } from "./internal/controller.js";
+import { migrateRetiredBrandSkills } from "./internal/operations.js";
 import { resolveSkillTargets } from "./internal/paths.js";
 import { createSkillSelectionStore } from "./internal/selection-store.js";
 
@@ -29,9 +30,10 @@ export function createOrchestrationSkills(
   configStore: DaemonConfigStore,
   resolveTargets = resolveSkillTargets,
 ): OrchestrationSkills {
+  const selectionStore = createSkillSelectionStore(configStore);
   const controller: SkillsController = createSkillsController({
     resolveTargets,
-    selectionStore: createSkillSelectionStore(configStore),
+    selectionStore,
   });
   return {
     getStatus: () => controller.status(),
@@ -40,7 +42,14 @@ export function createOrchestrationSkills(
     saveSelection: (selection, confirmedRemovals = []) =>
       controller.save({ ...selection, confirmedRemovals }),
     importLegacySelectionIfUnset: (selection) => controller.importLegacySelectionIfUnset(selection),
-    autoUpdate: () => controller.autoUpdate(),
+    autoUpdate: async () => {
+      const currentSelection = await selectionStore.get();
+      const migration = await migrateRetiredBrandSkills(resolveTargets(), currentSelection);
+      if (migration.selectionChanged) {
+        await selectionStore.set(migration.selection);
+      }
+      return controller.autoUpdate();
+    },
   };
 }
 

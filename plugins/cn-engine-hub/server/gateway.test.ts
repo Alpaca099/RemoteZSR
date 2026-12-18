@@ -3,14 +3,20 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { PluginSessionOpenRequest } from "@getpaseo/plugin/server";
+import type { PaseoApi, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import { COMPOSER_ROUTE_META_KEY, ROUTE_TARGET_DIRECT } from "../shared/contracts.js";
 import {
   applyAgentOpenHook,
   ensureIsolatedCodexHome,
+  extractInheritableCodexConfigSections,
   syncCodexSessionRollouts,
 } from "./config-sync.js";
-import { resolveDirectExecutable } from "./engine-manager.js";
+import {
+  EngineManager,
+  compareSemver,
+  fetchLatestNpmVersion,
+  resolveDirectExecutable,
+} from "./engine-manager.js";
 import { LocalModelGateway, parseGatewayUrl } from "./gateway.js";
 import { HubStore } from "./store.js";
 
@@ -844,5 +850,200 @@ describe("cn-engine-hub V2 gateway, protocol translator, model mapping & per-ses
     expect(readFileSync(path.join(userCodexHome, "auth.json"), "utf8")).toContain(
       "secret-official-token",
     );
+  });
+
+  it("inherits Codex plugins, marketplaces, MCP servers, and features into isolated config.toml while stripping official provider/auth sections", () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), "cnhub-codex-plugins-"));
+    cleanups.push(() => rmSync(tmpDir, { recursive: true, force: true }));
+
+    const userCodexHome = path.join(tmpDir, "user-codex");
+    const hubDataDir = path.join(tmpDir, "hub-data");
+    mkdirSync(path.join(userCodexHome, "plugins", "my-plugin"), { recursive: true });
+    mkdirSync(path.join(userCodexHome, "mcp"), { recursive: true });
+    mkdirSync(path.join(userCodexHome, "vendor_imports"), { recursive: true });
+    writeFileSync(path.join(userCodexHome, "plugins", "my-plugin", "plugin.json"), "{}", "utf8");
+    writeFileSync(path.join(userCodexHome, "mcp", "server.json"), "{}", "utf8");
+    writeFileSync(path.join(userCodexHome, "vendor_imports", "bundle.json"), "{}", "utf8");
+    writeFileSync(path.join(userCodexHome, "auth.json"), '{"secret":"official"}\n', "utf8");
+
+    const userToml = [
+      'model = "gpt-5.4"',
+      'model_provider = "openai"',
+      "",
+      "[model_providers.openai]",
+      'base_url = "https://api.openai.com/v1"',
+      "",
+      "[profiles.official]",
+      'model = "o3"',
+      "",
+      "[marketplaces.openai-bundled]",
+      'source = "builtin"',
+      "",
+      '[plugins."documents@openai-primary-runtime"]',
+      "enabled = true",
+      "",
+      "[features]",
+      "multi_agent = true",
+      "",
+      "[mcp_servers.node_repl]",
+      'command = "node"',
+      "args = [",
+      '  "--experimental-vm-modules",',
+      '  "repl.mjs"',
+      "]",
+      "",
+      "[[skills.config]]",
+      'path = "D:/skills/demo"',
+      "enabled = true",
+      "",
+      "[projects.'D:\\CODEX\\draw']",
+      'trust_level = "trusted"',
+      "",
+    ].join("\n");
+    writeFileSync(path.join(userCodexHome, "config.toml"), userToml, "utf8");
+
+    const extracted = extractInheritableCodexConfigSections(userToml);
+    expect(extracted).toContain('[plugins."documents@openai-primary-runtime"]');
+    expect(extracted).toContain("[marketplaces.openai-bundled]");
+    expect(extracted).toContain("[mcp_servers.node_repl]");
+    expect(extracted).toContain('"--experimental-vm-modules"');
+    expect(extracted).toContain("[features]");
+    expect(extracted).toContain("[[skills.config]]");
+    expect(extracted).toContain("[projects.'D:\\CODEX\\draw']");
+    expect(extracted).not.toContain("[model_providers.openai]");
+    expect(extracted).not.toContain("[profiles.official]");
+    expect(extracted).not.toContain('model_provider = "openai"');
+
+    const isolatedDir = ensureIsolatedCodexHome(
+      "agent-plugin-inherit",
+      "http://127.0.0.1:18765/s/agent-plugin-inherit/openai/v1",
+      "deepseek-chat",
+      hubDataDir,
+      userCodexHome,
+    );
+    const isolatedToml = readFileSync(path.join(isolatedDir, "config.toml"), "utf8");
+    expect(isolatedToml).toContain('model_provider = "cn_hub"');
+    expect(isolatedToml).toContain("[model_providers.cn_hub]");
+    expect(isolatedToml).toContain('[plugins."documents@openai-primary-runtime"]');
+    expect(isolatedToml).toContain("[mcp_servers.node_repl]");
+    expect(isolatedToml).not.toContain("[model_providers.openai]");
+    expect(existsSync(path.join(isolatedDir, "auth.json"))).toBe(false);
+    expect(existsSync(path.join(isolatedDir, "plugins", "my-plugin", "plugin.json"))).toBe(true);
+    expect(existsSync(path.join(isolatedDir, "mcp", "server.json"))).toBe(true);
+    expect(existsSync(path.join(isolatedDir, "vendor_imports", "bundle.json"))).toBe(true);
+  });
+
+  it("compares semver, fetches latest CLI version from domestic registry, and skips auto-update while engine has active running agents", async () => {
+    expect(compareSemver("0.115.0", "0.114.9")).toBe(1);
+    expect(compareSemver("v1.2.3", "1.2.3")).toBe(0);
+    expect(compareSemver("1.2.3", "1.2.3-beta.1")).toBe(1);
+    expect(compareSemver("1.2.0", "1.3.0")).toBe(-1);
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/@openai/codex/latest")) {
+        return new Response(JSON.stringify({ version: "0.120.0" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const fetched = await fetchLatestNpmVersion("@openai/codex", "https://registry.npmmirror.com", {
+      fetchFn: mockFetch,
+    });
+    expect(fetched).toBe("0.120.0");
+
+    const manager = new EngineManager();
+    cleanups.push(() => manager.dispose());
+
+    let agentRunning = true;
+    const installCalls: string[] = [];
+    const fakePaseo = {
+      providers: {
+        listAvailable: async () => ({ providers: [] }),
+        refresh: async () => undefined,
+      },
+      config: {
+        get: async () => ({ config: { providers: {} } }),
+        patch: async () => undefined,
+      },
+      agents: {
+        list: async () => ({
+          entries: [
+            {
+              agent: {
+                id: "ag-1",
+                provider: "codex",
+                status: agentRunning ? "running" : "idle",
+                archivedAt: null,
+              },
+            },
+          ],
+        }),
+      },
+    } as unknown as PaseoApi;
+
+    // Stub detectEngine & installEngine so the test is 100% hermetic across machines
+    (
+      manager as unknown as {
+        detectEngine: (item: { id: string }) => Promise<unknown>;
+        installEngine: EngineManager["installEngine"];
+      }
+    ).detectEngine = async (item) =>
+      item.id === "codex"
+        ? {
+            checkedAt: Date.now(),
+            installed: true,
+            installSource: "managed",
+            binaryPath: "C:\\fake\\codex.cmd",
+            version: "0.115.0",
+            authStatus: "logged_in",
+            authSummary: null,
+          }
+        : {
+            checkedAt: Date.now(),
+            installed: false,
+            installSource: "none",
+            binaryPath: null,
+            version: null,
+            authStatus: "unknown",
+            authSummary: null,
+          };
+    (manager as unknown as { installEngine: EngineManager["installEngine"] }).installEngine =
+      async (_paseo, engineId) => {
+        installCalls.push(engineId);
+        return {
+          ok: true,
+          engineId,
+          binaryPath: "C:\\fake\\codex.cmd",
+          version: "0.120.0",
+          message: "updated",
+        };
+      };
+
+    // Pass 1: Codex has an active running agent -> MUST skip safely without interrupting!
+    const busyRun = await manager.runAutoUpdateCycle(fakePaseo, {
+      registry: "https://registry.npmmirror.com",
+      minIntervalMs: 0,
+      fetchFn: mockFetch,
+    });
+    expect(busyRun.ran).toBe(true);
+    expect(busyRun.skipped).toEqual(["codex"]);
+    expect(busyRun.updated).toEqual([]);
+    expect(installCalls).toEqual([]);
+
+    // Pass 2: Agent is now idle -> auto-updates cleanly!
+    agentRunning = false;
+    const idleRun = await manager.runAutoUpdateCycle(fakePaseo, {
+      registry: "https://registry.npmmirror.com",
+      minIntervalMs: 0,
+      fetchFn: mockFetch,
+    });
+    expect(idleRun.ran).toBe(true);
+    expect(idleRun.skipped).toEqual([]);
+    expect(idleRun.updated).toEqual(["codex"]);
+    expect(installCalls).toEqual(["codex"]);
   });
 });

@@ -6,6 +6,7 @@ import {
   ROUTE_TARGET_DIRECT,
   activateRouteRpc,
   bindEngineRpc,
+  checkEngineUpdatesRpc,
   clearGatewayLogsRpc,
   closeTuiRpc,
   deleteMcpRpc,
@@ -33,6 +34,7 @@ import {
   syncConfigsRpc,
   syncSessionRouteRpc,
   testRouteRpc,
+  updateEnginesRpc,
   upsertMcpRpc,
   upsertRouteRpc,
   type ComposerEngineOption,
@@ -59,6 +61,8 @@ const DEFAULT_SETTINGS: RuntimeHubSettings = {
   autoInjectGatewayEnv: true,
   autoInjectGlobalMcp: true,
   autoInjectSystemPrompt: true,
+  autoUpdateManagedEngines: true,
+  autoUpdateIntervalHours: 24,
   proxyUrl: "",
   noProxy: "127.0.0.1,localhost,::1",
   circuitBreakerThreshold: 3,
@@ -80,6 +84,40 @@ export default function contribute(server: PluginServerContext) {
   let currentSettings: RuntimeHubSettings = { ...DEFAULT_SETTINGS };
   let livePaseo: PaseoApi | null = server.paseo ?? null;
   const sessionModes = new Map<string, "gateway" | "direct">();
+  let autoUpdateStartupTimer: ReturnType<typeof setTimeout> | null = null;
+  let autoUpdateIntervalTimer: ReturnType<typeof setInterval> | null = null;
+
+  function clearAutoUpdateTimers(): void {
+    if (autoUpdateStartupTimer) {
+      clearTimeout(autoUpdateStartupTimer);
+      autoUpdateStartupTimer = null;
+    }
+    if (autoUpdateIntervalTimer) {
+      clearInterval(autoUpdateIntervalTimer);
+      autoUpdateIntervalTimer = null;
+    }
+  }
+
+  function scheduleAutoUpdates(settings: RuntimeHubSettings): void {
+    clearAutoUpdateTimers();
+    if (settings.autoUpdateManagedEngines === false) return;
+    const hours = Math.max(1, Math.min(168, settings.autoUpdateIntervalHours ?? 24));
+    const intervalMs = hours * 60 * 60_000;
+    const trigger = () => {
+      if (!livePaseo) return;
+      void engineManager
+        .runAutoUpdateCycle(livePaseo, {
+          registry: currentSettings.npmRegistry,
+          proxyUrl: currentSettings.proxyUrl,
+          minIntervalMs: intervalMs,
+        })
+        .catch(() => undefined);
+    };
+    autoUpdateStartupTimer = setTimeout(trigger, 45_000);
+    autoUpdateStartupTimer.unref?.();
+    autoUpdateIntervalTimer = setInterval(trigger, intervalMs);
+    autoUpdateIntervalTimer.unref?.();
+  }
 
   function capturePaseo(paseo?: PaseoApi | null): void {
     if (paseo) livePaseo = paseo;
@@ -303,6 +341,8 @@ export default function contribute(server: PluginServerContext) {
     } else {
       await mobileBridge.stop();
     }
+
+    scheduleAutoUpdates(next);
   }
 
   void settingsApi.read().then((state) => {
@@ -497,9 +537,30 @@ export default function contribute(server: PluginServerContext) {
 
   // Engine Store RPCs & live install log stream
   server.handle(installEngineRpc, async ({ engineId, registry }, { paseo }) => {
+    capturePaseo(paseo);
     return engineManager.installEngine(paseo, engineId, {
       registry: registry?.trim() || currentSettings.npmRegistry,
       proxyUrl: currentSettings.proxyUrl,
+    });
+  });
+
+  server.handle(checkEngineUpdatesRpc, async ({ engineId }, { paseo }) => {
+    capturePaseo(paseo);
+    return engineManager.checkForUpdates(paseo, {
+      registry: currentSettings.npmRegistry,
+      engineIds: engineId ? [engineId] : undefined,
+      force: true,
+    });
+  });
+
+  server.handle(updateEnginesRpc, async ({ engineIds, onlyManaged }, { paseo }) => {
+    capturePaseo(paseo);
+    return engineManager.updateEngines(paseo, {
+      registry: currentSettings.npmRegistry,
+      proxyUrl: currentSettings.proxyUrl,
+      engineIds,
+      onlyManaged,
+      skipBusy: true,
     });
   });
 
@@ -673,6 +734,7 @@ export default function contribute(server: PluginServerContext) {
   });
 
   return async () => {
+    clearAutoUpdateTimers();
     stopSettingsSub();
     engineManager.dispose();
     await mobileBridge.stop();

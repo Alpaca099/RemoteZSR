@@ -67,9 +67,77 @@ interface ManagedTuiSession {
 
 const IS_WIN = process.platform === "win32";
 const VERSION_CACHE_TTL_MS = 60_000;
+const LATEST_VERSION_CACHE_TTL_MS = 6 * 60 * 60_000;
 const LOGIN_SESSION_TIMEOUT_MS = 10 * 60_000;
 const TUI_IDLE_TIMEOUT_MS = 30 * 60_000;
 const TUI_REAP_INTERVAL_MS = 60_000;
+const DEFAULT_AUTO_UPDATE_INTERVAL_MS = 24 * 60 * 60_000;
+
+interface ParsedSemver {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease: string | null;
+}
+
+function parseSemver(raw: string | null | undefined): ParsedSemver | null {
+  if (!raw) return null;
+  const match = /v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(raw.trim());
+  if (!match) return null;
+  return {
+    major: Number.parseInt(match[1]!, 10),
+    minor: Number.parseInt(match[2]!, 10),
+    patch: Number.parseInt(match[3]!, 10),
+    prerelease: match[4] ?? null,
+  };
+}
+
+/**
+ * Compares two semver strings. Returns 1 if a > b, -1 if a < b, 0 if equal or unparseable.
+ */
+export function compareSemver(a: string | null | undefined, b: string | null | undefined): number {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return 0;
+  if (pa.major !== pb.major) return pa.major > pb.major ? 1 : -1;
+  if (pa.minor !== pb.minor) return pa.minor > pb.minor ? 1 : -1;
+  if (pa.patch !== pb.patch) return pa.patch > pb.patch ? 1 : -1;
+  if (pa.prerelease === pb.prerelease) return 0;
+  if (pa.prerelease === null) return 1;
+  if (pb.prerelease === null) return -1;
+  return pa.prerelease > pb.prerelease ? 1 : -1;
+}
+
+/**
+ * Fetches the latest published version of an npm CLI package directly from the configured
+ * domestic mirror registry (`<registry>/<pkg>/latest`), avoiding overseas GitHub API blocks.
+ */
+export async function fetchLatestNpmVersion(
+  pkgName: string,
+  registry: string,
+  options?: { timeoutMs?: number; fetchFn?: typeof fetch },
+): Promise<string | null> {
+  const cleanRegistry = (registry.trim() || "https://registry.npmmirror.com").replace(/\/+$/, "");
+  const url = `${cleanRegistry}/${pkgName}/latest`;
+  const timeoutMs = options?.timeoutMs ?? 6_000;
+  const fetchImpl = options?.fetchFn ?? fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(url, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { version?: unknown };
+    return typeof data.version === "string" && data.version.trim() ? data.version.trim() : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 interface CachedDetection {
   checkedAt: number;
@@ -536,6 +604,12 @@ export class EngineManager {
   private readonly managedTuis = new Map<string, ManagedTuiSession>();
   private tuiReapTimer: ReturnType<typeof setInterval> | null = null;
   private readonly cache = new Map<EngineId, CachedDetection>();
+  private readonly latestVersionCache = new Map<
+    EngineId,
+    { version: string | null; checkedAt: number }
+  >();
+  private lastAutoUpdateRunAt = 0;
+  private autoUpdateInFlight = false;
 
   subscribeLogs(listener: LogListener): () => void {
     this.listeners.add(listener);
@@ -931,6 +1005,15 @@ export class EngineManager {
         (item.id === "antigravity" && pInfo?.status === "available"
           ? "已识别本机 Antigravity 官方登录"
           : null);
+      const latestEntry = this.latestVersionCache.get(item.id);
+      const latestVersion = latestEntry?.version ?? null;
+      const updateAvailable = Boolean(
+        detected.installed &&
+        item.installMethod === "npm" &&
+        latestVersion &&
+        detected.version &&
+        compareSemver(latestVersion, detected.version) > 0,
+      );
       return {
         id: item.id,
         name: item.name,
@@ -946,6 +1029,9 @@ export class EngineManager {
         installSource: detected.installSource,
         binaryPath: detected.binaryPath,
         version: detected.version,
+        latestVersion,
+        updateAvailable,
+        lastCheckedAt: latestEntry?.checkedAt ?? null,
         paseoEnabled: pInfo?.enabled ?? false,
         paseoStatus: pInfo?.status ?? null,
         authStatus,
@@ -953,6 +1039,191 @@ export class EngineManager {
         installing: this.installing.has(item.id),
       };
     });
+  }
+
+  private async isEngineBusy(paseo: PaseoApi, engineId: EngineId): Promise<boolean> {
+    if (this.installing.has(engineId)) return true;
+    for (const tui of this.managedTuis.values()) {
+      if (tui.engineId === engineId) return true;
+    }
+    try {
+      const list = await paseo.agents.list();
+      return list.entries.some((entry) => {
+        const agent = entry.agent;
+        if (agent.archivedAt || agent.provider !== engineId) return false;
+        return agent.status === "running" || agent.status === "initializing";
+      });
+    } catch {
+      return false;
+    }
+  }
+
+  async checkForUpdates(
+    paseo: PaseoApi,
+    options: {
+      registry: string;
+      engineIds?: readonly EngineId[];
+      force?: boolean;
+      fetchFn?: typeof fetch;
+    },
+  ): Promise<{
+    ok: boolean;
+    checkedCount: number;
+    updatesAvailable: number;
+    message: string;
+  }> {
+    const statuses = await this.listStatuses(paseo, { refreshVersions: options.force === true });
+    const filterSet = options.engineIds ? new Set(options.engineIds) : null;
+    const targets = statuses.filter(
+      (s) =>
+        s.installMethod === "npm" &&
+        Boolean(s.npmPackage) &&
+        s.installed &&
+        (!filterSet || filterSet.has(s.id)),
+    );
+
+    const now = Date.now();
+    let checkedCount = 0;
+    let updatesAvailable = 0;
+
+    await Promise.all(
+      targets.map(async (status) => {
+        const cached = this.latestVersionCache.get(status.id);
+        let latest = cached?.version ?? null;
+        if (options.force || !cached || now - cached.checkedAt >= LATEST_VERSION_CACHE_TTL_MS) {
+          latest = await fetchLatestNpmVersion(status.npmPackage!, options.registry, {
+            fetchFn: options.fetchFn,
+          });
+          this.latestVersionCache.set(status.id, { version: latest, checkedAt: Date.now() });
+        }
+        checkedCount += 1;
+        if (latest && status.version && compareSemver(latest, status.version) > 0) {
+          updatesAvailable += 1;
+        }
+      }),
+    );
+
+    let message = "所有已安装的 npm CLI 均已是最新版本";
+    if (checkedCount === 0) {
+      message = "当前尚未安装可检查更新的 npm CLI 引擎";
+    } else if (updatesAvailable > 0) {
+      message = `发现 ${updatesAvailable} 个 CLI 引擎有新版本可更新`;
+    }
+
+    return { ok: true, checkedCount, updatesAvailable, message };
+  }
+
+  async updateEngines(
+    paseo: PaseoApi,
+    options: {
+      registry: string;
+      proxyUrl?: string;
+      engineIds?: readonly EngineId[];
+      onlyManaged?: boolean;
+      skipBusy?: boolean;
+      fetchFn?: typeof fetch;
+    },
+  ): Promise<{
+    ok: boolean;
+    updated: EngineId[];
+    skipped: EngineId[];
+    failed: EngineId[];
+    message: string;
+  }> {
+    await this.checkForUpdates(paseo, {
+      registry: options.registry,
+      engineIds: options.engineIds,
+      force: true,
+      fetchFn: options.fetchFn,
+    });
+    const statuses = await this.listStatuses(paseo, { refreshVersions: false });
+    const filterSet = options.engineIds ? new Set(options.engineIds) : null;
+
+    const candidates = statuses.filter((s) => {
+      if (filterSet && !filterSet.has(s.id)) return false;
+      if (s.installMethod !== "npm" || !s.installed) return false;
+      if (options.onlyManaged && s.installSource !== "managed") return false;
+      return s.updateAvailable;
+    });
+
+    const updated: EngineId[] = [];
+    const skipped: EngineId[] = [];
+    const failed: EngineId[] = [];
+
+    for (const candidate of candidates) {
+      if (options.skipBusy && (await this.isEngineBusy(paseo, candidate.id))) {
+        skipped.push(candidate.id);
+        this.emit(
+          candidate.id,
+          "stdout",
+          `跳过自动更新 ${candidate.name}（当前有正在运行的会话，空闲后将自动升级）`,
+        );
+        continue;
+      }
+      const res = await this.installEngine(paseo, candidate.id, {
+        registry: options.registry,
+        proxyUrl: options.proxyUrl,
+      });
+      if (res.ok) {
+        updated.push(candidate.id);
+      } else {
+        failed.push(candidate.id);
+      }
+    }
+
+    const parts: string[] = [];
+    if (updated.length > 0) parts.push(`已更新 ${updated.length} 个引擎`);
+    if (skipped.length > 0) parts.push(`跳过 ${skipped.length} 个运行中引擎`);
+    if (failed.length > 0) parts.push(`${failed.length} 个更新失败`);
+    const message = parts.length > 0 ? parts.join("，") : "所有目标 CLI 引擎均已是最新版本";
+
+    return {
+      ok: failed.length === 0,
+      updated,
+      skipped,
+      failed,
+      message,
+    };
+  }
+
+  async runAutoUpdateCycle(
+    paseo: PaseoApi,
+    options: {
+      registry: string;
+      proxyUrl?: string;
+      minIntervalMs?: number;
+      fetchFn?: typeof fetch;
+    },
+  ): Promise<{
+    ran: boolean;
+    updated: EngineId[];
+    skipped: EngineId[];
+    failed: EngineId[];
+  }> {
+    const minIntervalMs = options.minIntervalMs ?? DEFAULT_AUTO_UPDATE_INTERVAL_MS;
+    const now = Date.now();
+    if (this.autoUpdateInFlight || now - this.lastAutoUpdateRunAt < minIntervalMs) {
+      return { ran: false, updated: [], skipped: [], failed: [] };
+    }
+    this.autoUpdateInFlight = true;
+    try {
+      const res = await this.updateEngines(paseo, {
+        registry: options.registry,
+        proxyUrl: options.proxyUrl,
+        onlyManaged: true,
+        skipBusy: true,
+        fetchFn: options.fetchFn,
+      });
+      this.lastAutoUpdateRunAt = Date.now();
+      return {
+        ran: true,
+        updated: res.updated,
+        skipped: res.skipped,
+        failed: res.failed,
+      };
+    } finally {
+      this.autoUpdateInFlight = false;
+    }
   }
 
   async bindToPaseo(

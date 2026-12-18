@@ -180,8 +180,22 @@ function HubSettingsForm({
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title="国内镜像源、代理与熔断策略">
+      <SettingsSection title="国内镜像源、自动更新与熔断策略">
         <SettingsCard>
+          <SettingsSwitch
+            label="空闲时自动更新托管 CLI 引擎"
+            hint="定期检查国内镜像源，仅在无活跃对话占用时静默升级由 LMP 托管安装的 CLI（绝不打断运行中任务）"
+            value={settings.values.autoUpdateManagedEngines ?? true}
+            disabled={settings.saving}
+            onValueChange={(autoUpdateManagedEngines) =>
+              void savePatch(
+                { autoUpdateManagedEngines },
+                autoUpdateManagedEngines
+                  ? "已开启托管 CLI 空闲自动更新"
+                  : "已关闭托管 CLI 自动更新",
+              )
+            }
+          />
           <SettingsInput
             label="npm 安装镜像源"
             hint="默认使用国内 npmmirror 镜像加速一键安装各厂 CLI"
