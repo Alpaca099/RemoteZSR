@@ -144,6 +144,12 @@ function attachWebClickHandler(
   });
 }
 
+function notificationTitle(reason: "finished" | "error" | "permission"): string {
+  if (reason === "finished") return "LMP 任务已完成";
+  if (reason === "error") return "LMP 任务遇到错误";
+  return "LMP 任务等待确认";
+}
+
 export async function sendOsNotification(payload: OsNotificationPayload): Promise<boolean> {
   if (isNative) {
     const reason = payload.data?.reason;
@@ -154,17 +160,21 @@ export async function sendOsNotification(payload: OsNotificationPayload): Promis
       const notifications = await import("expo-notifications");
       if (!(await notifications.getPermissionsAsync()).granted) return false;
       await notifications.setNotificationChannelAsync("lmp-tasks", {
-        name: "任务提醒", importance: notifications.AndroidImportance.HIGH,
+        name: "任务提醒",
+        importance: notifications.AndroidImportance.HIGH,
       });
       await notifications.scheduleNotificationAsync({
         content: {
-          title: reason === "finished" ? "LMP 任务已完成" : reason === "error" ? "LMP 任务遇到错误" : "LMP 任务等待确认",
-          body: "点击查看会话", data: payload.data,
+          title: notificationTitle(reason),
+          body: "点击查看会话",
+          data: payload.data,
         },
         trigger: { channelId: "lmp-tasks" },
       });
       return true;
-    } catch { return false; }
+    } catch {
+      return false;
+    }
   }
 
   const desktopNotificationSender = getDesktopNotificationSender();

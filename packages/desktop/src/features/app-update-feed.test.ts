@@ -156,7 +156,7 @@ function shippedReader(channel: "stable" | "beta"): Reader {
 /** The configuration ElectronAppUpdateRuntime applies in this version. */
 function currentReader(channel: AppReleaseChannel): Reader {
   return (updater) => {
-    configureAppUpdateFeed(updater, channel,"darwin");
+    configureAppUpdateFeed(updater, channel, "darwin");
   };
 }
 
@@ -266,10 +266,38 @@ describe("updates across 30 Nightlies followed by a Stable", () => {
   });
 });
 
-it("uses LMP distribution for Windows",()=>{
-  let feed:unknown;
-  const updater={allowPrerelease:true,allowDowngrade:true,channel:null,setFeedURL:(value:unknown)=>{feed=value}};
-  configureAppUpdateFeed(updater,"stable","win32");
-  expect(feed).toEqual({provider:"generic",url:"https://api.letmeplay.cn:8446/updates/windows/"});
+it("uses LMP distribution for Windows", () => {
+  let feed: unknown;
+  const updater = {
+    allowPrerelease: true,
+    allowDowngrade: true,
+    channel: null,
+    setFeedURL: (value: unknown) => {
+      feed = value;
+    },
+  };
+  configureAppUpdateFeed(updater, "stable", "win32", "x64");
+  expect(feed).toEqual({
+    provider: "generic",
+    url: "https://api.letmeplay.cn:8446/updates/windows/",
+  });
+  expect(updater.allowDowngrade).toBe(false);
+});
+
+it("uses the Windows ARM64 LMP distribution for arm64", () => {
+  let feed: unknown;
+  const updater = {
+    allowPrerelease: true,
+    allowDowngrade: true,
+    channel: null,
+    setFeedURL: (value: unknown) => {
+      feed = value;
+    },
+  };
+  configureAppUpdateFeed(updater, "stable", "win32", "arm64");
+  expect(feed).toEqual({
+    provider: "generic",
+    url: "https://api.letmeplay.cn:8446/updates/windows-arm64/",
+  });
   expect(updater.allowDowngrade).toBe(false);
 });

@@ -1361,7 +1361,8 @@ describe("ImportSessionSheet", () => {
       importAgent: vi.fn(),
     };
     const onImportedAgent = vi.fn();
-    renderSheet(client, { onImportedAgent,
+    renderSheet(client, {
+      onImportedAgent,
       snapshot: { supportsSnapshot: true, entries: [createSnapshotEntry("codex")] },
     });
     fireEvent.click(await screen.findByText("正在执行 · 直接打开"));
@@ -1401,7 +1402,9 @@ describe("ImportSessionSheet", () => {
       },
     );
     fireEvent.click(await screen.findByTestId("import-session-session-codex-busy"));
-    expect((await screen.findByTestId("import-session-busy")).textContent).toContain("后台仍可能继续占用");
+    expect((await screen.findByTestId("import-session-busy")).textContent).toContain(
+      "后台仍可能继续占用",
+    );
     fireEvent.click(screen.getByTestId("import-session-help"));
     expect(screen.getByText("会话 ID · busy")).toBeTruthy();
     expect(screen.getByTestId("import-session-busy").textContent).toContain("关闭这一条会话");
@@ -1448,7 +1451,9 @@ describe("ImportSessionSheet", () => {
       },
     );
     fireEvent.click(await screen.findByTestId("import-session-session-codex-busy"));
-    expect((await screen.findByTestId("import-session-busy")).textContent).toContain("后台仍可能继续占用");
+    expect((await screen.findByTestId("import-session-busy")).textContent).toContain(
+      "后台仍可能继续占用",
+    );
     fireEvent.click(screen.getByTestId("import-session-help"));
     expect(screen.getByText("会话 ID · busy")).toBeTruthy();
     expect(screen.getByTestId("import-session-busy").textContent).toContain("关闭这一条会话");
@@ -1464,10 +1469,14 @@ describe("ImportSessionSheet", () => {
       expect(screen.getByText(/还可重试 12 次/)).toBeTruthy();
       fireEvent.click(screen.getByTestId("import-session-wait"));
       expect(screen.getByTestId("import-session-wait").textContent).toBe("等待并自动导入");
-      await act(async () => { await vi.advanceTimersByTimeAsync(11000); });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(11000);
+      });
       expect(importAgent).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByTestId("import-session-wait"));
-      await act(async () => { await vi.advanceTimersByTimeAsync(10050); });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10050);
+      });
     } finally {
       vi.useRealTimers();
     }

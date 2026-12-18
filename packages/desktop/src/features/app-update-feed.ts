@@ -21,9 +21,20 @@ interface AppUpdateFeed {
  * downgrade, so switching from Nightly to Stable keeps the installed build
  * until a newer Stable ships.
  */
-function resolveAppUpdateFeed(releaseChannel: AppReleaseChannel,platform:NodeJS.Platform): AppUpdateFeed {
+function resolveAppUpdateFeed(
+  releaseChannel: AppReleaseChannel,
+  platform: NodeJS.Platform,
+  arch: string,
+): AppUpdateFeed {
   if (platform === "win32") {
-    return { provider: {provider:"generic",url:"https://api.letmeplay.cn:8446/updates/windows/"}, channel:"latest" };
+    const windowsFeed = arch === "arm64" ? "windows-arm64" : "windows";
+    return {
+      provider: {
+        provider: "generic",
+        url: `https://api.letmeplay.cn:8446/updates/${windowsFeed}/`,
+      },
+      channel: "latest",
+    };
   }
   if (releaseChannel === "nightly") {
     return {
@@ -57,9 +68,10 @@ export function configureAppUpdateFeed(
     allowDowngrade: boolean;
   },
   releaseChannel: AppReleaseChannel,
-  platform:NodeJS.Platform=process.platform,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
 ): void {
-  const feed = resolveAppUpdateFeed(releaseChannel,platform);
+  const feed = resolveAppUpdateFeed(releaseChannel, platform, arch);
   updater.setFeedURL(feed.provider);
   // A Nightly build counts as a prerelease, which would make the GitHub reader
   // pick prereleases. Stable reads only the latest release.

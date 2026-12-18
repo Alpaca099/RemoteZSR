@@ -45,5 +45,7 @@ test("managed LMP uses the account relay without inheriting arbitrary endpoints"
   expect(env.PASEO_RELAY_PUBLIC_ENDPOINT).toBe(env.PASEO_RELAY_ENDPOINT);
   expect(env.PASEO_RELAY_USE_TLS).toBe("true");
   expect(env.PASEO_RELAY_PUBLIC_USE_TLS).toBe("true");
-  expect(daemonLaunchEnvironment({ ...input, desktopManaged: false }).PASEO_RELAY_ENDPOINT).toBeUndefined();
+  expect(
+    daemonLaunchEnvironment({ ...input, desktopManaged: false }).PASEO_RELAY_ENDPOINT,
+  ).toBeUndefined();
 });

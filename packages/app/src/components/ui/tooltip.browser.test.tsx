@@ -24,6 +24,8 @@ afterEach(() => {
   container.remove();
 });
 
+const beforeTriggerStyle = { marginTop: 40 };
+
 it("keeps a focused tooltip anchored while its trigger is visible", async () => {
   const scrollerRef = createRef<HTMLDivElement>();
   const offset = 6;
@@ -31,7 +33,9 @@ it("keeps a focused tooltip anchored while its trigger is visible", async () => 
     root.render(
       <>
         {/* Leave room for the tooltip and viewport inset even with taller system fonts. */}
-        <button type="button" style={{ marginTop: 40 }}>Before trigger</button>
+        <button type="button" style={beforeTriggerStyle}>
+          Before trigger
+        </button>
         <div ref={scrollerRef} style={scrollerStyle}>
           <div style={spacerStyle} />
           <Tooltip>

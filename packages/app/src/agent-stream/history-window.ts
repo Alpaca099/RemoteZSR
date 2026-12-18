@@ -38,9 +38,7 @@ export function findMountedWindowStart(input: {
   }
 
   const mountedLimit =
-    input.maxMountedCount === undefined
-      ? end
-      : Math.max(minMountedCount, input.maxMountedCount);
+    input.maxMountedCount === undefined ? end : Math.max(minMountedCount, input.maxMountedCount);
   const earliestStart = Math.max(0, end - mountedLimit);
   let startIndex = Math.max(end - minMountedCount, 0);
   while (startIndex > earliestStart && continuesTurn(items[startIndex - 1], items[startIndex])) {

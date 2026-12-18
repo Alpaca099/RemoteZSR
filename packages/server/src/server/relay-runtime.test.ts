@@ -73,9 +73,18 @@ test("account relay waits for publication, stops on expiry and resumes on renewa
   const stop = vi.fn(async () => undefined);
   const startTransport = vi.fn(() => ({ stop }));
   const runtime = createRelayRuntime({
-    config: {enabled:true,endpoint:"localhost:443",publicEndpoint:"localhost:443",useTls:true,publicUseTls:true},
-    logger: pino({level:"silent"}), accountHome: home, serverId:"test",
-    attachSocket: async () => undefined, startTransport,
+    config: {
+      enabled: true,
+      endpoint: "localhost:443",
+      publicEndpoint: "localhost:443",
+      useTls: true,
+      publicUseTls: true,
+    },
+    logger: pino({ level: "silent" }),
+    accountHome: home,
+    serverId: "test",
+    attachSocket: async () => undefined,
+    startTransport,
   });
   try {
     expect(startTransport).not.toHaveBeenCalled();
@@ -84,7 +93,7 @@ test("account relay waits for publication, stops on expiry and resumes on renewa
     expect(startTransport).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(16000);
     expect(stop).toHaveBeenCalledTimes(1);
-    fs.utimesSync(file,new Date(),new Date());
+    fs.utimesSync(file, new Date(), new Date());
     vi.advanceTimersByTime(1000);
     expect(startTransport).toHaveBeenCalledTimes(2);
     fs.unlinkSync(file);
@@ -93,6 +102,6 @@ test("account relay waits for publication, stops on expiry and resumes on renewa
   } finally {
     await runtime.stop();
     vi.useRealTimers();
-    fs.rmSync(home,{recursive:true,force:true});
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });

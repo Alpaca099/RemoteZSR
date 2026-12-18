@@ -67,7 +67,8 @@ const SEARCH_DEBOUNCE_MS = 200;
 type RecentProviderSessionsClient = Pick<
   DaemonClient,
   "fetchRecentProviderSessions" | "importAgent"
-> & Partial<Pick<DaemonClient, "fetchAgents">>;
+> &
+  Partial<Pick<DaemonClient, "fetchAgents">>;
 
 type ImportedAgent = Awaited<ReturnType<RecentProviderSessionsClient["importAgent"]>>;
 
@@ -355,7 +356,8 @@ function ImportSessionSheetRow({
     [],
   );
 
-  if (busy) return <BusySession wait={wait} entry={entry} onRetry={handlePress} disabled={disabled} />;
+  if (busy)
+    return <BusySession wait={wait} entry={entry} onRetry={handlePress} disabled={disabled} />;
   return (
     <Pressable
       disabled={disabled}
@@ -397,7 +399,10 @@ function ImportSessionSheetRow({
 }
 
 // Native sheets can render outside the caller's context tree.
-type ImportWait = { remaining: number; toggle: () => void };
+interface ImportWait {
+  remaining: number;
+  toggle: () => void;
+}
 
 function BusySession({
   wait,
@@ -417,6 +422,7 @@ function BusySession({
     return () => clearInterval(tick);
   }, [since]);
   const [helpOpen, setHelpOpen] = useState(false);
+  const toggleHelp = useCallback(() => setHelpOpen((open) => !open), []);
   const first = entry.firstPromptPreview?.trim();
   const last = entry.lastPromptPreview?.trim();
   const [expanded, setExpanded] = useState(false);
@@ -434,24 +440,27 @@ function BusySession({
         会话来源 · {entry.providerLabel || entry.providerId}（无法确认占用进程）{"\n"}
         即使任务已完成、窗口已关闭，后台仍可能继续占用这条会话。
       </Text>
-      <Button variant="ghost" size="sm" onPress={() => setHelpOpen((open) => !open)} testID="import-session-help">
+      <Button variant="ghost" size="sm" onPress={toggleHelp} testID="import-session-help">
         {helpOpen ? "收起说明" : "如何解除占用？"}
       </Button>
       {helpOpen ? (
         <View>
-          <Text selectable style={styles.rowPreview}>会话 ID · {entry.providerHandleId}</Text>
-          <Text selectable style={styles.rowPreview}>目录 · {entry.cwd}</Text>
+          <Text selectable style={styles.rowPreview}>
+            会话 ID · {entry.providerHandleId}
+          </Text>
+          <Text selectable style={styles.rowPreview}>
+            目录 · {entry.cwd}
+          </Text>
           <Text style={styles.rowPreview}>
-            如果已在 LMP 中打开，刷新列表后点「直接打开」。否则，请在电脑上核对目录和会话 ID。若原客户端支持，请在任务结束后关闭这一条会话，再点「重试导入」。
+            如果已在 LMP 中打开，刷新列表后点「直接打开」。否则，请在电脑上核对目录和会话
+            ID。若原客户端支持，请在任务结束后关闭这一条会话，再点「重试导入」。
           </Text>
           <Text style={styles.rowPreview}>
             LMP 无法替其他客户端释放写入权。结束后台进程会影响其他会话。
           </Text>
         </View>
       ) : null}
-      <Text style={styles.rowPreview}>
-        等待期间请保持此页在前台。
-      </Text>
+      <Text style={styles.rowPreview}>等待期间请保持此页在前台。</Text>
       <Text style={styles.rowPreview}>
         {wait.remaining
           ? `每 10 秒重试一次，还可重试 ${wait.remaining} 次。关闭导入页会停止等待。`
@@ -611,6 +620,7 @@ function SessionRows({
   );
 }
 
+// eslint-disable-next-line complexity
 export function ImportSessionSheet({
   visible,
   client,
@@ -704,7 +714,7 @@ export function ImportSessionSheet({
     gcTime: 0,
     staleTime: 0,
     retry: false,
-    refetchInterval: () => waitingForWriter.current ? 2500 : 10000,
+    refetchInterval: () => (waitingForWriter.current ? 2500 : 10000),
     queryFn: async ({ signal }) => {
       const agents: ImportedAgent[] = [];
       if (!client?.fetchAgents) return agents;
@@ -712,13 +722,21 @@ export function ImportSessionSheet({
       let cursor: string | undefined;
       do {
         const result = await client.fetchAgents({
-          scope: "active", page: { limit: 100, ...(cursor ? { cursor } : {}) }, signal,
+          scope: "active",
+          page: { limit: 100, ...(cursor ? { cursor } : {}) },
+          signal,
         });
         for (const { agent } of result.entries) {
-          if (!agent.archivedAt && !agent.internal && !agent.background &&
-              agent.status !== "closed" && (agent.persistence || agent.status === "running")) agents.push(agent);
+          if (
+            !agent.archivedAt &&
+            !agent.internal &&
+            !agent.background &&
+            agent.status !== "closed" &&
+            (agent.persistence || agent.status === "running")
+          )
+            agents.push(agent);
         }
-        cursor = result.pageInfo.hasMore ? result.pageInfo.nextCursor ?? undefined : undefined;
+        cursor = result.pageInfo.hasMore ? (result.pageInfo.nextCursor ?? undefined) : undefined;
         if (!cursor || seen.has(cursor)) break;
         seen.add(cursor);
       } while (!signal.aborted);
@@ -730,14 +748,21 @@ export function ImportSessionSheet({
   if (visible && client?.fetchAgents && !newWorkspace && !managed.isError) {
     for (const agent of managed.data ?? []) {
       if (scopeCwd && agent.cwd !== scopeCwd) continue;
-      const handle = agent.persistence?.nativeHandle || agent.persistence?.sessionId || "lmp-agent:" + agent.id;
+      const handle =
+        agent.persistence?.nativeHandle || agent.persistence?.sessionId || "lmp-agent:" + agent.id;
       if (agent.persistence && agent.provider !== agent.persistence.provider) continue;
       const key = agent.provider + ":" + handle;
       if (direct.has(key)) continue;
       const index = aggregatedEntries.findIndex((row) => getSessionRowKey(row) === key);
       if (index >= 0 && aggregatedEntries[index].cwd !== agent.cwd) continue;
-      if (index < 0 && query && ![agent.title, agent.cwd, handle].some(
-        (value) => value?.toLowerCase().includes(query.toLowerCase()))) continue;
+      if (
+        index < 0 &&
+        query &&
+        ![agent.title, agent.cwd, handle].some((value) =>
+          value?.toLowerCase().includes(query.toLowerCase()),
+        )
+      )
+        continue;
       const row: FetchRecentProviderSessionEntry = {
         providerId: agent.provider,
         providerLabel: providerLabelById.get(agent.provider) ?? agent.provider,
@@ -745,7 +770,8 @@ export function ImportSessionSheet({
         cwd: agent.cwd,
         title: agent.title || aggregatedEntries[index]?.title || "电脑端会话",
         firstPromptPreview: null,
-        lastPromptPreview: agent.status === "running" ? "正在执行 · 直接打开" : "已在 LMP 中 · 直接打开",
+        lastPromptPreview:
+          agent.status === "running" ? "正在执行 · 直接打开" : "已在 LMP 中 · 直接打开",
         lastActivityAt: agent.updatedAt,
       };
       direct.set(key, agent);
@@ -917,7 +943,7 @@ export function ImportSessionSheet({
   const [waiting, setWaiting] = useState<{ key: string; remaining: number } | null>(null);
   const { mutate, variables, isPending } = importMutation;
   const toggleWait = useCallback(() => {
-    setWaiting((old) => old || !busyKey ? null : { key: busyKey, remaining: 12 });
+    setWaiting((old) => (old || !busyKey ? null : { key: busyKey, remaining: 12 }));
   }, [busyKey]);
   // A writer error is a point-in-time result. Never release a live writer or
   // retry an import unless the user requested it.
@@ -932,7 +958,7 @@ export function ImportSessionSheet({
         }
       };
       poll();
-      const subscription = AppState.addEventListener("change", status => {
+      const subscription = AppState.addEventListener("change", (status) => {
         if (status === "active") poll();
       });
       return () => subscription.remove();
@@ -958,11 +984,13 @@ export function ImportSessionSheet({
     setWaiting(null);
     resetImport();
   }, [serverId, client, workspaceId, cwd, scopeCwd, newWorkspace, visible, resetImport]);
-  const waitingListed = !!waiting && !direct.has(waiting.key) && visibleEntries.some((entry) => getSessionRowKey(entry) === waiting.key);
+  const waitingListed =
+    !!waiting &&
+    !direct.has(waiting.key) &&
+    visibleEntries.some((entry) => getSessionRowKey(entry) === waiting.key);
   useEffect(() => {
     if (!waiting || isPending) return;
-    if (!visible || !client || !variables || waiting.key !== busyKey ||
-        !waitingListed) {
+    if (!visible || !client || !variables || waiting.key !== busyKey || !waitingListed) {
       setWaiting(null);
       return;
     }
@@ -997,6 +1025,7 @@ export function ImportSessionSheet({
       }
       importMutation.mutate(entry);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [direct, importMutation, onClose, onImported, onImportedAgent, workspaceId],
   );
 

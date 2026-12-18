@@ -273,27 +273,37 @@ const attachmentKeys = new WeakMap<object, number>();
 let attachmentIndex = 0;
 function attachmentKey(value: object): number {
   let key = attachmentKeys.get(value);
-  if (key === undefined) attachmentKeys.set(value, key = ++attachmentIndex);
+  if (key === undefined) attachmentKeys.set(value, (key = ++attachmentIndex));
   return key;
 }
 const pendingText = new WeakMap<object, Map<string, Promise<void>>>();
 
-export function dispatchComposerAgentMessage(input: DispatchComposerAgentMessageInput): Promise<void> {
-  const key = JSON.stringify([input.stagedProviderSwitch, input.agentId, input.activeTurnId, input.activeTurnBehavior, input.text, input.attachmentSubmitFormat, input.attachments.map(attachmentKey)]);
+export function dispatchComposerAgentMessage(
+  input: DispatchComposerAgentMessageInput,
+): Promise<void> {
+  const key = JSON.stringify([
+    input.stagedProviderSwitch,
+    input.agentId,
+    input.activeTurnId,
+    input.activeTurnBehavior,
+    input.text,
+    input.attachmentSubmitFormat,
+    input.attachments.map(attachmentKey),
+  ]);
   const pending = pendingText.get(input.client) ?? new Map<string, Promise<void>>();
   const existing = pending.get(key);
   if (existing) return existing;
   const task = sendComposerMessage(input);
   pending.set(key, task);
   pendingText.set(input.client, pending);
-  const release = () => { pending.delete(key); };
+  const release = () => {
+    pending.delete(key);
+  };
   void task.then(release, release);
   return task;
 }
 
-async function sendComposerMessage(
-  input: DispatchComposerAgentMessageInput,
-): Promise<void> {
+async function sendComposerMessage(input: DispatchComposerAgentMessageInput): Promise<void> {
   const wirePayload = splitComposerAttachmentsForSubmit(input.attachments, {
     format: input.attachmentSubmitFormat,
   });
@@ -344,12 +354,13 @@ async function sendComposerMessage(
       await input.onProviderSwitchCommitted?.(result.agent);
       return;
     }
-    const sendOnce = () => input.client.sendAgentMessage(input.agentId, input.text, {
-      messageId: clientMessageId,
-      ...(input.activeTurnBehavior ? { activeTurnBehavior: input.activeTurnBehavior } : {}),
-      ...(imagePayload.images ? { images: imagePayload.images } : {}),
-      attachments: [...wirePayload.attachments, ...(imagePayload.attachments ?? [])],
-    });
+    const sendOnce = () =>
+      input.client.sendAgentMessage(input.agentId, input.text, {
+        messageId: clientMessageId,
+        ...(input.activeTurnBehavior ? { activeTurnBehavior: input.activeTurnBehavior } : {}),
+        ...(imagePayload.images ? { images: imagePayload.images } : {}),
+        attachments: [...wirePayload.attachments, ...(imagePayload.attachments ?? [])],
+      });
     const result = await guardedSend(input.client, clientMessageId, sendOnce);
     if (isQueuedDeliveryResult(result)) {
       input.submission.reject(input.agentId, clientMessageId);
@@ -358,7 +369,12 @@ async function sendComposerMessage(
     input.submission.accept(input.agentId, clientMessageId);
   } catch (error) {
     const outcome = input.submission.reject(input.agentId, clientMessageId);
-    if (outcome === "accepted" && !input.stagedProviderSwitch && input.activeTurnBehavior !== "steer") return;
+    if (
+      outcome === "accepted" &&
+      !input.stagedProviderSwitch &&
+      input.activeTurnBehavior !== "steer"
+    )
+      return;
     if (error instanceof AgentProviderSwitchError && error.agent) {
       await input.onProviderSwitchCommitted?.(error.agent);
     }
@@ -592,15 +608,24 @@ export function guardedSend<T>(client: object, id: string, send: () => Promise<T
   if (prior) return prior as Promise<T>;
   const attempt = async () => {
     for (let i = 0; ; i++) {
-      try { return await send(); }
-      catch (error) {
-        if (i >= 2 || !(error instanceof Error) ||
-            !/^(Transport not connected \(status: |WebSocket not open \(readyState=)/.test(error.message)) throw error;
-        await new Promise(resolve => setTimeout(resolve, 800 * 2 ** i));
+      try {
+        return await send();
+      } catch (error) {
+        if (
+          i >= 2 ||
+          !(error instanceof Error) ||
+          !/^(Transport not connected \(status: |WebSocket not open \(readyState=)/.test(
+            error.message,
+          )
+        )
+          throw error;
+        await new Promise((resolve) => setTimeout(resolve, 800 * 2 ** i));
       }
     }
   };
-  const task = Promise.resolve().then(attempt).finally(() => pending.delete(id));
+  const task = Promise.resolve()
+    .then(attempt)
+    .finally(() => pending.delete(id));
   pending.set(id, task);
   return task;
 }

@@ -98,6 +98,7 @@ function getClientIp(req) {
   return req.socket.remoteAddress || "unknown";
 }
 
+// eslint-disable-next-line complexity
 const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") {
     sendJson(res, 204, {});

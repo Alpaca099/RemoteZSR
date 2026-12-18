@@ -1,35 +1,441 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LMP · 运营中心</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f4f6f6;color:#163630;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
-header{background:#123f37;color:white;padding:18px 5vw;display:flex;align-items:center;gap:18px}b{letter-spacing:2px}header span{margin-left:auto;color:#b6edd6;font-size:13px}
-main{max-width:1200px;margin:32px auto;padding:0 20px}h1,h2{margin:0 0 15px}h2{font-size:19px}section,article,dialog{background:white;border:1px solid #dce6e3;border-radius:16px;padding:22px;margin:16px 0}
-#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(146px,1fr));gap:12px}article{margin:0;color:#56716c}strong{display:block;font-size:30px;color:#0d624d;font-variant-numeric:tabular-nums}
-button,input,select{font:inherit;border-radius:8px;padding:8px 12px;border:1px solid #cbdcd7;background:white;color:inherit;max-width:100%}button{background:#096951;color:white;cursor:pointer;border:0}button:hover{background:#12483e}button:disabled{opacity:.45;cursor:default}.warn{color:#9f322b;background:#ffece8}.warn:hover{background:#ffdad2}
-.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}#query{flex:1;min-width:180px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:12px 10px;border-bottom:1px solid #edf1ef;font-size:14px}th{background:#f2f7f5;color:#59736b;font-weight:500}small,time{color:#617771}dialog{width:min(680px,95vw);margin:auto;max-height:90vh;color:inherit;overflow:auto}dialog::backdrop{background:#06251e66}#close{float:right}#info,p{overflow-wrap:anywhere}#notice,#error{color:#a43827}#logs p,#recent p{font-size:14px;border-top:1px solid #edf1ef;padding-top:10px}
-nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}nav button{background:#e1ede9;color:#163630}nav button[aria-current="page"]{background:#096951;color:white}[hidden]{display:none!important}label{display:inline-flex;gap:6px;align-items:center}#invitation{white-space:pre-wrap}#notice{position:sticky;top:0;background:#f4f6f6;z-index:2}section{scroll-margin-top:20px}@media(max-width:640px){header{flex-wrap:wrap}header span{margin-left:0}main{padding:0 12px}section{padding:14px}}
-</style>
-<header><b>LET ME PLAY</b>运营中心<span>管理员 · 本地连接</span></header>
-<main><h1>运营管理</h1><nav aria-label="后台导航"><button data-tab="overview">数据概览</button><button data-tab="users">用户设备</button><button data-tab="invites">内测邀请</button><button data-tab="versions">版本发布</button><button data-tab="audit">操作日志</button><button data-tab="system">系统状态</button></nav><p id="notice" role="status" aria-live="polite"></p><section data-panel="overview"><h2>数据概览</h2><button id="refreshOverview">刷新概览</button><div id="stats"></div></section>
-<section data-panel="system"><h2>系统自检</h2><div class="row"><button id="refreshHealth">运行自检</button><span id="healthStatus" role="status">尚未运行</span></div><div id="healthDetails"></div><small>数据库完整性检查可能需要几秒钟，结果不会显示数据库路径或任何密钥。近期上报按近 30 天、每个账号每个平台统计。</small><h2>数据库备份</h2><button id="refreshBackup">刷新备份状态</button><p id="backupStatus" role="status"></p><small>每日自动备份，保留 14 份。每份备份均复制到独立临时库并验证完整性与外键。</small></section>
-<section data-panel="versions"><h2>版本发布</h2>
-<small>选择 LMP-Setup-版本-x64.exe、LMP-Setup-版本-arm64.exe 或 LMP-Beta-版本-arm64.apk。请核实包内版本和签名，上传校验后再发布。</small>
-<div class="row"><input type="file" id="binary" accept=".apk,.exe"><button id="upload">上传草稿</button><button id="cancelUpload" disabled>取消上传</button><button id="reloadVersions">刷新</button></div>
-<p id="uploadStatus" role="status"></p>
-<div class="row"><select id="candidate"></select><input id="audience" type="email" placeholder="指定已注册邮箱，留空不限"><label>灰度比例 <input type="number" id="percent" min="1" max="100" value="100" style="width:80px"> %</label></div>
-<textarea id="notes" rows="3" maxlength="600" style="width:100%;font:inherit" placeholder="更新说明"></textarea>
-<div class="row"><label><input type="checkbox" id="mandatory"> 要求升级后使用远程控制</label><button id="publish">发布所选版本</button></div>
-<small>指定邮箱时仅对该用户提示更新。强制升级须设为 100%，仅对支持版本上报的新客户端生效。撤回后恢复上一可用版本，不降级已安装客户端。</small>
-<div class="scroll"><table><thead><tr><th>平台 / 版本</th><th>状态</th><th>发布范围</th><th>完整下载</th><th>升级到达率</th><th>操作</th></tr></thead><tbody id="versions"></tbody></table></div>
-<h3>客户端版本分布</h3><div id="distribution"></div><small>到达率统计全量或指定账号发布时，近 30 天上报过低版本、后来上报本版本的账号占比。首次安装及比例灰度不计。按每个账号每个平台最近上报统计。版本变化人数不等于成功安装次数。</small></section>
-<section data-panel="invites"><h2>内测邀请</h2><small>每码限一个邮箱，须在所设有效期内完成首次登录。明文仅显示一次，请及时复制。</small>
-<div class="row"><label>数量 <input id="inviteCount" type="number" min="1" max="100" value="1" style="width:85px"></label><label>有效天数 <input id="inviteDays" type="number" min="1" max="365" value="7" style="width:85px"></label><input id="inviteNote" maxlength="120" placeholder="用途备注"><button id="issue">生成邀请码</button><button id="copyInvite" disabled>复制邀请文案</button><button id="refreshInvite">刷新</button></div>
-<div class="row"><label>状态 <select id="inviteState"><option value="all">全部</option><option value="active">可兑换</option><option value="bound">待登录</option><option value="used">已注册</option><option value="expired">已过期</option><option value="revoked">已撤销</option></select></label></div><p id="invitation"></p><div class="scroll"><table><thead><tr><th>用途备注</th><th>尾号</th><th>状态</th><th>到期时间</th><th>用户 ID</th><th>操作</th></tr></thead><tbody id="codes"></tbody></table></div>
-<div class="row"><button id="older">上一页</button><button id="newer">下一页</button></div></section>
-<section data-panel="users"><h2>用户管理</h2><div class="row"><input id="query" placeholder="输入完整邮箱或用户 ID 前缀" maxlength="254"><button id="search">查询</button><button id="reset">刷新全部</button></div>
-<div class="scroll"><table><thead><tr><th>用户 ID</th><th>来源</th><th>注册时间</th><th>会员</th><th>到期时间</th><th>设备</th><th>状态</th><th>操作</th></tr></thead><tbody id="users"></tbody></table></div>
-<div class="row"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></section>
-<section data-panel="audit"><h2>后台操作日志</h2><small>显示和查询时间均为北京时间，可按类型、对象和时间查询。</small><div class="row"><select id="auditType"><option value="">全部操作</option></select><input id="auditUid" placeholder="完整用户或对象 ID" maxlength="36"><label>起始 <input id="auditFrom" type="datetime-local"></label><label>结束 <input id="auditTo" type="datetime-local"></label><button id="searchAudit">查询</button></div><div id="recent"></div><div class="row"><button id="auditPrev">上一页</button><button id="auditNext">下一页</button></div></section></main>
-<dialog id="detail"><button id="close">关闭</button><h2>用户详情</h2><p id="info"></p><p id="error" role="alert"></p>
-<h2>会员设置</h2><div class="row"><select id="plan"><option value="free">免费版</option><option value="pro">专业版</option><option value="business">企业版</option></select><input id="days" type="number" min="1" max="3650" value="30" aria-label="有效天数">天<button id="save">设置会员</button></div><small>从现在起计算有效期，覆盖原到期时间。免费版立即生效。</small>
-<div class="row"><button id="toggle" class="warn"></button><button id="revoke" class="warn">退出全部登录</button></div>
-<h2>有效登录</h2><div id="sessions"></div><h2>客户端版本</h2><div id="userVersions"></div><h2>绑定设备</h2><div id="devices"></div><h2>近期记录</h2><div id="logs"></div></dialog><script src="/ops.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>LMP · 运营中心</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f4f6f6;
+      color: #163630;
+      font:
+        15px/1.6 system-ui,
+        "Microsoft YaHei",
+        sans-serif;
+    }
+    header {
+      background: #123f37;
+      color: white;
+      padding: 18px 5vw;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    b {
+      letter-spacing: 2px;
+    }
+    header span {
+      margin-left: auto;
+      color: #b6edd6;
+      font-size: 13px;
+    }
+    main {
+      max-width: 1200px;
+      margin: 32px auto;
+      padding: 0 20px;
+    }
+    h1,
+    h2 {
+      margin: 0 0 15px;
+    }
+    h2 {
+      font-size: 19px;
+    }
+    section,
+    article,
+    dialog {
+      background: white;
+      border: 1px solid #dce6e3;
+      border-radius: 16px;
+      padding: 22px;
+      margin: 16px 0;
+    }
+    #stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
+      gap: 12px;
+    }
+    article {
+      margin: 0;
+      color: #56716c;
+    }
+    strong {
+      display: block;
+      font-size: 30px;
+      color: #0d624d;
+      font-variant-numeric: tabular-nums;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      border-radius: 8px;
+      padding: 8px 12px;
+      border: 1px solid #cbdcd7;
+      background: white;
+      color: inherit;
+      max-width: 100%;
+    }
+    button {
+      background: #096951;
+      color: white;
+      cursor: pointer;
+      border: 0;
+    }
+    button:hover {
+      background: #12483e;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .warn {
+      color: #9f322b;
+      background: #ffece8;
+    }
+    .warn:hover {
+      background: #ffdad2;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 12px 0;
+    }
+    #query {
+      flex: 1;
+      min-width: 180px;
+    }
+    .scroll {
+      overflow: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      white-space: nowrap;
+    }
+    th,
+    td {
+      padding: 12px 10px;
+      border-bottom: 1px solid #edf1ef;
+      font-size: 14px;
+    }
+    th {
+      background: #f2f7f5;
+      color: #59736b;
+      font-weight: 500;
+    }
+    small,
+    time {
+      color: #617771;
+    }
+    dialog {
+      width: min(680px, 95vw);
+      margin: auto;
+      max-height: 90vh;
+      color: inherit;
+      overflow: auto;
+    }
+    dialog::backdrop {
+      background: #06251e66;
+    }
+    #close {
+      float: right;
+    }
+    #info,
+    p {
+      overflow-wrap: anywhere;
+    }
+    #notice,
+    #error {
+      color: #a43827;
+    }
+    #logs p,
+    #recent p {
+      font-size: 14px;
+      border-top: 1px solid #edf1ef;
+      padding-top: 10px;
+    }
+    nav {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 20px 0;
+    }
+    nav button {
+      background: #e1ede9;
+      color: #163630;
+    }
+    nav button[aria-current="page"] {
+      background: #096951;
+      color: white;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    label {
+      display: inline-flex;
+      gap: 6px;
+      align-items: center;
+    }
+    #invitation {
+      white-space: pre-wrap;
+    }
+    #notice {
+      position: sticky;
+      top: 0;
+      background: #f4f6f6;
+      z-index: 2;
+    }
+    section {
+      scroll-margin-top: 20px;
+    }
+    @media (max-width: 640px) {
+      header {
+        flex-wrap: wrap;
+      }
+      header span {
+        margin-left: 0;
+      }
+      main {
+        padding: 0 12px;
+      }
+      section {
+        padding: 14px;
+      }
+    }
+  </style>
+  <header><b>LET ME PLAY</b>运营中心<span>管理员 · 本地连接</span></header>
+  <main>
+    <h1>运营管理</h1>
+    <nav aria-label="后台导航">
+      <button data-tab="overview">数据概览</button><button data-tab="users">用户设备</button
+      ><button data-tab="invites">内测邀请</button><button data-tab="versions">版本发布</button
+      ><button data-tab="audit">操作日志</button><button data-tab="system">系统状态</button>
+    </nav>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <section data-panel="overview">
+      <h2>数据概览</h2>
+      <button id="refreshOverview">刷新概览</button>
+      <div id="stats"></div>
+    </section>
+    <section data-panel="system">
+      <h2>系统自检</h2>
+      <div class="row">
+        <button id="refreshHealth">运行自检</button
+        ><span id="healthStatus" role="status">尚未运行</span>
+      </div>
+      <div id="healthDetails"></div>
+      <small
+        >数据库完整性检查可能需要几秒钟，结果不会显示数据库路径或任何密钥。近期上报按近 30
+        天、每个账号每个平台统计。</small
+      >
+      <h2>数据库备份</h2>
+      <button id="refreshBackup">刷新备份状态</button>
+      <p id="backupStatus" role="status"></p>
+      <small>每日自动备份，保留 14 份。每份备份均复制到独立临时库并验证完整性与外键。</small>
+    </section>
+    <section data-panel="versions">
+      <h2>版本发布</h2>
+      <small
+        >选择 LMP-Setup-版本-x64.exe、LMP-Setup-版本-arm64.exe 或
+        LMP-Beta-版本-arm64.apk。请核实包内版本和签名，上传校验后再发布。</small
+      >
+      <div class="row">
+        <input type="file" id="binary" accept=".apk,.exe" /><button id="upload">上传草稿</button
+        ><button id="cancelUpload" disabled>取消上传</button
+        ><button id="reloadVersions">刷新</button>
+      </div>
+      <p id="uploadStatus" role="status"></p>
+      <div class="row">
+        <select id="candidate"></select
+        ><input id="audience" type="email" placeholder="指定已注册邮箱，留空不限" /><label
+          >灰度比例
+          <input type="number" id="percent" min="1" max="100" value="100" style="width: 80px" />
+          %</label
+        >
+      </div>
+      <textarea
+        id="notes"
+        rows="3"
+        maxlength="600"
+        style="width: 100%; font: inherit"
+        placeholder="更新说明"
+      ></textarea>
+      <div class="row">
+        <label><input type="checkbox" id="mandatory" /> 要求升级后使用远程控制</label
+        ><button id="publish">发布所选版本</button>
+      </div>
+      <small
+        >指定邮箱时仅对该用户提示更新。强制升级须设为
+        100%，仅对支持版本上报的新客户端生效。撤回后恢复上一可用版本，不降级已安装客户端。</small
+      >
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>平台 / 版本</th>
+              <th>状态</th>
+              <th>发布范围</th>
+              <th>完整下载</th>
+              <th>升级到达率</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="versions"></tbody>
+        </table>
+      </div>
+      <h3>客户端版本分布</h3>
+      <div id="distribution"></div>
+      <small
+        >到达率统计全量或指定账号发布时，近 30
+        天上报过低版本、后来上报本版本的账号占比。首次安装及比例灰度不计。按每个账号每个平台最近上报统计。版本变化人数不等于成功安装次数。</small
+      >
+    </section>
+    <section data-panel="invites">
+      <h2>内测邀请</h2>
+      <small>每码限一个邮箱，须在所设有效期内完成首次登录。明文仅显示一次，请及时复制。</small>
+      <div class="row">
+        <label
+          >数量
+          <input
+            id="inviteCount"
+            type="number"
+            min="1"
+            max="100"
+            value="1"
+            style="width: 85px" /></label
+        ><label
+          >有效天数
+          <input
+            id="inviteDays"
+            type="number"
+            min="1"
+            max="365"
+            value="7"
+            style="width: 85px" /></label
+        ><input id="inviteNote" maxlength="120" placeholder="用途备注" /><button id="issue">
+          生成邀请码</button
+        ><button id="copyInvite" disabled>复制邀请文案</button
+        ><button id="refreshInvite">刷新</button>
+      </div>
+      <div class="row">
+        <label
+          >状态
+          <select id="inviteState">
+            <option value="all">全部</option>
+            <option value="active">可兑换</option>
+            <option value="bound">待登录</option>
+            <option value="used">已注册</option>
+            <option value="expired">已过期</option>
+            <option value="revoked">已撤销</option>
+          </select></label
+        >
+      </div>
+      <p id="invitation"></p>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>用途备注</th>
+              <th>尾号</th>
+              <th>状态</th>
+              <th>到期时间</th>
+              <th>用户 ID</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="codes"></tbody>
+        </table>
+      </div>
+      <div class="row"><button id="older">上一页</button><button id="newer">下一页</button></div>
+    </section>
+    <section data-panel="users">
+      <h2>用户管理</h2>
+      <div class="row">
+        <input id="query" placeholder="输入完整邮箱或用户 ID 前缀" maxlength="254" /><button
+          id="search"
+        >
+          查询</button
+        ><button id="reset">刷新全部</button>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>用户 ID</th>
+              <th>来源</th>
+              <th>注册时间</th>
+              <th>会员</th>
+              <th>到期时间</th>
+              <th>设备</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="users"></tbody>
+        </table>
+      </div>
+      <div class="row">
+        <button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button>
+      </div>
+    </section>
+    <section data-panel="audit">
+      <h2>后台操作日志</h2>
+      <small>显示和查询时间均为北京时间，可按类型、对象和时间查询。</small>
+      <div class="row">
+        <select id="auditType">
+          <option value="">全部操作</option></select
+        ><input id="auditUid" placeholder="完整用户或对象 ID" maxlength="36" /><label
+          >起始 <input id="auditFrom" type="datetime-local" /></label
+        ><label>结束 <input id="auditTo" type="datetime-local" /></label
+        ><button id="searchAudit">查询</button>
+      </div>
+      <div id="recent"></div>
+      <div class="row">
+        <button id="auditPrev">上一页</button><button id="auditNext">下一页</button>
+      </div>
+    </section>
+  </main>
+  <dialog id="detail">
+    <button id="close">关闭</button>
+    <h2>用户详情</h2>
+    <p id="info"></p>
+    <p id="error" role="alert"></p>
+    <h2>会员设置</h2>
+    <div class="row">
+      <select id="plan">
+        <option value="free">免费版</option>
+        <option value="pro">专业版</option>
+        <option value="business">企业版</option></select
+      ><input
+        id="days"
+        type="number"
+        min="1"
+        max="3650"
+        value="30"
+        aria-label="有效天数"
+      />天<button id="save">设置会员</button>
+    </div>
+    <small>从现在起计算有效期，覆盖原到期时间。免费版立即生效。</small>
+    <div class="row">
+      <button id="toggle" class="warn"></button
+      ><button id="revoke" class="warn">退出全部登录</button>
+    </div>
+    <h2>有效登录</h2>
+    <div id="sessions"></div>
+    <h2>客户端版本</h2>
+    <div id="userVersions"></div>
+    <h2>绑定设备</h2>
+    <div id="devices"></div>
+    <h2>近期记录</h2>
+    <div id="logs"></div>
+  </dialog>
+  <script src="/ops.js"></script>
+</html>

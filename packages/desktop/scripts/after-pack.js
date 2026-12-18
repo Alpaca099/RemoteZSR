@@ -118,6 +118,7 @@ exports.default = async function afterPack(context) {
   pruneNativeModules(context.appOutDir, platform, arch);
 
   if (platform === "win32") {
+    // eslint-disable-next-line import/no-unassigned-import
     require("./make-installer.cjs");
   }
   if (platform === "linux") {

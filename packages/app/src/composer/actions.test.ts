@@ -705,9 +705,14 @@ describe("dispatchComposerAgentMessage", () => {
 
   it("joins rapid repeated sends and permits another send after acknowledgement", async () => {
     const client = createFakeSendClient({ rejection: new Error("late transport failure") });
-    const input = { client, agentId: "agent", text: "test", attachments: [],
+    const input = {
+      client,
+      agentId: "agent",
+      text: "test",
+      attachments: [],
       uploadImages: passthroughUploadImages,
-      submission: {begin: () => {}, accept: () => {}, reject: () => "accepted" as const} };
+      submission: { begin: () => {}, accept: () => {}, reject: () => "accepted" as const },
+    };
     const first = dispatchComposerAgentMessage(input);
     expect(dispatchComposerAgentMessage(input)).toBe(first);
     await first;

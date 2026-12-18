@@ -6690,7 +6690,9 @@ test("importProviderSession isolates workspaces and releases failed imports for 
       handles.push(input.providerHandleId);
       const session = new TestAgentSession({ provider: "codex", cwd });
       vi.spyOn(session, "getRuntimeInfo").mockRejectedValue(new Error("runtime unavailable"));
-      vi.spyOn(session, "close").mockImplementation(async () => { closed(); });
+      vi.spyOn(session, "close").mockImplementation(async () => {
+        closed();
+      });
       return {
         session,
         config: { provider: "codex" as const, cwd },
@@ -6710,8 +6712,11 @@ test("importProviderSession isolates workspaces and releases failed imports for 
     logger,
   });
   const request = {
-    provider: "codex" as const, providerHandleId: "original", cwd,
-    workspaceId: "ws-one", labels: { a: "1", b: "2" },
+    provider: "codex" as const,
+    providerHandleId: "original",
+    cwd,
+    workspaceId: "ws-one",
+    labels: { a: "1", b: "2" },
   };
   const first = manager.importProviderSession(request);
   const retry = { ...request, labels: { b: "2", a: "1" } };
@@ -6756,10 +6761,14 @@ test("importProviderSession reports the defaults the session launched with, not 
     logger,
   });
 
-  const request = {provider:"codex" as const,providerHandleId:"thread-selected",
-    cwd:workdir,workspaceId:"ws-imported"};
+  const request = {
+    provider: "codex" as const,
+    providerHandleId: "thread-selected",
+    cwd: workdir,
+    workspaceId: "ws-imported",
+  };
   const first = manager.importProviderSession(request);
-  const second = manager.importProviderSession({...request});
+  const second = manager.importProviderSession({ ...request });
   expect(first).toBe(second);
   const imported = await first;
   expect(imported.effectiveOptions).toEqual({ service_tier: "default" });

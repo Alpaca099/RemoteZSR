@@ -247,12 +247,9 @@ async function loadRelease(card) {
     }
     if (!result.ok) throw new Error();
     const { version, path, files, sha256, releaseNotes } = await result.json();
-    const expected =
-      platform === "windows"
-        ? "LMP-Setup-" + version + "-x64.exe"
-        : platform === "windows-arm64"
-          ? "LMP-Setup-" + version + "-arm64.exe"
-          : "LMP-Beta-" + version + "-arm64.apk";
+    let expected = "LMP-Beta-" + version + "-arm64.apk";
+    if (platform === "windows") expected = "LMP-Setup-" + version + "-x64.exe";
+    else if (platform === "windows-arm64") expected = "LMP-Setup-" + version + "-arm64.exe";
     const size = files?.[0]?.size;
     if (
       typeof version !== "string" ||

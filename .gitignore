@@ -4,6 +4,7 @@ node_modules/
 # Build outputs
 build/
 dist/
+packages/desktop/release*/
 .next/
 out/
 result

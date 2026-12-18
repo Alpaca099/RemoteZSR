@@ -214,7 +214,8 @@ export default defineConfig({
           browser: {
             enabled: true,
             provider: playwright({
-              launchOptions: { channel: "msedge",
+              launchOptions: {
+                channel: "msedge",
                 args: [
                   // Exercise real WebGL glyph rendering on GPU-less CI runners.
                   "--enable-unsafe-swiftshader",
@@ -432,4 +433,3 @@ export default defineConfig({
     ],
   },
 });
-

@@ -1200,10 +1200,14 @@ async function bootstrap(): Promise<void> {
     function record(reason: string) {
       try {
         let rows = [];
-        try { rows = JSON.parse(fs.readFileSync(file, "utf8")).slice(-99); } catch {}
-        rows.push({at: Date.now(), version: app.getVersion(), reason});
+        try {
+          rows = JSON.parse(fs.readFileSync(file, "utf8")).slice(-99);
+        } catch {}
+        rows.push({ at: Date.now(), version: app.getVersion(), reason });
         fs.writeFileSync(file, JSON.stringify(rows));
-      } catch { log.warn("Diagnostics unavailable"); }
+      } catch {
+        log.warn("Diagnostics unavailable");
+      }
     }
     app.on("web-contents-created", (_event, contents) => {
       contents.on("render-process-gone", (_renderEvent, details) => record(details.reason));
@@ -1213,9 +1217,12 @@ async function bootstrap(): Promise<void> {
     app.once("browser-window-created", (_, win) => {
       win.once("ready-to-show", () => record("ready"));
     });
-    void session.defaultSession.getCacheSize().then(size => {
-      return size > 128 * 1024 * 1024 ? session.defaultSession.clearCache() : undefined;
-    }).catch(() => record("cache-cleanup-failed"));
+    void session.defaultSession
+      .getCacheSize()
+      .then((size) => {
+        return size > 128 * 1024 * 1024 ? session.defaultSession.clearCache() : undefined;
+      })
+      .catch(() => record("cache-cleanup-failed"));
   }
   await initDesktopAccountService();
   installAppSessionPermissions(session.defaultSession, {

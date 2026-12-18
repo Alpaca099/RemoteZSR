@@ -3,7 +3,11 @@
   "options": {
     "typeAware": false
   },
-  "ignorePatterns": [".dev/**", "packages/react-native-enriched-markdown/**"],
+  "ignorePatterns": [
+    ".dev/**",
+    "packages/desktop/release*/**",
+    "packages/react-native-enriched-markdown/**"
+  ],
   "plugins": ["react", "react-perf", "unicorn", "typescript", "oxc", "import", "promise"],
   "jsPlugins": ["./scripts/oxlint/paseo-plugin.mjs"],
   "categories": {
@@ -128,6 +132,8 @@
               "server/agent/providers/pi/extensions/pi-subagents/index.ts": ["readFileSync"],
               // Startup configuration resolution: detect the bundled app distribution before the daemon listens.
               "server/config.ts": ["existsSync"],
+              // LMP relay access-window checks read a tiny local access file synchronously on the connection path.
+              "server/relay-runtime.ts": ["statSync"],
               // Startup identity: load or create the daemon keypair before accepting connections.
               "server/daemon-keypair.ts": ["existsSync", "readFileSync"],
               // Fatal exit diagnostics: synchronously flush the exit reason when the worker is about to terminate.
@@ -717,6 +723,21 @@
         "react-perf/jsx-no-new-function-as-prop": "off",
         "react-perf/jsx-no-new-object-as-prop": "off",
         "react-perf/jsx-no-new-array-as-prop": "off"
+      }
+    },
+    {
+      "files": ["packages/accounts/**/*.{js,mjs}"],
+      "rules": {
+        "complexity": "off",
+        "max-depth": "off",
+        "max-nested-callbacks": "off",
+        "no-control-regex": "off",
+        "no-nested-ternary": "off",
+        "no-shadow": "off",
+        "no-unused-vars": "off",
+        "oxc/no-map-spread": "off",
+        "promise/always-return": "off",
+        "unicorn/prefer-add-event-listener": "off"
       }
     },
     {

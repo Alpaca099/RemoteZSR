@@ -16,6 +16,7 @@
     "**/*.gen.ts",
     "**/*.gen.tsx",
     "**/*.icon/**",
+    "packages/desktop/release*/**",
     "packages/react-native-enriched-markdown/**"
   ]
 }

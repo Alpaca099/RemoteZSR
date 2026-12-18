@@ -248,7 +248,7 @@ async function api<T = Record<string, unknown>>(
       headers: {
         "Content-Type": "application/json",
         "X-Lmp-Version": app.getVersion(),
-        "X-Lmp-Platform": "windows",
+        "X-Lmp-Platform": process.arch === "arm64" ? "windows-arm64" : "windows",
         ...(current ? { Authorization: "Bearer " + current.token } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),

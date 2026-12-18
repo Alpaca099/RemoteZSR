@@ -294,7 +294,8 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
     // Electron's built-in handler would install an older download without checking
     // whether a newer release has superseded it.
     autoUpdater.autoInstallOnAppQuit = false;
-    if(process.platform==="win32") autoUpdater.requestHeaders={"X-Lmp-Audience":updateAudience()};
+    if (process.platform === "win32")
+      autoUpdater.requestHeaders = { "X-Lmp-Audience": updateAudience() };
     configureAppUpdateFeed(autoUpdater, input.releaseChannel);
     autoUpdater.isUserWithinRollout = async (info) => {
       try {
@@ -359,7 +360,11 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
   downloadUpdate(targetVersion: string): Promise<unknown> {
     updateLifecycleLog.downloadRequested(targetVersion);
     if (process.platform === "win32") {
-      for (const dir of [app.getPath("temp"), process.env.LOCALAPPDATA || app.getPath("appData"), path.dirname(process.execPath)]) {
+      for (const dir of [
+        app.getPath("temp"),
+        process.env.LOCALAPPDATA || app.getPath("appData"),
+        path.dirname(process.execPath),
+      ]) {
         const disk = statfsSync(dir);
         if (disk.bavail * disk.bsize < 3 * 1024 ** 3) {
           return Promise.reject(new Error(dir.slice(0, 2) + " 空间不足，请预留至少 3 GB 后重试。"));

@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   View,
+  type ViewStyle,
   AppState,
   DeviceEventEmitter,
   Linking,
@@ -45,6 +46,10 @@ const SYNC_ERROR = "设备状态更新失败，请刷新重试。";
 const SESSION_KEY = Platform.OS === "android" ? "lmp.android.session" : "lmp.web.session";
 const isAndroid = Platform.OS === "android";
 const isWeb = Platform.OS === "web";
+const errorContainerStyle: ViewStyle = { flex: 1, justifyContent: "center", alignItems: "center" };
+function reloadWindow() {
+  window.location.reload();
+}
 
 function shouldActivateWebAccountGate(): boolean {
   if (!isWeb) return false;
@@ -274,9 +279,11 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
     const timer = setTimeout(() => {
       if (mounted) setError("账号服务响应超时");
     }, 15000);
-    void bridge.getState()
+    void bridge
+      .getState()
       .then((initial) => {
-        if (mounted) setState(previous => previous ?? initial);
+        if (mounted) setState((previous) => previous ?? initial);
+        return initial;
       })
       .catch(() => {
         if (mounted) setError("账号服务暂时不可用");
@@ -512,11 +519,12 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
   );
 
   if (!state) {
-    if (error) return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-        <Button title={error + "，点击重新加载"} onPress={() => window.location.reload()} />
-      </View>
-    );
+    if (error)
+      return (
+        <View style={errorContainerStyle}>
+          <Button title={error + "，点击重新加载"} onPress={reloadWindow} />
+        </View>
+      );
     return <SciFiLoadingScreen label="正在初始化账号环境…" />;
   }
 
@@ -774,7 +782,9 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
       }
     }
     void restore();
-    const online = () => { nextProbe.current = 0; };
+    const online = () => {
+      nextProbe.current = 0;
+    };
     if (isWeb && typeof window !== "undefined") window.addEventListener("online", online);
 
     const sub = AppState.addEventListener("change", (v) => {
@@ -975,7 +985,8 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
         if (Date.now() - lostSince.current < 4000) return;
       }
       if (Date.now() < nextProbe.current) return;
-      nextProbe.current = Date.now() + Math.min(60000, (3000 + Math.random() * 750) * 2 ** Math.min(5, failures++));
+      nextProbe.current =
+        Date.now() + Math.min(60000, (3000 + Math.random() * 750) * 2 ** Math.min(5, failures++));
       const epoch = ++probeEpoch.current;
       const stillDisconnected = () => {
         if (
