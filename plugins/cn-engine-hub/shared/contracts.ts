@@ -39,6 +39,9 @@ export const hubSettings = defineSettings({
     autoInjectGatewayEnv: z.boolean().default(true),
     autoInjectGlobalMcp: z.boolean().default(true),
     autoInjectSystemPrompt: z.boolean().default(true),
+    autoPreinstallDefaults: z.boolean().default(true),
+    autoUpdateManagedEngines: z.boolean().default(true),
+    autoUpdateIntervalHours: z.number().int().min(1).max(168).default(24),
     proxyUrl: z.string().default(""),
     noProxy: z.string().default("127.0.0.1,localhost,::1"),
     circuitBreakerThreshold: z.number().int().min(1).max(20).default(3),
@@ -81,6 +84,8 @@ export interface EngineCatalogItem {
   readonly binName: string;
   readonly paseoLaunchArgs: readonly string[];
   readonly extendsAcp?: boolean;
+  /** Whether LMP auto-preinstalls and binds this engine out of the box. */
+  readonly defaultPreinstall?: boolean;
   /** Whether cc-switch gateway routing applies to this engine. */
   readonly supportsGatewayEnv: boolean;
   /** Native wire protocol this CLI speaks when calling models. */
@@ -90,6 +95,23 @@ export interface EngineCatalogItem {
 }
 
 export const ENGINE_CATALOG: readonly EngineCatalogItem[] = [
+  {
+    id: "dsh",
+    name: "DeepSeek Harness (DSH)",
+    tagline:
+      "默认预装 · DeepSeek 官方开源 Agent 框架（原生 ACP），直连 DeepSeek 与任意 OpenAI 路由",
+    category: "recommended",
+    installMethod: "npm",
+    npmPackage: "@deepseek-ai/dsh",
+    binName: "dsh",
+    paseoLaunchArgs: ["--profile", "acp"],
+    extendsAcp: true,
+    defaultPreinstall: true,
+    supportsGatewayEnv: true,
+    wireProtocol: "openai",
+    authHint: "LMP 默认自动预装并注册 ACP；在「API 路由」填入 DeepSeek Key 即可开箱即用",
+    docsUrl: "https://github.com/deepseek-ai/deepseek-harness",
+  },
   {
     id: "opencode",
     name: "OpenCode",
@@ -145,20 +167,6 @@ export const ENGINE_CATALOG: readonly EngineCatalogItem[] = [
     wireProtocol: "openai",
     authHint: "可运行 codex login 用官方订阅，或在新建对话时切换到任意已配 API 路由",
     docsUrl: "https://developers.openai.com/codex/cli",
-  },
-  {
-    id: "dsh",
-    name: "DeepSeek Harness (DSH)",
-    tagline: "DeepSeek 开源微内核 Agent · 高度插件化，适配 DeepSeek 与 OpenAI 兼容路由",
-    category: "domestic",
-    installMethod: "npm",
-    npmPackage: "@deepseek-ai/dsh",
-    binName: "dsh",
-    paseoLaunchArgs: [],
-    supportsGatewayEnv: true,
-    wireProtocol: "openai",
-    authHint: "安装后可一键同步本中枢的模型路由和全局 MCP 到 ~/.dsh",
-    docsUrl: "https://github.com/deepseek-ai",
   },
   {
     id: "qwen-code",
@@ -438,6 +446,33 @@ export const GlobalMcpServerSchema = z.object({
 });
 export type GlobalMcpServer = z.infer<typeof GlobalMcpServerSchema>;
 
+export const EngineInstallOperationSchema = z.enum(["install", "update", "preinstall"]);
+export type EngineInstallOperation = z.infer<typeof EngineInstallOperationSchema>;
+
+export const EngineInstallStageSchema = z.enum([
+  "preparing",
+  "resolving",
+  "downloading",
+  "extracting",
+  "verifying",
+  "binding",
+  "completed",
+  "failed",
+]);
+export type EngineInstallStage = z.infer<typeof EngineInstallStageSchema>;
+
+export const EngineInstallProgressSchema = z.object({
+  operation: EngineInstallOperationSchema,
+  stage: EngineInstallStageSchema,
+  stageLabel: z.string(),
+  percent: z.number().int().min(0).max(100),
+  packagesFetched: z.number().int().min(0),
+  elapsedMs: z.number().int().min(0),
+  detail: z.string(),
+  updatedAt: z.number(),
+});
+export type EngineInstallProgress = z.infer<typeof EngineInstallProgressSchema>;
+
 export const EngineStatusViewSchema = z.object({
   id: EngineIdSchema,
   name: z.string(),
@@ -447,17 +482,22 @@ export const EngineStatusViewSchema = z.object({
   npmPackage: z.string().nullable(),
   authHint: z.string(),
   docsUrl: z.string(),
+  defaultPreinstall: z.boolean(),
   supportsGatewayEnv: z.boolean(),
   wireProtocol: z.enum(["openai", "anthropic", "both", "proprietary"]),
   installed: z.boolean(),
   installSource: z.enum(["managed", "system", "none"]),
   binaryPath: z.string().nullable(),
   version: z.string().nullable(),
+  latestVersion: z.string().nullable(),
+  updateAvailable: z.boolean(),
+  lastCheckedAt: z.number().nullable(),
   paseoEnabled: z.boolean(),
   paseoStatus: z.string().nullable(),
   authStatus: z.enum(["logged_in", "logged_out", "unknown"]),
   authSummary: z.string().nullable(),
   installing: z.boolean(),
+  progress: EngineInstallProgressSchema.nullable(),
 });
 export type EngineStatusView = z.infer<typeof EngineStatusViewSchema>;
 
@@ -574,6 +614,34 @@ export const installEngineRpc = defineRpc({
     engineId: EngineIdSchema,
     binaryPath: z.string().nullable(),
     version: z.string().nullable(),
+    message: z.string(),
+  }),
+});
+
+export const checkEngineUpdatesRpc = defineRpc({
+  name: "engine.check_updates",
+  input: z.object({
+    engineId: EngineIdSchema.optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    checkedCount: z.number().int(),
+    updatesAvailable: z.number().int(),
+    message: z.string(),
+  }),
+});
+
+export const updateEnginesRpc = defineRpc({
+  name: "engine.update_all",
+  input: z.object({
+    engineIds: z.array(EngineIdSchema).optional(),
+    onlyManaged: z.boolean().optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    updated: z.array(EngineIdSchema),
+    skipped: z.array(EngineIdSchema),
+    failed: z.array(EngineIdSchema),
     message: z.string(),
   }),
 });
@@ -742,8 +810,17 @@ export const engineInstallLogsSub = defineSubscription({
   input: z.object({}),
   event: z.object({
     engineId: EngineIdSchema,
-    phase: z.enum(["started", "stdout", "stderr", "configuring", "completed", "failed"]),
+    phase: z.enum([
+      "started",
+      "progress",
+      "stdout",
+      "stderr",
+      "configuring",
+      "completed",
+      "failed",
+    ]),
     line: z.string(),
+    progress: EngineInstallProgressSchema.optional(),
     timestamp: z.number(),
   }),
 });
@@ -859,5 +936,262 @@ export const syncConfigsRpc = defineRpc({
         message: z.string(),
       }),
     ),
+  }),
+});
+
+// ---------------------------------------------------------------------------
+// Global AI Secretary ("大肥鱼") Schemas & RPC Contracts
+// ---------------------------------------------------------------------------
+
+export const SecretarySttModeSchema = z.enum(["cloud_api", "local_daemon"]);
+export const SecretaryPetSizeSchema = z.enum(["sm", "md", "lg"]);
+export const SecretaryMemoryCategorySchema = z.enum([
+  "preference",
+  "project",
+  "decision",
+  "habit",
+  "fact",
+]);
+
+export const SecretaryConfigViewSchema = z.object({
+  enabled: z.boolean(),
+  name: z.string(),
+  provider: z.union([EngineIdSchema, z.literal("")]),
+  routeTarget: z.string(),
+  model: z.string(),
+  secretaryAgentId: z.string().nullable(),
+  sttMode: SecretarySttModeSchema,
+  sttBaseUrl: z.string(),
+  sttApiKeyMasked: z.string(),
+  hasSttApiKey: z.boolean(),
+  sttModel: z.string(),
+  ttsEnabled: z.boolean(),
+  petVisible: z.boolean(),
+  petSize: SecretaryPetSizeSchema,
+});
+
+export const SecretaryProfileSchema = z.object({
+  userName: z.string(),
+  personaStyle: z.string(),
+  preferredCodingCli: z.string(),
+  preferredReviewCli: z.string(),
+  projectAliases: z.record(z.string(), z.string()),
+  notes: z.string(),
+  updatedAt: z.number(),
+});
+
+export const SecretaryMemoryItemSchema = z.object({
+  id: z.string(),
+  category: SecretaryMemoryCategorySchema,
+  projectTag: z.string(),
+  content: z.string(),
+  pinned: z.boolean(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
+export const SecretaryActionCardSchema = z.object({
+  id: z.string(),
+  kind: z.enum([
+    "inspected",
+    "dispatched",
+    "stopped",
+    "handed_off",
+    "memory_saved",
+    "profile_updated",
+  ]),
+  title: z.string(),
+  detail: z.string(),
+  agentId: z.string().nullable(),
+  workspaceId: z.string().nullable(),
+  provider: z.string().nullable(),
+  timestamp: z.number(),
+});
+
+export const SecretaryConversationSummarySchema = z.object({
+  agentId: z.string(),
+  workspaceId: z.string().nullable(),
+  workspaceName: z.string(),
+  title: z.string(),
+  provider: z.string(),
+  model: z.string().nullable(),
+  status: z.string(),
+  cwd: z.string(),
+  pendingPermissionsCount: z.number().int(),
+  updatedAt: z.string(),
+});
+
+export const SecretaryChatMessageSchema = z.object({
+  id: z.string(),
+  role: z.enum(["user", "assistant"]),
+  text: z.string(),
+  timestamp: z.string().nullable(),
+});
+
+export const SecretaryReadinessReasonCodeSchema = z.enum([
+  "ready",
+  "engine_installing",
+  "no_engine_installed",
+  "no_credentials",
+  "selected_engine_not_ready",
+]);
+export type SecretaryReadinessReasonCode = z.infer<typeof SecretaryReadinessReasonCodeSchema>;
+
+export const SecretaryReadinessSchema = z.object({
+  ready: z.boolean(),
+  reasonCode: SecretaryReadinessReasonCodeSchema,
+  title: z.string(),
+  detail: z.string(),
+  suggestion: z.string(),
+  recommendedEngineId: EngineIdSchema.nullable(),
+  installPercent: z.number().min(0).max(100).nullable(),
+  canOpenEngines: z.boolean(),
+  canOpenRoutes: z.boolean(),
+});
+export type SecretaryReadiness = z.infer<typeof SecretaryReadinessSchema>;
+
+export const SecretaryStateSnapshotSchema = z.object({
+  config: SecretaryConfigViewSchema,
+  profile: SecretaryProfileSchema,
+  memories: z.array(SecretaryMemoryItemSchema),
+  readiness: SecretaryReadinessSchema,
+  agentId: z.string().nullable(),
+  agentProvider: z.string().nullable(),
+  agentModel: z.string().nullable(),
+  agentStatus: z.string(),
+  availableProviders: z.array(
+    z.object({
+      id: EngineIdSchema,
+      name: z.string(),
+      installed: z.boolean(),
+      paseoEnabled: z.boolean(),
+      supportsGatewayEnv: z.boolean(),
+      authStatus: z.enum(["logged_in", "logged_out", "unknown"]).optional(),
+    }),
+  ),
+  overview: z.array(SecretaryConversationSummarySchema),
+  messages: z.array(SecretaryChatMessageSchema),
+  recentActions: z.array(SecretaryActionCardSchema),
+  cloudSttReady: z.boolean(),
+  cloudSttLabel: z.string().nullable(),
+});
+
+export const getSecretaryStateRpc = defineRpc({
+  name: "secretary.state",
+  input: z.object({}),
+  output: SecretaryStateSnapshotSchema,
+});
+
+export const sendSecretaryPromptRpc = defineRpc({
+  name: "secretary.send",
+  input: z.object({
+    text: z.string().min(1),
+    source: z.enum(["voice", "text"]).optional(),
+    interrupt: z.boolean().optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    agentId: z.string().nullable(),
+    message: z.string(),
+  }),
+});
+
+export const stopSecretaryRpc = defineRpc({
+  name: "secretary.stop",
+  input: z.object({}),
+  output: z.object({ ok: z.boolean() }),
+});
+
+export const stopSecretaryConversationRpc = defineRpc({
+  name: "secretary.conversation.stop",
+  input: z.object({
+    agentId: z.string().min(1),
+    reason: z.string().optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    message: z.string(),
+  }),
+});
+
+export const resetSecretaryRpc = defineRpc({
+  name: "secretary.reset",
+  input: z.object({}),
+  output: z.object({ ok: z.boolean(), message: z.string() }),
+});
+
+export const saveSecretaryConfigRpc = defineRpc({
+  name: "secretary.config.save",
+  input: z.object({
+    enabled: z.boolean().optional(),
+    name: z.string().optional(),
+    provider: z.union([EngineIdSchema, z.literal("")]).optional(),
+    routeTarget: z.string().optional(),
+    model: z.string().optional(),
+    sttMode: SecretarySttModeSchema.optional(),
+    sttBaseUrl: z.string().optional(),
+    sttApiKey: z.string().optional(),
+    sttModel: z.string().optional(),
+    ttsEnabled: z.boolean().optional(),
+    petVisible: z.boolean().optional(),
+    petSize: SecretaryPetSizeSchema.optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    config: SecretaryConfigViewSchema,
+    recreated: z.boolean(),
+    message: z.string(),
+  }),
+});
+
+export const saveSecretaryProfileRpc = defineRpc({
+  name: "secretary.profile.save",
+  input: z.object({
+    userName: z.string().optional(),
+    personaStyle: z.string().optional(),
+    preferredCodingCli: z.string().optional(),
+    preferredReviewCli: z.string().optional(),
+    projectAliases: z.record(z.string(), z.string()).optional(),
+    notes: z.string().optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    profile: SecretaryProfileSchema,
+  }),
+});
+
+export const upsertSecretaryMemoryRpc = defineRpc({
+  name: "secretary.memory.upsert",
+  input: z.object({
+    id: z.string().optional(),
+    category: SecretaryMemoryCategorySchema.optional(),
+    projectTag: z.string().optional(),
+    content: z.string().min(1),
+    pinned: z.boolean().optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    memory: SecretaryMemoryItemSchema,
+  }),
+});
+
+export const deleteSecretaryMemoryRpc = defineRpc({
+  name: "secretary.memory.delete",
+  input: z.object({ id: z.string().min(1) }),
+  output: z.object({ ok: z.boolean() }),
+});
+
+export const transcribeSecretaryAudioRpc = defineRpc({
+  name: "secretary.transcribe",
+  input: z.object({
+    pcm16Base64: z.string().min(1),
+    sampleRate: z.number().int().min(8000).max(48000).optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    text: z.string(),
+    latencyMs: z.number().int(),
+    providerLabel: z.string(),
+    error: z.string().nullable(),
   }),
 });

@@ -78,6 +78,13 @@
    - 改动：`plugins/cn-engine-hub/server/config-sync.ts`、`packages/server/src/server/agent/{stale-provider-session-error.ts,providers/codex-app-server-agent.ts,agent-manager.ts,agent-prompt.ts,provider-switch/handoff-context.ts}`、`packages/server/src/server/agent/missing-rollout-recovery.test.ts`
    - **第一层（预防）**：在 `~/.codex` 与隔离 `CODEX_HOME` 间双向增量同步最近 `.jsonl` / `.jsonl.zst` 会话 rollout 文件（保留 `mtime`，严格隔离 `auth.json`、`config.toml` 与 SQLite 文件），官方直连 ↔ 第三方路由切换优先原生续聊。
    - **第二层（自愈）**：当 `thread/resume` 依然报 `no rollout found for thread id ...` 时抛出 `MissingProviderRolloutError`，`AgentManager` 与 `agent-prompt` 静默重置失效线程 ID 并创建新会话，100% 保留界面 `AgentTimeline` 历史，同时把历史对话压缩为 `<chat-history-summary>` 一次性注入新会话上下文，用户无感续聊。
+6. **内置编排技能去 Paseo 化与老用户自动迁移**
+   - 改动：`skills/{lmp,lmp-advisor,lmp-committee,lmp-handoff}/SKILL.md`、`packages/server/src/server/orchestration-skills/{index.ts,internal/operations.ts}`、`packages/app/src/agent-skills/index.tsx`
+   - 删除暴露原厂官网的 `paseo-help` 与 `paseo-plugin`，其余 4 个技能重构更名为 `lmp` / `lmp-advisor` / `lmp-committee` / `lmp-handoff`；守护进程启动时自动安全迁移并清理未被用户修改过的旧 `paseo*` 技能目录。
+7. **Codex 第三方路由插件完整继承 + CLI 国内镜像自动更新**
+   - 改动：`plugins/cn-engine-hub/{shared/contracts.ts,server/config-sync.ts,server/engine-manager.ts,index.server.ts,client/engines-screen.tsx,client/settings-screen.tsx}`
+   - Codex 隔离 `CODEX_HOME` 新增软链 `mcp/`、`vendor_imports/`，并自动从 `~/.codex/config.toml` 安全提取继承 `[plugins.*]`、`[marketplaces.*]`、`[mcp_servers.*]`、`[features]`、`[[skills.config]]`、`[apps.*]`、`[projects.*]`、`[memories]`（严格屏蔽 `[model_providers.*]`、`[profiles.*]` 与 `auth.json`）。
+   - CLI 引擎中心新增国内 npm 镜像源（`registry.npmmirror.com`）版本检测、「检查更新 / 一键更新」按钮，以及默认开启的「空闲时自动更新托管 CLI 引擎」后台任务（存在运行中会话或已打开 TUI 面板时自动跳过，绝不中断任务）。
 
 ---
 
