@@ -1,6 +1,7 @@
 import { useHardwareKeyboardPresent } from "@/keyboard";
 import { getDesktopLmpAuthBridge } from "@/lmp-account/desktop-bridge";
 import { AccountGate } from "@/lmp-account/gate";
+import { LmpAnnouncementBanner } from "@/components/lmp-announcements-banner";
 import { LmpLoginStatusBanner } from "@/components/lmp-login-status-banner";
 import { DafeiyuFloatingHost } from "@/lmp-secretary/dafeiyu-floating-host";
 import { LaunchScreen, useNativeSplashLaunchCommit } from "@/native-splash";
@@ -1012,6 +1013,7 @@ function RootAppTree() {
         <AccountGate>
           <SignedInApp />
         </AccountGate>
+        <LmpAnnouncementBanner />
       </View>
       <LaunchScreen />
     </GestureHandlerRootView>
