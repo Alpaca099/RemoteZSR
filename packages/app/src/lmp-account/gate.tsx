@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert,
   Button,
   View,
   type ViewStyle,
@@ -30,6 +29,7 @@ import {
   type Device,
   type Session,
 } from "./api";
+import { AndroidUpdateSheet, useAndroidUpdate } from "./android-update";
 import { SciFiLoadingScreen, SciFiLoginScreen, SciFiSlotReplaceScreen } from "./auth-screens";
 import { LmpAccountContext, type LmpAccountContextValue } from "./context";
 import { getDesktopLmpAuthBridge, type DesktopAccountState } from "./desktop-bridge";
@@ -38,7 +38,6 @@ import {
   deleteAccountStorageItem,
   getAccountStorageItem,
   setAccountStorageItem,
-  sha256Hex,
 } from "./storage";
 
 const api = createAccountApi();
@@ -63,77 +62,6 @@ function formatDiagnosisSummary(hosts: Computer[]): string {
   if (!hosts.length) return "未收到电脑共享，请在电脑端「设备连接」开启远程控制";
   if (hosts.some((h) => h.online)) return "电脑在线，点击即可建立加密中继连接";
   return "电脑当前离线，请检查电脑端网络";
-}
-
-async function checkAndroidUpdate(manual = false, email = "") {
-  if (!isAndroid) return;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12000);
-  try {
-    const audience = email ? await sha256Hex("lmp-release:" + email.trim().toLowerCase()) : "";
-    const response = await fetch("https://api.letmeplay.cn:8446/updates/android/latest.json", {
-      signal: controller.signal,
-      headers: { "X-Lmp-Audience": audience },
-    });
-    if (!response.ok) throw Error();
-    const release = (await response.json()) as {
-      version: string;
-      prerelease?: boolean;
-      draft?: boolean;
-      sha256: string;
-      required?: boolean;
-      releaseNotes?: string;
-      files?: { url?: string }[];
-    };
-    const version = String(release.version).replace(/^v/, "");
-    if (!/^\d+\.\d+\.\d+$/.test(version) || release.prerelease || release.draft) throw Error();
-    const current = String(
-      (require("../../package.json") as { version?: string }).version ?? "0.23.0",
-    )
-      .split(".")
-      .map(Number);
-    const parts = version.split(".").map(Number);
-    const diff = parts.findIndex((n, i) => n !== current[i]);
-    if (diff < 0 || parts[diff] <= current[diff]) {
-      if (manual) Alert.alert("已是最新版本");
-      return;
-    }
-    if (!/^[a-f0-9]{64}$/.test(release.sha256)) throw Error();
-    if (AppState.currentState === "active") {
-      Alert.alert(
-        "发现 LMP " + version,
-        (release.required ? "远程控制需升级。" : "") +
-          (release.releaseNotes ?? "") +
-          "\n下载校验后请在系统安装器中确认。",
-        [
-          { text: "稍后" },
-          {
-            text: "下载更新",
-            onPress: async () => {
-              try {
-                const fileUrl = release.files?.[0]?.url;
-                const downloadUrl =
-                  typeof fileUrl === "string" && fileUrl.startsWith("https://")
-                    ? fileUrl
-                    : "https://api.letmeplay.cn:8446/updates/android/LMP-Beta-" +
-                      version +
-                      "-arm64.apk";
-                await NativeModules.LmpUpdater.install(version, release.sha256, downloadUrl);
-              } catch {
-                Alert.alert("更新未完成", "请检查网络、存储空间及安装包签名。开发版请联系邀请人。");
-              } finally {
-                DeviceEventEmitter.emit("LmpUpdateProgress", null);
-              }
-            },
-          },
-        ],
-      );
-    }
-  } catch {
-    if (manual) Alert.alert("暂时无法获取更新信息，请稍后重试");
-  } finally {
-    clearTimeout(timeout);
-  }
 }
 
 async function tryAutoBindRemote(user: Session): Promise<{
@@ -606,7 +534,6 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
   const [selected, setSelected] = useState("");
   const [connectedServerId, setConnectedServerId] = useState("");
   const [isConnected, setIsConnected] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
   const [status, setStatus] = useState("");
   const serverRef = useRef("");
   const manualStop = useRef(false);
@@ -615,18 +542,7 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
   const probeEpoch = useRef(0);
   const active = useRef(false);
   const revision = useRef(0);
-
-  useEffect(() => {
-    if (isAndroid && session?.email) {
-      void checkAndroidUpdate(false, session.email);
-    }
-  }, [session?.email]);
-
-  useEffect(() => {
-    if (!isAndroid) return;
-    const sub = DeviceEventEmitter.addListener("LmpUpdateProgress", setProgress);
-    return () => sub.remove();
-  }, []);
+  const androidUpdate = useAndroidUpdate(isAndroid ? session?.email : undefined);
 
   useEffect(() => {
     if (!isAndroid || !selected || !session) return;
@@ -1123,8 +1039,8 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
   }, [session, perform]);
 
   const handleCheckUpdate = useCallback(() => {
-    void checkAndroidUpdate(true, session?.email ?? "");
-  }, [session?.email]);
+    void androidUpdate.check(true);
+  }, [androidUpdate]);
 
   const handleRequestNotifications = useCallback(() => {
     if (!isAndroid) return;
@@ -1227,7 +1143,13 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
       devices,
       removingDevice: removing,
       unbindPin: pin,
-      updateProgress: progress,
+      updateProgress: androidUpdate.progress,
+      updateCurrentVersion: androidUpdate.currentVersion,
+      updateAvailableVersion: androidUpdate.release?.version ?? null,
+      updateAutoCheck: androidUpdate.autoCheck,
+      updateWifiOnly: androidUpdate.wifiOnly,
+      setUpdateAutoCheck: isAndroid ? androidUpdate.setAutoCheck : undefined,
+      setUpdateWifiOnly: isAndroid ? androidUpdate.setWifiOnly : undefined,
       selectComputer,
       disconnectComputer,
       diagnose,
@@ -1243,6 +1165,7 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
       logout,
     }),
     [
+      androidUpdate,
       bindCurrentDevice,
       bound,
       cancelRemoveDevice,
@@ -1261,7 +1184,6 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
       logout,
       pending,
       pin,
-      progress,
       reloadDevices,
       removing,
       selectComputer,
@@ -1272,49 +1194,67 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
     ],
   );
 
+  const updateSheet = isAndroid ? <AndroidUpdateSheet update={androidUpdate} /> : null;
+
   if (restoring) {
-    return <SciFiLoadingScreen label="正在恢复本地登录状态…" />;
+    return (
+      <>
+        <SciFiLoadingScreen label="正在恢复本地登录状态…" />
+        {updateSheet}
+      </>
+    );
   }
 
   if (!session) {
     return (
-      <SciFiLoginScreen
-        platformMode={isAndroid ? "android" : "web"}
-        email={email}
-        code={code}
-        codeReset={codeReset}
-        seconds={seconds}
-        pending={pending}
-        error={error}
-        onEditEmail={editEmail}
-        onEditCode={editCode}
-        onSendCode={sendCode}
-        onLogin={login}
-      />
+      <>
+        <SciFiLoginScreen
+          platformMode={isAndroid ? "android" : "web"}
+          email={email}
+          code={code}
+          codeReset={codeReset}
+          seconds={seconds}
+          pending={pending}
+          error={error}
+          onEditEmail={editEmail}
+          onEditCode={editCode}
+          onSendCode={sendCode}
+          onLogin={login}
+        />
+        {updateSheet}
+      </>
     );
   }
 
   if (!bound && !binding) {
     return (
-      <SciFiSlotReplaceScreen
-        email={session.email}
-        targetKind="mobile"
-        devices={devices}
-        removing={removing}
-        pin={pin}
-        pending={pending}
-        error={error}
-        onChangePin={setPin}
-        onStartRemove={startRemoveDevice}
-        onConfirmRemove={confirmRemoveDevice}
-        onCancelRemove={cancelRemoveDevice}
-        onRetryBind={bindCurrentDevice}
-        onLogout={logout}
-      />
+      <>
+        <SciFiSlotReplaceScreen
+          email={session.email}
+          targetKind="mobile"
+          devices={devices}
+          removing={removing}
+          pin={pin}
+          pending={pending}
+          error={error}
+          onChangePin={setPin}
+          onStartRemove={startRemoveDevice}
+          onConfirmRemove={confirmRemoveDevice}
+          onCancelRemove={cancelRemoveDevice}
+          onRetryBind={bindCurrentDevice}
+          onLogout={logout}
+        />
+        {updateSheet}
+      </>
     );
   }
 
-  return <LmpAccountContext.Provider value={contextValue}>{children}</LmpAccountContext.Provider>;
+  return (
+    <>
+      <LmpAccountContext.Provider value={contextValue}>{children}</LmpAccountContext.Provider>
+      {updateSheet}
+    </>
+  );
 }
 
 export function AccountGate({ children }: { children: React.ReactNode }) {

@@ -24,6 +24,12 @@ export interface LmpAccountContextValue {
   removingDevice: Device | null;
   unbindPin: string;
   updateProgress: number | null;
+  updateCurrentVersion?: string;
+  updateAvailableVersion?: string | null;
+  updateAutoCheck?: boolean;
+  updateWifiOnly?: boolean;
+  setUpdateAutoCheck?: (enabled: boolean) => void;
+  setUpdateWifiOnly?: (enabled: boolean) => void;
   setSharing?: (enabled: boolean) => void;
   selectComputer?: (computer: Computer) => void;
   disconnectComputer?: () => void;

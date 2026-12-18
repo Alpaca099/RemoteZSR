@@ -1,5 +1,7 @@
 package com.letmeplay.app
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import com.facebook.react.bridge.*
 import java.io.File
 import java.security.MessageDigest
@@ -8,12 +10,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 class LmpUpdater(private val ctx: ReactApplicationContext): ReactContextBaseJavaModule(ctx) {
   override fun getName() = "LmpUpdater"
   private val busy = AtomicBoolean()
-  @ReactMethod fun install(version:String, sha:String, url:String, promise:Promise){
+  private class MeteredException : Exception("metered")
+  @ReactMethod fun install(version:String, sha:String, url:String, wifiOnly:Boolean, promise:Promise){
     if(!busy.compareAndSet(false,true)){promise.reject("busy","busy");return}
     Thread {
       try {
         require(Regex("[0-9]+[.][0-9]+[.][0-9]+").matches(version))
         require(url.startsWith("https://"))
+        if(wifiOnly){
+          val cm=ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+          if(cm.isActiveNetworkMetered) throw MeteredException()
+        }
         val dir=File(ctx.cacheDir,"lmp-update").apply{mkdirs()}
         val apk=File(dir,"update.apk")
         val conn=java.net.URL(url).openConnection() as java.net.HttpURLConnection
@@ -51,7 +58,7 @@ class LmpUpdater(private val ctx: ReactApplicationContext): ReactContextBaseJava
         val uri=androidx.core.content.FileProvider.getUriForFile(ctx,ctx.packageName+".lmpupdate",apk)
         ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
         promise.resolve(true)
-      } catch(e:Exception){promise.reject("install",e)} finally{busy.set(false)}
+      } catch(e:MeteredException){promise.reject("metered","metered")} catch(e:Exception){promise.reject("install",e)} finally{busy.set(false)}
     }.start()
   }
 }

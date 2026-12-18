@@ -173,6 +173,78 @@ function BoundDeviceCard({
 const SWITCH_ON = { checked: true } as const;
 const SWITCH_OFF = { checked: false } as const;
 
+function UpdateSettingToggle({
+  label,
+  value,
+  onToggle,
+}: {
+  label: string;
+  value: boolean;
+  onToggle: (next: boolean) => void;
+}) {
+  const handlePress = useCallback(() => onToggle(!value), [onToggle, value]);
+  return (
+    <View style={s.updateSettingRow}>
+      <Text style={s.updateSettingLabel}>{label}</Text>
+      <PressHighlight
+        accessibilityRole="switch"
+        accessibilityState={value ? SWITCH_ON : SWITCH_OFF}
+        onPress={handlePress}
+        style={[s.switchTrack, value && s.switchTrackOn]}
+      >
+        <View style={[s.switchThumb, value && s.switchThumbOn]} />
+      </PressHighlight>
+    </View>
+  );
+}
+
+function ClientUpdatePanel({ account }: { account: LmpAccountContextValue }) {
+  if (!account.checkUpdate) return null;
+  return (
+    <View style={s.updatePanel}>
+      <View style={s.updateHead}>
+        <View style={s.updateHeadText}>
+          <Text style={s.updateTitle}>客户端更新</Text>
+          <Text style={s.updateMeta}>
+            当前版本 {account.updateCurrentVersion ?? "—"}
+            {account.updateAvailableVersion ? ` · 可更新至 ${account.updateAvailableVersion}` : ""}
+          </Text>
+        </View>
+        <AccountActionButton
+          label={account.updateProgress === null ? "检查更新" : `下载中 ${account.updateProgress}%`}
+          onPress={account.checkUpdate}
+          variant="secondary"
+          compact
+        />
+      </View>
+      {account.updateProgress !== null ? (
+        <View style={s.updateProgressTrack}>
+          <View
+            style={[
+              s.updateProgressFill,
+              { width: `${Math.max(2, Math.min(100, account.updateProgress))}%` },
+            ]}
+          />
+        </View>
+      ) : null}
+      {account.setUpdateAutoCheck ? (
+        <UpdateSettingToggle
+          label="自动检查更新"
+          value={account.updateAutoCheck ?? true}
+          onToggle={account.setUpdateAutoCheck}
+        />
+      ) : null}
+      {account.setUpdateWifiOnly ? (
+        <UpdateSettingToggle
+          label="仅 Wi-Fi 下载"
+          value={account.updateWifiOnly ?? false}
+          onToggle={account.setUpdateWifiOnly}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 function DesktopSharingSection({ account }: { account: LmpAccountContextValue }) {
   const handleToggle = useCallback(() => {
     account.setSharing?.(!account.sharing);
@@ -443,9 +515,11 @@ export function DevicesScreen() {
                 <Text style={s.sectionTitle}>
                   账号已绑定设备（电脑 {desktopCount}/1 · 控制端 {controllerCount}/1）
                 </Text>
-                <Text style={s.sectionDesc}>
-                  登录即自动绑定当前设备并持久记住登录态。需要更换设备时，直接解绑对应旧设备即可。
-                </Text>
+                {isWide ? (
+                  <Text style={s.sectionDesc}>
+                    登录即自动绑定当前设备并持久记住登录态。需要更换设备时，直接解绑对应旧设备即可。
+                  </Text>
+                ) : null}
               </View>
             </View>
 
@@ -465,28 +539,16 @@ export function DevicesScreen() {
               ))}
             </View>
 
-            {account.checkUpdate || account.requestNotifications ? (
+            <ClientUpdatePanel account={account} />
+
+            {account.requestNotifications ? (
               <View style={s.extraRow}>
-                {account.checkUpdate ? (
-                  <AccountActionButton
-                    label={
-                      account.updateProgress === null
-                        ? "检查客户端更新"
-                        : `正在下载 ${account.updateProgress}%`
-                    }
-                    onPress={account.checkUpdate}
-                    variant="secondary"
-                    compact
-                  />
-                ) : null}
-                {account.requestNotifications ? (
-                  <AccountActionButton
-                    label="开启任务通知"
-                    onPress={account.requestNotifications}
-                    variant="secondary"
-                    compact
-                  />
-                ) : null}
+                <AccountActionButton
+                  label="开启任务通知"
+                  onPress={account.requestNotifications}
+                  variant="secondary"
+                  compact
+                />
               </View>
             ) : null}
           </TechCard>
@@ -763,5 +825,52 @@ const s = StyleSheet.create({
     flexWrap: "wrap",
     gap: 10,
     paddingTop: 4,
+  },
+  updatePanel: {
+    gap: 10,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: "#2A2420",
+  },
+  updateHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  updateHeadText: {
+    flex: 1,
+    gap: 3,
+  },
+  updateTitle: {
+    color: "#F4EFEA",
+    fontSize: 14.5,
+    fontWeight: "600",
+  },
+  updateMeta: {
+    color: "#9E948C",
+    fontSize: 12.5,
+  },
+  updateProgressTrack: {
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: "#2D2723",
+    overflow: "hidden",
+  },
+  updateProgressFill: {
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: "#D97757",
+  },
+  updateSettingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingVertical: 3,
+  },
+  updateSettingLabel: {
+    color: "#E5DCD4",
+    fontSize: 13.5,
   },
 });
