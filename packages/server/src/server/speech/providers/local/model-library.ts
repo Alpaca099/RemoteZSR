@@ -59,6 +59,10 @@ export class LocalSpeechModelLibrary {
     return this.modelsDir;
   }
 
+  isDownloadingAny(modelIds: readonly LocalSpeechModelId[]): boolean {
+    return modelIds.some((modelId) => this.inFlight.has(modelId));
+  }
+
   async list(): Promise<LocalSpeechModelEntry[]> {
     return Promise.all(
       listLocalSpeechModels().map(async (spec) => ({ spec, state: await this.getState(spec.id) })),

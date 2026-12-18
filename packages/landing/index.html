@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="LMP · Let Me Play。让电脑上的 AI 编程会话，在手机上继续。Windows、Android 与网页版，受邀免费内测中。"
+    />
+    <meta name="theme-color" content="#101314" />
+    <meta property="og:title" content="LMP · Let Me Play — 让灵感，自由连接" />
+    <meta property="og:description" content="你的电脑。你的 AI。随时继续的创造力。" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:image" content="https://letmeplay.cn:8446/site/assets/social-preview.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <title>LMP · Let Me Play — 让灵感，自由连接</title>
+    <link rel="icon" type="image/png" href="/site/assets/lmp-icon.png" />
+    <link rel="stylesheet" href="/site/style.css?v=20261218e" />
+    <script defer src="/site/site.js?v=20261218e"></script>
+  </head>
+  <body>
+    <canvas id="starfield" aria-hidden="true"></canvas>
+    <a class="skip" href="#main">跳到正文</a>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="LMP 首页"
+          ><img src="/site/assets/lmp-icon.png" width="36" height="36" alt="" /><span>LMP</span
+          ><small>LET ME PLAY</small></a
+        >
+        <nav aria-label="主导航">
+          <a href="#features">探索功能</a><a href="#start">开始使用</a
+          ><a class="nav-web" href="https://app.letmeplay.cn:8446/" target="_blank" rel="noopener"
+            >打开网页版 <span aria-hidden="true">↗</span></a
+          >
+        </nav>
+        <button class="beta-label" type="button" data-open="activate">
+          <i class="status-dot"></i> 邀请内测中 <span aria-hidden="true">↗</span>
+        </button>
+      </header>
+      <main id="main">
+        <section class="hero" aria-labelledby="hero-title">
+          <div class="hero-grid" aria-hidden="true"></div>
+          <span class="screw screw-tl" aria-hidden="true"></span
+          ><span class="screw screw-tr" aria-hidden="true"></span>
+          <div class="hero-main">
+            <div class="hero-copy">
+              <p class="eyebrow"><span class="dash"></span> YOUR WORK. WITH YOU.</p>
+              <h1 id="hero-title">
+                LET ME<br /><span class="outline-word">PLAY</span><span class="title-dot">.</span>
+              </h1>
+              <h2>让灵感，自由连接。</h2>
+              <p class="hero-description">
+                电脑上的 AI 会话，手机上接着聊。<br />把你的工作台，带到每一个灵感发生的地方。
+              </p>
+              <div class="hero-tags">
+                <span>WINDOWS</span><span>ANDROID</span><span>WEB</span><i></i
+                ><span>一个邮箱，连接你的设备</span>
+              </div>
+              <a class="hero-explore" href="#features"
+                >探索 LMP <span aria-hidden="true">↓</span></a
+              >
+            </div>
+            <div class="hero-visual">
+              <div class="visual-halo" aria-hidden="true"></div>
+              <svg class="visual-orbit" viewBox="0 0 700 600" aria-hidden="true">
+                <ellipse cx="350" cy="300" rx="310" ry="115" transform="rotate(-32 350 300)" />
+                <ellipse
+                  cx="350"
+                  cy="300"
+                  rx="310"
+                  ry="115"
+                  transform="rotate(-32 350 300)"
+                  pathLength="100"
+                  class="orbit-trace"
+                />
+              </svg>
+              <img
+                class="hero-art"
+                src="/site/assets/workspace-scene.svg"
+                width="1000"
+                height="800"
+                alt="电脑与手机通过 LMP 连接的原创产品界面示意图"
+                fetchpriority="high"
+              />
+              <div class="visual-top" aria-hidden="true">
+                <span>PERSONAL WORKSPACE</span><span>01 — 03</span>
+              </div>
+              <div class="visual-chip" aria-hidden="true">
+                <span class="connection-icon">⌁</span>
+                <div>灵感在线<small>STAY IN YOUR FLOW</small></div>
+                <span class="chip-line"></span>
+              </div>
+              <div class="visual-bottom">
+                <span class="mini-bars" aria-hidden="true"
+                  ><i></i><i></i><i></i><i></i><i></i
+                ></span>
+                CONNECTED POSSIBILITIES <span>设备与界面示意</span>
+              </div>
+            </div>
+          </div>
+          <div class="download-dock">
+            <div class="dock-heading">
+              <span><i class="status-dot"></i> GET CONNECTED</span
+              ><span>选择你的方式，即刻连接 <span aria-hidden="true">↘</span></span>
+            </div>
+            <div class="hero-actions" aria-label="产品入口">
+              <button
+                class="action-button primary"
+                type="button"
+                data-open="downloads"
+                data-platform="windows"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="currentColor"
+                    stroke="none"
+                    d="M3 5 11 4v7H3zm10-1 8-1v8h-8zM3 13h8v7l-8-1zm10 0h8v8l-8-1z"
+                  /></svg
+                ><span>Windows 下载<small>DESKTOP CLIENT</small></span
+                ><b aria-hidden="true">↗</b>
+              </button>
+              <button
+                class="action-button dark"
+                type="button"
+                data-open="downloads"
+                data-platform="android"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="m7 4-2-3m12 3 2-3M4 10a8 8 0 0 1 16 0v8H4zM8 18v4m8-4v4M1 11v7m22-7v7M8 7h.01M16 7h.01"
+                  /></svg
+                ><span>Android 下载<small>MOBILE CLIENT</small></span
+                ><b aria-hidden="true">↗</b>
+              </button>
+              <a
+                class="action-button"
+                href="https://app.letmeplay.cn:8446/"
+                target="_blank"
+                rel="noopener"
+                ><svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18" /></svg
+                ><span>打开网页版<small>WEB EDITION</small></span
+                ><b aria-hidden="true">↗</b></a
+              >
+              <button class="action-button" type="button" data-open="activate">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="14" rx="2" />
+                  <path d="m3 6 9 7 9-7" /></svg
+                ><span>激活邀请码<small>JOIN THE BETA</small></span
+                ><b aria-hidden="true">↗</b>
+              </button>
+              <button class="action-button guide-action" type="button" data-open="guide">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5C8 2 3 4 3 4v15s5-2 9 1c4-3 9-1 9-1V4s-5-2-9 1zm0 0v15" /></svg
+                ><span>使用指南<small>QUICK START</small></span
+                ><b aria-hidden="true">↗</b>
+              </button>
+            </div>
+          </div>
+          <div class="hero-footnote">
+            <span>DESIGNED FOR YOUR OWN DEVICES</span><span>创造力，不必守在桌前。</span>
+          </div>
+        </section>
+        <div class="platform-strip" aria-label="产品特点">
+          <span><i>01</i> 电脑执行</span><b>+</b><span><i>02</i> 手机接续</span><b>+</b
+          ><span><i>03</i> 邮箱登录</span><b>+</b><span><i>04</i> 邀请内测</span>
+        </div>
+
+        <section id="features" class="features section-space" aria-labelledby="features-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow light"><span class="dash"></span> BUILT AROUND YOUR FLOW</p>
+              <h2 id="features-title">你的工作台，<br />跟着你走<span class="blue">。</span></h2>
+            </div>
+            <p>从桌面到掌心，保持同一段思路。<br />连接自己的电脑，查看进度，继续对话。</p>
+          </div>
+          <div class="experience">
+            <div
+              class="feature-tabs"
+              role="tablist"
+              aria-label="功能演示"
+              aria-orientation="vertical"
+            >
+              <button
+                class="feature-tab"
+                type="button"
+                role="tab"
+                id="tab-session"
+                aria-controls="demo-session"
+                aria-selected="true"
+                tabindex="0"
+              >
+                <span class="tab-number">01</span
+                ><span
+                  ><strong>会话，随时接续</strong
+                  ><small
+                    >查看 AI 编程任务的进度，继续发送消息，<br />让电脑上的工作自然延续。</small
+                  ></span
+                ><b aria-hidden="true">↗</b>
+              </button>
+              <button
+                class="feature-tab"
+                type="button"
+                role="tab"
+                id="tab-device"
+                aria-controls="demo-device"
+                aria-selected="false"
+                tabindex="-1"
+              >
+                <span class="tab-number">02</span
+                ><span
+                  ><strong>设备，一目了然</strong
+                  ><small
+                    >同一邮箱登录，从设备列表找到自己的电脑，<br />连接状态清晰可见。</small
+                  ></span
+                ><b aria-hidden="true">↗</b>
+              </button>
+              <button
+                class="feature-tab"
+                type="button"
+                role="tab"
+                id="tab-control"
+                aria-controls="demo-control"
+                aria-selected="false"
+                tabindex="-1"
+              >
+                <span class="tab-number">03</span
+                ><span
+                  ><strong>控制，始终在你</strong
+                  ><small>管理设备绑定与同账号控制权限，<br />按自己的节奏开启连接。</small></span
+                ><b aria-hidden="true">↗</b>
+              </button>
+            </div>
+            <div class="demo-shell">
+              <div class="demo-titlebar">
+                <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span
+                ><span>MY WORKSPACE / LMP</span><span class="demo-tag">交互演示 · 示例数据</span>
+              </div>
+              <div class="demo-body">
+                <aside class="demo-sidebar" aria-hidden="true">
+                  <span class="demo-brand">LMP<span> /</span></span
+                  ><span class="sidebar-group">工作空间</span
+                  ><span class="sidebar-active">⌘ <span>我的项目</span></span
+                  ><span class="sidebar-item">◷ <span>最近会话</span></span
+                  ><span class="sidebar-item">▦ <span>设备管理</span></span>
+                  <div class="sidebar-bottom">
+                    <span class="avatar">M</span><span>我的工作台<small>个人设备</small></span
+                    ><i class="status-dot"></i>
+                  </div>
+                </aside>
+                <div class="demo-content">
+                  <section
+                    class="demo-panel"
+                    id="demo-session"
+                    role="tabpanel"
+                    aria-labelledby="tab-session"
+                    tabindex="0"
+                  >
+                    <div class="demo-breadcrumb">我的项目 <span>/</span> 官网优化</div>
+                    <div class="demo-session-title">
+                      <span class="agent-avatar">⌘</span>
+                      <div><strong>把灵感变成下一个版本</strong><small>AI 编程会话</small></div>
+                      <span class="demo-state">已完成</span>
+                    </div>
+                    <div class="chat-user">为首页添加响应式布局，优化手机体验。</div>
+                    <div class="chat-agent">
+                      <span class="agent-spark">✳</span>
+                      <div>
+                        <p>已完成首页的响应式调整。</p>
+                        <div class="demo-task"><span>✓</span> 调整手机端布局与间距</div>
+                        <div class="demo-task"><span>✓</span> 优化下载按钮的触控区域</div>
+                        <div class="demo-task"><span>✓</span> 检查桌面与移动端显示</div>
+                        <div class="demo-file"><span>⌘</span> index.html <em>+24 −8</em></div>
+                      </div>
+                    </div>
+                    <div class="demo-composer">接着你的思路，继续对话…<span>↑</span></div>
+                  </section>
+                  <section
+                    class="demo-panel"
+                    id="demo-device"
+                    role="tabpanel"
+                    aria-labelledby="tab-device"
+                    tabindex="0"
+                    hidden
+                  >
+                    <div class="demo-breadcrumb">我的工作台 <span>/</span> 设备管理</div>
+                    <h3 class="panel-title">你的设备</h3>
+                    <p class="panel-description">同一账号，让电脑和手机相遇。</p>
+                    <div class="example-device">
+                      <svg viewBox="0 0 40 40" aria-hidden="true">
+                        <rect x="5" y="7" width="30" height="22" rx="3" />
+                        <path d="M14 35h12m-6-6v6" /></svg
+                      ><span><strong>我的 Windows 电脑</strong><small>桌面设备 · 示例</small></span
+                      ><span class="demo-state"><i></i>在线</span>
+                    </div>
+                    <div class="device-link" aria-hidden="true">
+                      <span></span> SAME ACCOUNT <span></span>
+                    </div>
+                    <div class="example-device">
+                      <svg viewBox="0 0 40 40" aria-hidden="true">
+                        <rect x="10" y="3" width="20" height="34" rx="4" />
+                        <path d="M17 32h6" /></svg
+                      ><span><strong>我的 Android 手机</strong><small>移动设备 · 示例</small></span
+                      ><span class="device-label">本机</span>
+                    </div>
+                    <div class="demo-notice">当前内测每个账号可绑定一台电脑与一部手机。</div>
+                  </section>
+                  <section
+                    class="demo-panel"
+                    id="demo-control"
+                    role="tabpanel"
+                    aria-labelledby="tab-control"
+                    tabindex="0"
+                    hidden
+                  >
+                    <div class="demo-breadcrumb">设备管理 <span>/</span> 连接权限</div>
+                    <h3 class="panel-title">由你掌握的连接</h3>
+                    <p class="panel-description">先绑定自己的设备，再开启同账号控制。</p>
+                    <div class="permission-row">
+                      <span
+                        ><strong>设备已绑定</strong
+                        ><small>验证邮箱后，关联你的个人电脑</small></span
+                      ><span class="permission-check">✓</span>
+                    </div>
+                    <div class="permission-row">
+                      <span
+                        ><strong>允许同账号控制</strong><small>在桌面端设备管理中设置</small></span
+                      ><span class="example-switch" aria-hidden="true"></span>
+                    </div>
+                    <div class="permission-row">
+                      <span
+                        ><strong>移动端访问</strong><small>使用相同邮箱登录并绑定手机</small></span
+                      ><span class="permission-check">✓</span>
+                    </div>
+                    <div class="demo-notice">此处为界面示意，实际权限请在客户端管理。</div>
+                  </section>
+                </div>
+              </div>
+              <div class="demo-statusbar">
+                <span><i class="status-dot"></i> YOUR DEVICE. YOUR WORKSPACE.</span
+                ><span>WINDOWS / ANDROID / WEB</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="start" class="getting-started section-space" aria-labelledby="start-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow light"><span class="dash"></span> A SIMPLE START</p>
+              <h2 id="start-title">三步，进入状态<span class="blue">。</span></h2>
+            </div>
+            <button class="inline-link" type="button" data-open="guide">
+              完整使用指南 <span aria-hidden="true">↗</span>
+            </button>
+          </div>
+          <ol class="start-grid">
+            <li>
+              <div class="step-top">
+                <span class="step-index">01</span
+                ><svg viewBox="0 0 48 48" aria-hidden="true">
+                  <rect x="6" y="11" width="36" height="26" rx="3" />
+                  <path d="m7 13 17 13 17-13" />
+                </svg>
+              </div>
+              <h3>用邮箱，激活邀请</h3>
+              <p>将邀请码绑定至常用邮箱，<br />开启你的 LMP 内测体验。</p>
+              <button type="button" class="inline-link" data-open="activate">
+                激活邀请码 <span aria-hidden="true">↗</span>
+              </button>
+            </li>
+            <li>
+              <div class="step-top">
+                <span class="step-index">02</span
+                ><svg viewBox="0 0 48 48" aria-hidden="true">
+                  <rect x="5" y="7" width="38" height="28" rx="3" />
+                  <path d="M16 42h16m-8-7v7m-6-22 4 4 8-8" />
+                </svg>
+              </div>
+              <h3>在电脑，准备就绪</h3>
+              <p>安装并登录 Windows 客户端，绑定本机，<br />在设备管理中开启「允许同账号控制」。</p>
+              <button
+                type="button"
+                class="inline-link"
+                data-open="downloads"
+                data-platform="windows"
+              >
+                获取桌面端 <span aria-hidden="true">↗</span>
+              </button>
+            </li>
+            <li>
+              <div class="step-top">
+                <span class="step-index">03</span
+                ><svg viewBox="0 0 48 48" aria-hidden="true">
+                  <rect x="13" y="4" width="22" height="40" rx="5" />
+                  <path d="M21 38h6m-7-17 4 4 6-7" />
+                </svg>
+              </div>
+              <h3>拿起手机，随时继续</h3>
+              <p>使用相同邮箱登录 Android 客户端并绑定，<br />选择自己的电脑，继续会话。</p>
+              <button
+                type="button"
+                class="inline-link"
+                data-open="downloads"
+                data-platform="android"
+              >
+                获取移动端 <span aria-hidden="true">↗</span>
+              </button>
+            </li>
+          </ol>
+          <p class="start-note">
+            <i class="status-dot"></i> 连接期间，请保持电脑唤醒、联网，并运行 LMP。
+          </p>
+        </section>
+
+        <section class="closing" aria-labelledby="closing-title">
+          <div class="closing-rings" aria-hidden="true"></div>
+          <div>
+            <p class="eyebrow"><span class="dash"></span> YOUR NEXT IDEA IS WAITING.</p>
+            <h2 id="closing-title">下一段灵感，<br />随时开始<span>。</span></h2>
+            <p>从你的电脑出发，让创造继续。</p>
+          </div>
+          <button class="closing-cta" type="button" data-open="downloads">
+            获取 LMP <span aria-hidden="true">↗</span></button
+          ><span class="closing-code" aria-hidden="true"
+            >LMP / LET ME PLAY<br />STAY CONNECTED.</span
+          >
+        </section>
+      </main>
+      <footer class="footer">
+        <a class="brand" href="/" aria-label="LMP 首页"
+          ><img src="/site/assets/lmp-icon.png" width="30" height="30" alt="" /><span>LMP</span></a
+        ><span class="footer-tagline">你的电脑。你的 AI。你的节奏。</span>
+        <div class="footer-links">
+          <button type="button" data-open="guide">帮助与常见问题</button
+          ><button type="button" data-open="about">关于内测</button
+          ><a href="/beta/LICENSE" target="_blank" rel="noopener">开源许可 ↗</a>
+        </div>
+      </footer>
+      <div class="page-bottom">
+        <span>© <span id="year">2026</span> LET ME PLAY</span
+        ><span><i class="status-dot"></i> WINDOWS · ANDROID · WEB</span
+        ><a href="#main">回到顶部 ↑</a>
+      </div>
+    </div>
+    <!-- DIALOGS -->
+
+    <dialog id="downloads" aria-labelledby="download-title">
+      <div class="dialog-header">
+        <span class="eyebrow">GET LMP</span
+        ><button class="close" type="button" aria-label="关闭下载窗口">×</button>
+      </div>
+      <h2 id="download-title">选择你的客户端</h2>
+      <p class="dialog-intro">首次使用需要邀请码。已有账号可直接下载并登录。</p>
+      <div class="download-grid">
+        <article class="download-card" data-download="windows">
+          <span class="download-platform">01 / DESKTOP</span>
+          <h3>Windows</h3>
+          <p class="release-version">正在获取发布版本…</p>
+          <a class="download-link disabled" aria-disabled="true">下载安装程序 <span>↓</span></a>
+          <p class="release-note"></p>
+          <details hidden>
+            <summary>查看 SHA-256 校验值</summary>
+            <code></code>
+          </details>
+          <p class="download-hint">
+            x64 · 安装前请关闭正在运行的 LMP。若遇系统拦截，请联系邀请人核对安装包。
+          </p>
+        </article>
+        <article class="download-card" data-download="android">
+          <span class="download-platform">02 / MOBILE</span>
+          <h3>Android</h3>
+          <p class="release-version">正在获取发布版本…</p>
+          <a class="download-link disabled" aria-disabled="true">下载 APK <span>↓</span></a>
+          <p class="release-note"></p>
+          <details hidden>
+            <summary>查看 SHA-256 校验值</summary>
+            <code></code>
+          </details>
+          <p class="download-hint">
+            Android 10+ · ARM64。已安装开发版时，请先联系邀请人确认签名兼容性，保留登录和数据。
+          </p>
+        </article>
+      </div>
+      <p id="download-status" role="status" aria-live="polite"></p>
+      <button class="text-button" id="retry-downloads" type="button">刷新发布信息 ↻</button>
+    </dialog>
+
+    <dialog id="activate" aria-labelledby="activate-title">
+      <div class="dialog-header">
+        <span class="eyebrow">JOIN THE BETA</span
+        ><button class="close" type="button" aria-label="关闭激活窗口">×</button>
+      </div>
+      <h2 id="activate-title">开启你的 LMP 内测</h2>
+      <p class="dialog-intro">将邀请码绑定至登录邮箱，随后在电脑和手机上使用同一邮箱登录。</p>
+      <form id="activate-form" method="post">
+        <label for="email">登录邮箱</label
+        ><input
+          id="email"
+          name="email"
+          type="email"
+          autocomplete="email"
+          maxlength="254"
+          placeholder="you@example.com"
+          required
+        /><label for="invite-code">邀请码</label
+        ><input
+          id="invite-code"
+          name="code"
+          autocomplete="off"
+          maxlength="40"
+          placeholder="LMP-…"
+          required
+        />
+        <p class="form-hint">请核对邮箱，绑定后暂不支持自行更改。首次登录期限以兑换结果为准。</p>
+        <button class="primary-button" type="submit">激活内测资格 <span>↗</span></button
+        ><output id="activate-status" role="status" aria-live="polite"></output>
+      </form>
+      <button hidden id="next-download" class="text-button" data-open="downloads">
+        下载客户端 ↗
+      </button>
+      <p class="form-hint">
+        已有账号无需再次激活。兑换和登录将使用邮箱摘要关联资格，并通过邮件服务发送验证码。
+      </p>
+    </dialog>
+
+    <dialog id="guide" aria-labelledby="guide-title">
+      <div class="dialog-header">
+        <span class="eyebrow">QUICK START</span
+        ><button class="close" type="button" aria-label="关闭使用指南">×</button>
+      </div>
+      <h2 id="guide-title">三步，让设备连接起来</h2>
+      <ol class="steps">
+        <li>
+          <span>01</span>
+          <div>
+            <h3>激活资格，登录电脑</h3>
+            <p>使用邀请码绑定邮箱。安装 Windows 客户端，接收邮箱验证码，登录并绑定本机。</p>
+          </div>
+        </li>
+        <li>
+          <span>02</span>
+          <div>
+            <h3>开启同账号控制</h3>
+            <p>在电脑端设备管理中开启「允许同账号控制」，保持电脑唤醒、联网并运行 LMP。</p>
+          </div>
+        </li>
+        <li>
+          <span>03</span>
+          <div>
+            <h3>手机登录，选择电脑</h3>
+            <p>Android 客户端使用相同邮箱登录并绑定，选择自己的电脑，即可查看会话并继续操作。</p>
+          </div>
+        </li>
+      </ol>
+      <h3 class="faq-title">常见问题</h3>
+      <div class="faq">
+        <details>
+          <summary>一个账号可以绑定多少台设备？</summary>
+          <p>
+            当前内测每个账号可绑定一台桌面设备和一台移动设备，使用前需先完成设备绑定。换机时按客户端提示完成邮箱验证和解绑。
+          </p>
+        </details>
+        <details>
+          <summary>为什么电脑显示离线或连接失败？</summary>
+          <p>
+            检查电脑是否休眠、LMP
+            是否运行、两端网络是否正常，以及是否开启同账号控制。恢复连接后先核对任务状态，再决定是否重新提交。
+          </p>
+        </details>
+        <details>
+          <summary>收不到邮箱验证码怎么办？</summary>
+          <p>
+            检查邮箱拼写和垃圾邮件。遵守页面倒计时后重新发送，使用最新收到的验证码。持续失败时记录时间并联系邀请人。
+          </p>
+        </details>
+        <details>
+          <summary>如何反馈问题？</summary>
+          <p>
+            请向邀请人提供 Windows / Android / 浏览器类型、LMP
+            版本、发生时间、复现步骤和脱敏截图。请勿发送验证码、访问令牌或私人会话内容。
+          </p>
+        </details>
+      </div>
+    </dialog>
+
+    <dialog id="about" aria-labelledby="about-title">
+      <div class="dialog-header">
+        <span class="eyebrow">ABOUT LMP</span
+        ><button class="close" type="button" aria-label="关闭内测说明">×</button>
+      </div>
+      <h2 id="about-title">一起，让连接更顺畅</h2>
+      <p>
+        LMP · Let Me Play 用于连接你自己的电脑，在手机和浏览器中查看与操作 AI
+        编程会话。当前面向受邀用户免费内测。
+      </p>
+      <h3>内测说明</h3>
+      <p>
+        功能和版本仍在持续调整。首次使用请先在测试目录中体验，操作前核对连接的电脑和任务状态。通知和后台连接的表现会受到设备及网络状态影响。
+      </p>
+      <h3>数据使用说明</h3>
+      <p>
+        账号服务使用邮箱摘要关联账号与邀请码，通过邮件服务发送登录验证码，并保存必要的设备绑定、会话认证和版本上报信息。此处为内测数据说明，完整隐私政策与服务条款尚待补充。
+      </p>
+      <p>需要反馈或退出内测，请联系向你提供邀请码的邀请人。</p>
+      <a class="text-button" href="/beta/LICENSE" target="_blank" rel="noopener">查看开源许可 ↗</a>
+    </dialog>
+  </body>
+</html>

@@ -265,7 +265,6 @@ export const SHERPA_ONNX_MODEL_CATALOG = {
     sha256: "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714",
     ...releaseArchive("asr-models", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"),
     engine: PARAKEET_INT8_ENGINE,
-    defaultFor: "stt",
   },
   "parakeet-tdt-110m-en-int8": {
     kind: "stt-offline",
@@ -319,13 +318,14 @@ export const SHERPA_ONNX_MODEL_CATALOG = {
   },
   "sense-voice-int8": {
     kind: "stt-offline",
-    label: "SenseVoice",
-    description: "Chinese, Cantonese, English, Japanese and Korean, detecting which one you speak.",
+    label: "SenseVoice (中英多语)",
+    description: "默认推荐：离线识别普通话、粤语、英文、日语与韩语（支持中英混说自动识别）。",
     languages: ["zh", "yue", "en", "ja", "ko"],
     downloadSizeBytes: 165_783_878,
     sha256: "7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63",
     ...releaseArchive("asr-models", "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09"),
     engine: { family: "sense_voice", model: "model.int8.onnx", tokens: "tokens.txt" },
+    defaultFor: "stt",
   },
   "dolphin-base-int8": {
     kind: "stt-offline",
@@ -381,7 +381,6 @@ export const SHERPA_ONNX_MODEL_CATALOG = {
       tokens: "tokens.txt",
       dataDir: "espeak-ng-data",
     },
-    defaultFor: "tts",
   },
   "kokoro-int8-en-v0_19": {
     kind: "tts",
@@ -401,8 +400,8 @@ export const SHERPA_ONNX_MODEL_CATALOG = {
   },
   "kokoro-int8-multi-lang-v1_1": {
     kind: "tts",
-    label: "Kokoro (Chinese and English)",
-    description: "Kokoro voices that speak both Mandarin Chinese and English.",
+    label: "Kokoro (中英双语)",
+    description: "默认推荐：支持中文普通话与英文的自然离线语音播报。",
     languages: ["zh", "en"],
     downloadSizeBytes: 147_052_523,
     sha256: "259c9c8bc906d6078e4e0570421885dabb68b539c2f970fcbb890a58eeaf3e9c",
@@ -417,6 +416,7 @@ export const SHERPA_ONNX_MODEL_CATALOG = {
       dictDir: "dict",
       ruleFsts: ["date-zh.fst", "phone-zh.fst", "number-zh.fst"],
     },
+    defaultFor: "tts",
   },
   // Kitten v0.8 needs a newer sherpa-onnx than we pin; v0.2 loads on 1.12.28.
   "kitten-nano-en-v0_2-fp16": {

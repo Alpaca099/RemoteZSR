@@ -117,6 +117,9 @@ exports.default = async function afterPack(context) {
 
   pruneNativeModules(context.appOutDir, platform, arch);
 
+  if (platform === "win32") {
+    require("./make-installer.cjs");
+  }
   if (platform === "linux") {
     installLinuxLauncher(context.appOutDir);
   }

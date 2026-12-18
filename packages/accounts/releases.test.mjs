@@ -2,7 +2,7 @@ import {createHash} from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync,rmSync } from "node:fs";
+import { writeFileSync,mkdtempSync,rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accounts } from "./accounts.mjs";
@@ -40,6 +40,9 @@ test("release controls",async t=>{
   const upload=h=>fetch(origin+"/upload",{method:"POST",headers:h,body});
   assert.equal((await upload({...headers,origin:"https://other.test"})).status,403);
   assert.equal((await upload({...headers,"X-Sha256":"bad"})).status,400);
+  assert.equal((await upload(headers)).status,503);
+  writeFileSync(join(dir,"trusted-releases.json"),JSON.stringify({"LMP-Setup-0.23.0-x64.exe":sha(body)}));
+  assert.equal((await upload({...headers,"X-Version":"0.23.2"})).status,400);
   const {id}=await (await upload(headers)).json();
   assert.ok(id);
   const base=app.replace("/v1/","/updates/windows/");

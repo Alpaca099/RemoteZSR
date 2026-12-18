@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily LMP account database backup
+[Timer]
+OnCalendar=*-*-* 03:20:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=lmp-accounts-backup.service
+[Install]
+WantedBy=timers.target

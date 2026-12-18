@@ -9,6 +9,7 @@ import {
   getSkillsStatus,
   installSkills,
   LEGACY_SKILL_NAMES,
+  migrateRetiredBrandSkills,
   type SkillSelection,
   type SkillTargets,
   uninstallSkills,
@@ -896,5 +897,60 @@ describe("uninstallSkills", () => {
 
     expect(status.state).toBe("not-installed");
     expect(await installedIn(sandbox.targets, "paseo-chat")).toEqual([false, false, false, false]);
+  });
+});
+
+describe("migrateRetiredBrandSkills", () => {
+  let sandbox: Sandbox;
+
+  beforeEach(async () => {
+    sandbox = await makeSandbox();
+  });
+
+  afterEach(async () => {
+    await fs.rm(sandbox.root, { recursive: true, force: true });
+  });
+
+  it("replaces unmodified managed legacy paseo* skills with lmp* skills and keeps user-modified folders untouched", async () => {
+    // 1. Simulate a previous installation containing old paseo* bundled skills
+    for (const oldName of ["paseo", "paseo-advisor", "paseo-help", "paseo-plugin"]) {
+      await writeBundleSkill(sandbox.targets.sourceDir, oldName, { "SKILL.md": `${oldName}-old` });
+    }
+    await installSkills(sandbox.targets, ALL_SKILLS);
+
+    // User added a custom note inside claude's paseo-plugin folder -> must NOT be deleted automatically
+    await fs.writeFile(
+      path.join(sandbox.targets.claudeDir, "paseo-plugin", "custom-notes.md"),
+      "my private note",
+    );
+
+    // 2. Upgrade bundle to the new lmp* skills (removing old paseo* from bundle)
+    for (const oldName of ["paseo", "paseo-advisor", "paseo-help", "paseo-plugin"]) {
+      await fs.rm(path.join(sandbox.targets.sourceDir, oldName), { recursive: true, force: true });
+    }
+    for (const newName of ["lmp", "lmp-advisor", "lmp-committee", "lmp-handoff"]) {
+      await writeBundleSkill(sandbox.targets.sourceDir, newName, { "SKILL.md": `${newName}-v1` });
+    }
+
+    const result = await migrateRetiredBrandSkills(sandbox.targets, ALL_SKILLS);
+    expect(result.migrated).toBe(true);
+    expect(result.selectionChanged).toBe(false);
+
+    // Unmodified legacy folders are gone across all targets
+    expect(await installedIn(sandbox.targets, "paseo")).toEqual([false, false, false, false]);
+    expect(await installedIn(sandbox.targets, "paseo-advisor")).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(await installedIn(sandbox.targets, "paseo-help")).toEqual([false, false, false, false]);
+    // User-modified claude paseo-plugin stays intact while unmodified copies elsewhere are cleaned
+    expect(await installedIn(sandbox.targets, "paseo-plugin")).toEqual([false, true, false, false]);
+
+    // New lmp* skills are installed across active targets
+    for (const newName of ["lmp", "lmp-advisor", "lmp-committee", "lmp-handoff"]) {
+      expect(await installedIn(sandbox.targets, newName)).toEqual([true, true, false, true]);
+    }
   });
 });

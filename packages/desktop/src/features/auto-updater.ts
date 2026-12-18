@@ -1,6 +1,7 @@
 import { updateAudience } from "./lmp-login.js";
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { statfsSync } from "node:fs";
 import path from "node:path";
 import { app, autoUpdater as electronAutoUpdater, BrowserWindow } from "electron";
 import { UUID } from "builder-util-runtime";
@@ -357,6 +358,14 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
 
   downloadUpdate(targetVersion: string): Promise<unknown> {
     updateLifecycleLog.downloadRequested(targetVersion);
+    if (process.platform === "win32") {
+      for (const dir of [app.getPath("temp"), process.env.LOCALAPPDATA || app.getPath("appData"), path.dirname(process.execPath)]) {
+        const disk = statfsSync(dir);
+        if (disk.bavail * disk.bsize < 3 * 1024 ** 3) {
+          return Promise.reject(new Error(dir.slice(0, 2) + " 空间不足，请预留至少 3 GB 后重试。"));
+        }
+      }
+    }
     return autoUpdater.downloadUpdate();
   }
 

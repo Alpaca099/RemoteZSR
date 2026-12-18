@@ -6,6 +6,7 @@ process.emitWarning = (() => {}) as typeof process.emitWarning;
 
 import log from "electron-log/main";
 log.transports.console.level = "info";
+log.transports.file.maxSize = 5242880;
 log.initialize({ spyRendererConsole: true });
 
 import { inheritLoginShellEnv } from "./login-shell-env.js";
@@ -1193,6 +1194,29 @@ async function bootstrap(): Promise<void> {
   }
 
   await app.whenReady();
+  if (process.platform === "win32" && app.isPackaged) {
+    const fs = await import("node:fs");
+    const file = path.join(app.getPath("userData"), "LMP-diagnostics.json");
+    function record(reason: string) {
+      try {
+        let rows = [];
+        try { rows = JSON.parse(fs.readFileSync(file, "utf8")).slice(-99); } catch {}
+        rows.push({at: Date.now(), version: app.getVersion(), reason});
+        fs.writeFileSync(file, JSON.stringify(rows));
+      } catch { log.warn("Diagnostics unavailable"); }
+    }
+    app.on("web-contents-created", (_event, contents) => {
+      contents.on("render-process-gone", (_renderEvent, details) => record(details.reason));
+    });
+    process.on("uncaughtExceptionMonitor", () => record("main-exception"));
+    record("starting");
+    app.once("browser-window-created", (_, win) => {
+      win.once("ready-to-show", () => record("ready"));
+    });
+    void session.defaultSession.getCacheSize().then(size => {
+      return size > 128 * 1024 * 1024 ? session.defaultSession.clearCache() : undefined;
+    }).catch(() => record("cache-cleanup-failed"));
+  }
   await initDesktopAccountService();
   installAppSessionPermissions(session.defaultSession, {
     trustedOrigin: APP_TRUSTED_ORIGIN,

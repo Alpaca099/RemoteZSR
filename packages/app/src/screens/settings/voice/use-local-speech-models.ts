@@ -26,7 +26,7 @@ export function useLocalSpeechModels(serverId: string): LocalSpeechModels {
   const isConnected = useHostRuntimeIsConnected(serverId);
   const query = useFetchQuery({
     queryKey: localSpeechModelsQueryKey(serverId),
-    enabled: Boolean(client && isConnected),
+    enabled: Boolean(serverId && client && isConnected),
     dataShape: "list",
     staleTimeMs: 0,
     queryFn: () => {

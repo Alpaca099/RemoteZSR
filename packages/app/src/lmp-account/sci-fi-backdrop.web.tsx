@@ -9,10 +9,19 @@ export interface SciFiBackdropProps {
   interactive?: boolean;
 }
 
+interface HoldSpec {
+  pointerId: number;
+  x: number;
+  y: number;
+  downAt: number;
+}
+
 interface RippleSpec {
   x: number;
   y: number;
   start: number;
+  startRadius: number;
+  charge: number;
 }
 
 interface WebBackdropPreset {
@@ -22,18 +31,41 @@ interface WebBackdropPreset {
   glowBottomAlpha: number;
   lineAlpha: number;
   showLines: boolean;
+  holdRadius: number;
   maxWaveRadius: number;
+  rippleDurationMs: number;
   maxDotRadius: number;
   dotBoostAlpha: number;
-  ringAlpha: number;
+}
+
+interface PreparedHold {
+  x: number;
+  y: number;
+  intensity: number;
+  invTwoSigmaSq: number;
+  reach: number;
+  reachSq: number;
+}
+
+interface PreparedRipple {
+  x: number;
+  y: number;
+  waveR: number;
+  fadeEnergy: number;
+  invTwoBandSq: number;
+  coreFade: number;
+  invTwoCoreSq: number;
+  reach: number;
+  reachSq: number;
 }
 
 const GRID_STEP = 28;
 const GRID_OFFSET = 14;
 const BASE_DOT_RADIUS = 1.15;
-const RIPPLE_DURATION_MS = 740;
-const WAVE_BAND_PX = 42;
-const MAX_CONCURRENT_RIPPLES = 4;
+const HOLD_SWELL_MS = 185;
+const HOLD_FULL_CHARGE_MS = 700;
+const WAVE_BAND_PX = 52;
+const MAX_CONCURRENT_RIPPLES = 8;
 
 const WEB_PRESETS: Record<SciFiBackdropVariant, WebBackdropPreset> = {
   auth: {
@@ -43,10 +75,11 @@ const WEB_PRESETS: Record<SciFiBackdropVariant, WebBackdropPreset> = {
     glowBottomAlpha: 0.11,
     lineAlpha: 0.22,
     showLines: true,
-    maxWaveRadius: 158,
-    maxDotRadius: 3.6,
-    dotBoostAlpha: 0.78,
-    ringAlpha: 0.2,
+    holdRadius: 68,
+    maxWaveRadius: 430,
+    rippleDurationMs: 1710,
+    maxDotRadius: 3.7,
+    dotBoostAlpha: 0.8,
   },
   devices: {
     baseColor: "#141211",
@@ -55,10 +88,11 @@ const WEB_PRESETS: Record<SciFiBackdropVariant, WebBackdropPreset> = {
     glowBottomAlpha: 0.08,
     lineAlpha: 0.15,
     showLines: true,
-    maxWaveRadius: 150,
-    maxDotRadius: 3.5,
-    dotBoostAlpha: 0.72,
-    ringAlpha: 0.18,
+    holdRadius: 64,
+    maxWaveRadius: 410,
+    rippleDurationMs: 1655,
+    maxDotRadius: 3.55,
+    dotBoostAlpha: 0.74,
   },
   chat: {
     baseColor: "transparent",
@@ -67,80 +101,197 @@ const WEB_PRESETS: Record<SciFiBackdropVariant, WebBackdropPreset> = {
     glowBottomAlpha: 0.04,
     lineAlpha: 0,
     showLines: false,
-    maxWaveRadius: 136,
-    maxDotRadius: 3.15,
-    dotBoostAlpha: 0.58,
-    ringAlpha: 0.14,
+    holdRadius: 58,
+    maxWaveRadius: 370,
+    rippleDurationMs: 1575,
+    maxDotRadius: 3.25,
+    dotBoostAlpha: 0.62,
   },
 };
 
 function easeOutCubic(t: number): number {
-  const inv = 1 - t;
+  const clamped = Math.min(1, Math.max(0, t));
+  const inv = 1 - clamped;
   return 1 - inv * inv * inv;
 }
 
-function drawSingleRipple(
-  ctx: CanvasRenderingContext2D,
+function easeOutQuart(t: number): number {
+  const clamped = Math.min(1, Math.max(0, t));
+  const inv = 1 - clamped;
+  return 1 - inv * inv * inv * inv;
+}
+
+function prepareHold(hold: HoldSpec, now: number, preset: WebBackdropPreset): PreparedHold {
+  const heldMs = Math.max(0, now - hold.downAt);
+  const swell = easeOutCubic(heldMs / HOLD_SWELL_MS);
+  const charge = easeOutCubic(heldMs / HOLD_FULL_CHARGE_MS);
+  const breath = 1 + 0.045 * Math.sin(heldMs * 0.0041);
+  const sigma = preset.holdRadius * (0.68 + 0.36 * charge) * breath;
+  const reach = sigma * 2.75;
+  return {
+    x: hold.x,
+    y: hold.y,
+    intensity: (0.82 + 0.28 * charge) * swell,
+    invTwoSigmaSq: 1 / (2 * sigma * sigma),
+    reach,
+    reachSq: reach * reach,
+  };
+}
+
+function prepareRipple(
   ripple: RippleSpec,
   now: number,
+  preset: WebBackdropPreset,
+): PreparedRipple | null {
+  const elapsed = now - ripple.start;
+  if (elapsed >= preset.rippleDurationMs) return null;
+
+  const progress = Math.max(0, elapsed / preset.rippleDurationMs);
+  const chargeEase = easeOutCubic(ripple.charge);
+  const maxRadius = preset.maxWaveRadius * (0.92 + 0.28 * chargeEase);
+  const waveR = ripple.startRadius + (maxRadius - ripple.startRadius) * easeOutQuart(progress);
+  const band = WAVE_BAND_PX * (0.85 + 0.55 * progress);
+  const energy = 0.8 + 0.34 * chargeEase;
+  const fade = (1 - progress) ** 1.35;
+  const coreFade = Math.max(0, 1 - progress * 4.2) * (0.65 + 0.35 * chargeEase);
+  const coreSigma = preset.holdRadius * 0.62;
+  const reach = Math.max(waveR + band * 2.5, coreFade > 0 ? coreSigma * 2.6 : 0);
+
+  return {
+    x: ripple.x,
+    y: ripple.y,
+    waveR,
+    fadeEnergy: fade * energy,
+    invTwoBandSq: 1 / (2 * band * band),
+    coreFade,
+    invTwoCoreSq: 1 / (2 * coreSigma * coreSigma),
+    reach,
+    reachSq: reach * reach,
+  };
+}
+
+/**
+ * Evaluates constructive wave fusion across all active holds and propagating ripples at dot `(gx, gy)`.
+ * Overlapping waves smoothly amplify into a soft-saturated crest (`intensity` up to ~1.35, `fusion` in `[0, 1]`).
+ */
+export function evaluateFusedWaveField(
+  gx: number,
+  gy: number,
+  holds: readonly PreparedHold[],
+  ripples: readonly PreparedRipple[],
+): { intensity: number; fusion: number } {
+  let linearSum = 0;
+  let peakSingle = 0;
+
+  for (const hold of holds) {
+    const dx = gx - hold.x;
+    const dy = gy - hold.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq > hold.reachSq) continue;
+    const amp = hold.intensity * Math.exp(-distSq * hold.invTwoSigmaSq);
+    if (amp <= 0.01) continue;
+    linearSum += amp;
+    if (amp > peakSingle) peakSingle = amp;
+  }
+
+  for (const ripple of ripples) {
+    const dx = gx - ripple.x;
+    const dy = gy - ripple.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq > ripple.reachSq) continue;
+    const dist = Math.sqrt(distSq);
+    const diff = dist - ripple.waveR;
+    const crest = Math.exp(-(diff * diff) * ripple.invTwoBandSq);
+    const core =
+      ripple.coreFade > 0 ? Math.exp(-distSq * ripple.invTwoCoreSq) * ripple.coreFade : 0;
+    const amp = (crest + core * 0.72) * ripple.fadeEnergy;
+    if (amp <= 0.01) continue;
+    linearSum += amp;
+    if (amp > peakSingle) peakSingle = amp;
+  }
+
+  if (linearSum < 0.025) {
+    return { intensity: 0, fusion: 0 };
+  }
+
+  const overlap = Math.max(0, linearSum - peakSingle);
+  // Soft saturation: single wave ≈ 1.0, colliding waves constructively fuse up to ~1.36x
+  const intensity = (linearSum * 1.38) / (1 + 0.38 * linearSum);
+  const fusion = overlap > 0 ? Math.min(1, overlap / (0.55 + overlap)) : 0;
+  return { intensity: Math.min(1.38, intensity), fusion };
+}
+
+function computeDirtyBounds(
+  holds: readonly PreparedHold[],
+  ripples: readonly PreparedRipple[],
   width: number,
   height: number,
-  preset: WebBackdropPreset,
-): boolean {
-  const elapsed = now - ripple.start;
-  if (elapsed >= RIPPLE_DURATION_MS) return false;
+): { minCol: number; maxCol: number; minRow: number; maxRow: number } | null {
+  let minX = width;
+  let maxX = 0;
+  let minY = height;
+  let maxY = 0;
 
-  const progress = Math.max(0, elapsed / RIPPLE_DURATION_MS);
-  const fade = (1 - progress) ** 1.3;
-  const waveR = easeOutCubic(progress) * preset.maxWaveRadius;
-  const reach = waveR + WAVE_BAND_PX * 1.9;
+  for (const hold of holds) {
+    if (hold.x - hold.reach < minX) minX = hold.x - hold.reach;
+    if (hold.x + hold.reach > maxX) maxX = hold.x + hold.reach;
+    if (hold.y - hold.reach < minY) minY = hold.y - hold.reach;
+    if (hold.y + hold.reach > maxY) maxY = hold.y + hold.reach;
+  }
 
-  const minCol = Math.max(0, Math.floor((ripple.x - reach - GRID_OFFSET) / GRID_STEP));
+  for (const ripple of ripples) {
+    if (ripple.x - ripple.reach < minX) minX = ripple.x - ripple.reach;
+    if (ripple.x + ripple.reach > maxX) maxX = ripple.x + ripple.reach;
+    if (ripple.y - ripple.reach < minY) minY = ripple.y - ripple.reach;
+    if (ripple.y + ripple.reach > maxY) maxY = ripple.y + ripple.reach;
+  }
+
+  if (maxX < 0 || maxY < 0 || minX > width || minY > height) return null;
+
+  const minCol = Math.max(0, Math.floor((minX - GRID_OFFSET) / GRID_STEP));
   const maxCol = Math.min(
     Math.ceil(width / GRID_STEP),
-    Math.ceil((ripple.x + reach - GRID_OFFSET) / GRID_STEP),
+    Math.ceil((maxX - GRID_OFFSET) / GRID_STEP),
   );
-  const minRow = Math.max(0, Math.floor((ripple.y - reach - GRID_OFFSET) / GRID_STEP));
+  const minRow = Math.max(0, Math.floor((minY - GRID_OFFSET) / GRID_STEP));
   const maxRow = Math.min(
     Math.ceil(height / GRID_STEP),
-    Math.ceil((ripple.y + reach - GRID_OFFSET) / GRID_STEP),
+    Math.ceil((maxY - GRID_OFFSET) / GRID_STEP),
   );
+  return { minCol, maxCol, minRow, maxRow };
+}
 
-  const twoBandSq = 2 * WAVE_BAND_PX * WAVE_BAND_PX;
-  const coreSpreadSq = 2 * 26 * 26;
-  const coreFade = Math.max(0, 1 - progress * 2.1);
+function drawFusedDotMatrix(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  holds: readonly PreparedHold[],
+  ripples: readonly PreparedRipple[],
+  preset: WebBackdropPreset,
+): void {
+  const bounds = computeDirtyBounds(holds, ripples, width, height);
+  if (!bounds) return;
 
-  for (let row = minRow; row <= maxRow; row++) {
+  const radiusDelta = preset.maxDotRadius - BASE_DOT_RADIUS;
+  for (let row = bounds.minRow; row <= bounds.maxRow; row++) {
     const gy = row * GRID_STEP + GRID_OFFSET;
-    const dy = gy - ripple.y;
-    for (let col = minCol; col <= maxCol; col++) {
+    for (let col = bounds.minCol; col <= bounds.maxCol; col++) {
       const gx = col * GRID_STEP + GRID_OFFSET;
-      const dx = gx - ripple.x;
-      const dist = Math.hypot(dx, dy);
-      const diff = dist - waveR;
-      const waveStrength = Math.exp(-(diff * diff) / twoBandSq);
-      const coreStrength = coreFade > 0 ? Math.exp(-(dist * dist) / coreSpreadSq) * coreFade : 0;
-      const intensity = Math.min(1, (waveStrength + coreStrength * 0.7) * fade);
+      const { intensity, fusion } = evaluateFusedWaveField(gx, gy, holds, ripples);
       if (intensity < 0.03) continue;
 
-      const dotRadius = BASE_DOT_RADIUS + (preset.maxDotRadius - BASE_DOT_RADIUS) * intensity;
-      const alpha = Math.min(0.95, preset.dotBoostAlpha * intensity);
+      const dotRadius = BASE_DOT_RADIUS + radiusDelta * intensity;
+      const alpha = Math.min(0.96, preset.dotBoostAlpha * intensity);
+      const r = Math.round(232 + 20 * fusion);
+      const g = Math.round(134 + 44 * fusion);
+      const b = Math.round(96 + 38 * fusion);
+
       ctx.beginPath();
       ctx.arc(gx, gy, dotRadius, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(232, 134, 96, ${alpha.toFixed(3)})`;
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
       ctx.fill();
     }
   }
-
-  if (preset.ringAlpha > 0 && waveR > 6) {
-    ctx.beginPath();
-    ctx.arc(ripple.x, ripple.y, waveR, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(217, 119, 87, ${(preset.ringAlpha * fade).toFixed(3)})`;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-
-  return true;
 }
 
 export function SciFiBackdrop({ subtle = false, variant, interactive = true }: SciFiBackdropProps) {
@@ -167,6 +318,7 @@ export function SciFiBackdrop({ subtle = false, variant, interactive = true }: S
     let cssHeight = 0;
     let dpr = 1;
     let rafId = 0;
+    const activeHolds = new Map<number, HoldSpec>();
     let ripples: RippleSpec[] = [];
 
     const syncCanvasSize = () => {
@@ -183,27 +335,61 @@ export function SciFiBackdrop({ subtle = false, variant, interactive = true }: S
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
-    syncCanvasSize();
-
-    const resizeObserver =
-      typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncCanvasSize) : null;
-    resizeObserver?.observe(host);
+    const ensureLoop = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
 
     const tick = (now: number) => {
       ctx.clearRect(0, 0, cssWidth, cssHeight);
-      const alive: RippleSpec[] = [];
+
+      const preparedHolds: PreparedHold[] = [];
+      for (const hold of activeHolds.values()) {
+        preparedHolds.push(prepareHold(hold, now, preset));
+      }
+
+      const aliveRipples: RippleSpec[] = [];
+      const preparedRipples: PreparedRipple[] = [];
       for (const ripple of ripples) {
-        if (drawSingleRipple(ctx, ripple, now, cssWidth, cssHeight, preset)) {
-          alive.push(ripple);
+        const prepared = prepareRipple(ripple, now, preset);
+        if (prepared) {
+          aliveRipples.push(ripple);
+          preparedRipples.push(prepared);
         }
       }
-      ripples = alive;
-      if (ripples.length > 0) {
+      ripples = aliveRipples;
+
+      if (preparedHolds.length > 0 || preparedRipples.length > 0) {
+        drawFusedDotMatrix(ctx, cssWidth, cssHeight, preparedHolds, preparedRipples, preset);
         rafId = window.requestAnimationFrame(tick);
       } else {
         rafId = 0;
       }
     };
+
+    const releaseHold = (hold: HoldSpec, now: number) => {
+      const heldMs = Math.max(0, now - hold.downAt);
+      const charge = Math.min(1, heldMs / HOLD_FULL_CHARGE_MS);
+      const startRadius = preset.holdRadius * (0.34 + 0.24 * easeOutCubic(charge));
+      if (ripples.length >= MAX_CONCURRENT_RIPPLES) {
+        ripples.shift();
+      }
+      ripples.push({
+        x: hold.x,
+        y: hold.y,
+        start: now,
+        startRadius,
+        charge,
+      });
+      ensureLoop();
+    };
+
+    syncCanvasSize();
+
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncCanvasSize) : null;
+    resizeObserver?.observe(host);
 
     const handlePointerDown = (event: PointerEvent) => {
       if (event.button !== 0 && event.pointerType === "mouse") return;
@@ -213,19 +399,62 @@ export function SciFiBackdrop({ subtle = false, variant, interactive = true }: S
       const y = event.clientY - rect.top;
       if (x < 0 || y < 0 || x > rect.width || y > rect.height) return;
 
-      if (ripples.length >= MAX_CONCURRENT_RIPPLES) {
-        ripples.shift();
+      activeHolds.set(event.pointerId, {
+        pointerId: event.pointerId,
+        x,
+        y,
+        downAt: performance.now(),
+      });
+      ensureLoop();
+    };
+
+    const handlePointerMove = (event: PointerEvent) => {
+      const existing = activeHolds.get(event.pointerId);
+      if (!existing) return;
+      const rect = host.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      existing.x = Math.min(rect.width, Math.max(0, event.clientX - rect.left));
+      existing.y = Math.min(rect.height, Math.max(0, event.clientY - rect.top));
+    };
+
+    const handlePointerRelease = (event: PointerEvent) => {
+      const existing = activeHolds.get(event.pointerId);
+      if (!existing) return;
+      activeHolds.delete(event.pointerId);
+      const rect = host.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        existing.x = Math.min(rect.width, Math.max(0, event.clientX - rect.left));
+        existing.y = Math.min(rect.height, Math.max(0, event.clientY - rect.top));
       }
-      ripples.push({ x, y, start: performance.now() });
-      if (!rafId) {
-        rafId = window.requestAnimationFrame(tick);
+      releaseHold(existing, performance.now());
+    };
+
+    const handleWindowBlur = () => {
+      if (activeHolds.size === 0) return;
+      const now = performance.now();
+      for (const hold of activeHolds.values()) {
+        releaseHold(hold, now);
       }
+      activeHolds.clear();
     };
 
     window.addEventListener("pointerdown", handlePointerDown, { passive: true, capture: true });
+    window.addEventListener("pointermove", handlePointerMove, { passive: true, capture: true });
+    window.addEventListener("pointerup", handlePointerRelease, { passive: true, capture: true });
+    window.addEventListener("pointercancel", handlePointerRelease, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener("dragstart", handleWindowBlur, { passive: true, capture: true });
+    window.addEventListener("blur", handleWindowBlur);
 
     return () => {
       window.removeEventListener("pointerdown", handlePointerDown, { capture: true });
+      window.removeEventListener("pointermove", handlePointerMove, { capture: true });
+      window.removeEventListener("pointerup", handlePointerRelease, { capture: true });
+      window.removeEventListener("pointercancel", handlePointerRelease, { capture: true });
+      window.removeEventListener("dragstart", handleWindowBlur, { capture: true });
+      window.removeEventListener("blur", handleWindowBlur);
       resizeObserver?.disconnect();
       if (rafId) {
         window.cancelAnimationFrame(rafId);

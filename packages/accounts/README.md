@@ -64,7 +64,9 @@ LMP token 有效 7 天，可重新登录续期。微信 code 仅用一次，摘�
 
 `node main.mjs show <用户ID>`、`node main.mjs plan <用户ID> pro 30`、`node main.mjs plan <用户ID> business 365`、`node main.mjs plan <用户ID> free`、`node main.mjs disable <用户ID>`、`node main.mjs enable <用户ID>`、`node main.mjs revoke <用户ID>`。会员设置以当前时间计算有效期。会员字段尚未接入支付或远控授权。设备归属检查和具体操作审批需单独实现。
 
-当前无支付、账号注销、手机号解密、找回流程或公网运营控制台。生产上线前需测试数据库备份恢复，并校准反向代理 IP 限流。会员等级本身不应授予客户端远控权限。
+当前无支付、手机号解密、找回流程或公网运营控制台。账号用户可在账号中心执行注销，邮件账号需再次输入注册邮箱并确认“注销账号”。服务会删除账号身份、登录会话、设备绑定、远控授权关联、版本投放记录和账号审计记录，并清除已使用邀请码所存邮箱。注销不可恢复，原邮箱可重新注册为全新账号。生产上线前需测试数据库备份恢复，并校准反向代理 IP 限流。会员等级本身不应授予客户端远控权限。
+
+`POST /v1/account/delete` 需要当前有效 Bearer 会话和 JSON 字段 `confirm: "注销账号"`。邮箱账号还需提供与当前身份匹配的 `email`。成功返回 `{"ok":true}`，原会话随即失效。
 
 ## 桌面登录管理
 
@@ -82,3 +84,22 @@ LMP token 有效 7 天，可重新登录续期。微信 code 仅用一次，摘�
 - **生产部署示例**：参见同目录 `web.caddy.example`（将 `packages/app/dist/` 部署到 `https://app.letmeplay.cn`，同源反代 `/v1/*` 与 `/updates/*` 至 `127.0.0.1:3103`，禁止暴露 `/internal/*`）。
 - **CORS 白名单**：`accounts.mjs` 已为 `/v1/*` 与 `/updates/*` 放行 `https://app.letmeplay.cn`、`https://letmeplay.cn`、`https://www.letmeplay.cn`、`http://localhost:*`、`http://127.0.0.1:*` 以及环境变量 `LMP_CORS_ORIGINS` 中配置的域名；`/internal/*` 永不下发 CORS 头。
 - **本地一键联调**：运行 `powershell -ExecutionPolicy Bypass -File scripts/web-cn.ps1`，在 `http://127.0.0.1:8088` 启动网页版，并自动将 `/lmp-api/*` 反代至 `https://api.letmeplay.cn:8446/*`。
+
+## 私有运营后台维护
+
+后台通过 SSH 隧道连接 `/run/lmp-ops/admin.sock`，浏览器地址为 `http://127.0.0.1:13114/`。后台按概览、用户设备、内测邀请、版本发布、操作日志与系统状态分栏。
+
+- 邀请码每批 1 至 100 个，有效期 1 至 365 天，备注最多 120 字。明文仅在生成响应中提供，服务仅保存摘要。每码限一个邮箱。
+- 日志按对象 ID、操作类型及北京时间范围查询，每页 30 条。翻页使用日志游标。
+- 近期上报按近 30 天的账号与平台组合统计。心跳活跃按近 90 秒统计，和有效登录状态分开显示。
+- 普通请求 30 秒超时，上传 30 分钟超时。连接中断时先刷新核对操作结果。刷新版本列表保留当前选择与表单，手动切换版本载入对应说明。
+
+### 数据库定时备份
+
+安装 `backup.py` 至 `/opt/lmp/ops/backup.py`，将 `lmp-accounts-backup.service`、`lmp-accounts-backup.timer` 安装至 `/etc/systemd/system/`。创建 `/opt/lmp/backups/accounts`，设置为 lmp 所有、权限 0700。执行 `systemctl daemon-reload` 和 `systemctl enable --now lmp-accounts-backup.timer`，首次执行 `systemctl start lmp-accounts-backup.service`。
+
+任务每日 UTC 03:20 触发，附加最多 5 分钟随机延迟，保留最近 14 份成功快照。使用 SQLite 在线备份接口，复制到独立临时数据库并执行完整性、外键和关键表读取检查。失败时保留已有快照和最近成功时间，后台显示异常，超过 36 小时未成功也视为异常。状态文件位于数据库同目录的 `backup-status.json`。
+
+备份保存在同一台服务器，跨服务器副本需另行配置。代码和安装包不包含在此数据库备份内。实际恢复需停止账号与后台服务并另存现库快照，使用选定备份恢复后核对账号、绑定和邀请码数据。
+
+验证命令为 `node --test packages/accounts/ops.test.mjs packages/accounts/beta.test.mjs packages/accounts/releases.test.mjs packages/accounts/test.mjs`、`node --test packages/accounts/ops.ui.test.mjs` 和 `python packages/accounts/backup.test.py`。浏览器测试默认使用本机 Edge，可通过 `LMP_TEST_BROWSER` 指定 Playwright channel。

@@ -70,7 +70,11 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { useSessionStore } from "@/stores/session-store";
 import { useVoiceOptional } from "@/contexts/voice-context";
 import { useToast } from "@/contexts/toast-context";
+import { router, type Href } from "expo-router";
 import { resolveVoiceUnavailableMessage } from "@/utils/server-info-capabilities";
+import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
+import { diagnoseVoiceIssue } from "@/voice/voice-guidance";
+import { showVoiceIssueToast } from "@/voice/voice-issue-toast";
 import {
   collectImageFilesFromClipboardData,
   filesToImageAttachments,
@@ -1007,6 +1011,7 @@ interface ToggleRealtimeVoiceContext {
   isAgentRunning: boolean;
   handleStopRealtimeVoice: () => Promise<unknown> | void;
   toast: { error: (msg: string) => void };
+  onVoiceError?: (message: string, mode: "dictation" | "voice") => void;
   interruptBeforeVoiceMessage: string;
   exitFullscreen: () => void;
 }
@@ -1029,7 +1034,11 @@ function toggleRealtimeVoiceImpl(ctx: ToggleRealtimeVoiceContext): void {
     console.error("[MessageInput] Failed to start realtime voice", error);
     const message = extractErrorMessage(error);
     if (message && message.trim().length > 0) {
-      ctx.toast.error(message);
+      if (ctx.onVoiceError) {
+        ctx.onVoiceError(message, "voice");
+      } else {
+        ctx.toast.error(message);
+      }
     }
   });
 }
@@ -1038,13 +1047,72 @@ interface StartDictationContext {
   dictationUnavailableMessage: string | null | undefined;
   canStartDictation: () => boolean;
   toast: { error: (msg: string) => void };
+  onVoiceError?: (message: string, mode: "dictation" | "voice") => void;
   startDictation: () => Promise<void>;
   exitFullscreen: () => void;
 }
 
+async function fetchLocalSpeechModelsQuietly(client: DaemonClient | null | undefined) {
+  if (!client?.isConnected) return [];
+  try {
+    return await client.listLocalSpeechModels();
+  } catch {
+    return [];
+  }
+}
+
+async function reportVoiceGuidanceImpl(params: {
+  message: string;
+  voiceKind: "dictation" | "voice";
+  voiceServerId: string | null | undefined;
+  client: DaemonClient | null | undefined;
+  toast: ReturnType<typeof useToast>;
+}): Promise<void> {
+  const { message, voiceKind, voiceServerId, client, toast } = params;
+  const openVoiceSettings = voiceServerId
+    ? () => {
+        router.push(buildSettingsHostSectionRoute(voiceServerId, "voice") as Href);
+      }
+    : undefined;
+
+  const retryDownload = client
+    ? (modelId: string) => {
+        void (async () => {
+          try {
+            await client.downloadLocalSpeechModel(modelId);
+            toast.show("已触发模型重新下载，可前往「语音引擎管理」查看实时进度。", {
+              variant: "info",
+              durationMs: 3600,
+            });
+          } catch (err: unknown) {
+            toast.error(`触发下载失败：${err instanceof Error ? err.message : String(err)}`);
+          }
+        })();
+      }
+    : undefined;
+
+  const models = await fetchLocalSpeechModelsQuietly(client);
+  const guidance = diagnoseVoiceIssue({
+    message,
+    models,
+    mode: voiceKind,
+    isConnected: client?.isConnected ?? false,
+  });
+  showVoiceIssueToast({
+    toast,
+    guidance,
+    onOpenVoiceSettings: openVoiceSettings,
+    onRetryDownload: retryDownload,
+  });
+}
+
 async function startDictationIfAvailableImpl(ctx: StartDictationContext): Promise<void> {
   if (ctx.dictationUnavailableMessage) {
-    ctx.toast.error(ctx.dictationUnavailableMessage);
+    if (ctx.onVoiceError) {
+      ctx.onVoiceError(ctx.dictationUnavailableMessage, "dictation");
+    } else {
+      ctx.toast.error(ctx.dictationUnavailableMessage);
+    }
     return;
   }
   if (!ctx.canStartDictation()) {
@@ -1640,12 +1708,25 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       [replaceText, onSubmit, onQueue, attachments, cwd, isAgentRunning, defaultSendBehavior],
     );
 
+    const reportVoiceGuidance = useCallback(
+      (message: string, voiceKind: "dictation" | "voice") => {
+        void reportVoiceGuidanceImpl({
+          message,
+          voiceKind,
+          voiceServerId,
+          client,
+          toast,
+        });
+      },
+      [client, toast, voiceServerId],
+    );
+
     const handleDictationError = useCallback(
       (error: Error) => {
         console.error("[MessageInput] Dictation error:", error);
-        toast.error(error.message);
+        reportVoiceGuidance(error.message, "dictation");
       },
-      [toast],
+      [reportVoiceGuidance],
     );
 
     const dictationUnavailableMessage = resolveVoiceUnavailableMessage({
@@ -1730,6 +1811,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         dictationUnavailableMessage,
         canStartDictation,
         toast,
+        onVoiceError: reportVoiceGuidance,
         startDictation,
         exitFullscreen,
       });
@@ -1737,6 +1819,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       canStartDictation,
       clearDictationStartError,
       dictationUnavailableMessage,
+      reportVoiceGuidance,
       startDictation,
       toast,
       exitFullscreen,
@@ -1810,6 +1893,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         isAgentRunning,
         handleStopRealtimeVoice,
         toast,
+        onVoiceError: reportVoiceGuidance,
         interruptBeforeVoiceMessage: t("composer.voice.interruptBeforeVoice"),
         exitFullscreen,
       });
@@ -1819,6 +1903,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       exitFullscreen,
       isAgentRunning,
       isConnected,
+      reportVoiceGuidance,
       t,
       toast,
       voice,

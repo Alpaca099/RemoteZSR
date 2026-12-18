@@ -1,12 +1,27 @@
 import {createHash,randomUUID} from "node:crypto";
 import {join,dirname} from "node:path";
-import {mkdirSync,createReadStream,createWriteStream,unlinkSync,statSync} from "node:fs";
+import {readFileSync,openSync,readSync,closeSync,mkdirSync,createReadStream,createWriteStream,unlinkSync,statSync} from "node:fs";
 import {pipeline} from "node:stream/promises";
 const hash=s=>createHash("sha256").update(s).digest("hex");
 const valid=v=>typeof v==="string"&&/^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.test(v);
 const number=v=>v.split(".").reduce((n,x)=>1000*n+Number(x),0);
 function check(ok,status=400){if(!ok)throw Object.assign(Error("release"),{status})}
+function digestFile(file) {
+  const fd=openSync(file,"r"),buffer=Buffer.allocUnsafe(1024*1024),digest=createHash("sha256");
+  try {
+    let count;
+    while ((count=readSync(fd,buffer,0,buffer.length,null))) digest.update(buffer.subarray(0,count));
+    return digest.digest("hex");
+  } finally {closeSync(fd)}
+}
 export function releases(db,path){
+ function approved(name,sha) {
+   // Provision independently from uploads, under the service administrator's control.
+   let pins;
+   try {pins=JSON.parse(readFileSync(join(dirname(path),"trusted-releases.json"),"utf8"))}
+   catch {check(false,503)}
+   check(pins[name]===sha);
+ }
  const dir=join(dirname(path),"releases");
  db.exec(`CREATE TABLE IF NOT EXISTS releases(id TEXT PRIMARY KEY,platform TEXT,version TEXT,name TEXT UNIQUE,bytes INTEGER,sha256 TEXT,sha512 TEXT,notes TEXT DEFAULT '',published INTEGER DEFAULT 0,rollout INTEGER DEFAULT 100,target TEXT DEFAULT '',recipient TEXT DEFAULT '',mandatory INTEGER DEFAULT 0,downloads INTEGER DEFAULT 0);
  CREATE TABLE IF NOT EXISTS release_targets(release TEXT,uid TEXT,completed INTEGER DEFAULT 0,PRIMARY KEY(release,uid));
@@ -81,6 +96,7 @@ export function releases(db,path){
      check(statSync(file).size===bytes&&magic.toString("hex").startsWith(platform==="windows"?"4d5a":"504b0304"));
      const sha256=h.digest("hex");
      check(sha256===req.headers["x-sha256"]);
+     approved(name,sha256);
      run("INSERT INTO releases(id,platform,version,name,bytes,sha256,sha512) VALUES(?,?,?,?,?,?,?)",id,platform,version,name,bytes,sha256,s.digest("base64"));
      return {id,sha256};
    }catch(e){try{unlinkSync(file)}catch{}throw e}
@@ -104,7 +120,8 @@ export function releases(db,path){
          }
        }
        check(!all("SELECT version FROM releases WHERE platform=? AND published>0",row.platform).some(r=>number(r.version)>number(row.version)),409);
-       check(statSync(join(dir,id)).size===row.bytes);
+       approved(row.name,row.sha256);
+       check(statSync(join(dir,id)).size===row.bytes && digestFile(join(dir,id))===row.sha256);
        run("UPDATE releases SET notes=?,published=?,rollout=?,target=?,recipient=?,mandatory=? WHERE id=?",notes.trim(),Date.now(),rollout,email?hash("lmp-release:"+email):"",recipient,Number(mandatory),id);
      }else{
        check(action==="withdrawRelease"&&row.published);

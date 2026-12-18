@@ -1,0 +1,14 @@
+[Unit]
+Description=LMP account database backup and restore verification
+After=lmp-accounts.service
+[Service]
+Type=oneshot
+User=lmp
+Group=lmp
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/lmp/ops/backup.py /opt/lmp/data/accounts/accounts.sqlite /opt/lmp/backups/accounts --retain 14
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/lmp/data/accounts /opt/lmp/backups/accounts

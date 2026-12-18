@@ -4,7 +4,10 @@
     name="viewport"
     content="width=device-width, initial-scale=1"
   /><title>LMP · 邮箱登录</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'"
+  />
   <style>
     * {
       box-sizing: border-box;
@@ -15,10 +18,14 @@
       display: grid;
       place-items: center;
       background:
-        radial-gradient(circle at 18% 15%, rgba(217, 119, 87, 0.14), transparent 48%),
-        #181615;
+        radial-gradient(circle at 18% 15%, rgba(217, 119, 87, 0.14), transparent 48%), #181615;
       color: #f4efea;
-      font: 15px/1.6 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font:
+        15px/1.6 system-ui,
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
     }
     main {
       width: min(92vw, 440px);
@@ -75,7 +82,9 @@
       font-weight: 650;
       cursor: pointer;
       border: 0;
-      transition: background 0.15s ease, opacity 0.15s ease;
+      transition:
+        background 0.15s ease,
+        opacity 0.15s ease;
     }
     button:hover:not(:disabled) {
       background: #e38a6b;
@@ -153,14 +162,21 @@
     </section>
     <section id="panel" hidden>
       <h1>绑定设备</h1>
-      <p>每个账号限一台电脑和一部手机。请在客户端绑定当前设备后进入工作区，换机前请先解绑原设备。</p>
+      <p>
+        每个账号限一台电脑和一部手机。请在客户端绑定当前设备后进入工作区，换机前请先解绑原设备。
+      </p>
       <label id="bindName">本机名称<input id="machine" maxlength="40" value="我的电脑" /></label>
       <button id="bind">绑定此设备</button>
       <div id="bindings"></div>
       <h1>我的登录设备</h1>
       <p id="plan"></p>
       <div id="devices"></div>
-      <button id="sharing" hidden>允许同账号控制</button><button id="refresh">刷新列表</button><button class="light" id="logout">退出本机</button>
+      <button id="sharing" hidden>允许同账号控制</button><button id="refresh">刷新列表</button
+      ><button class="light" id="logout">退出本机</button
+      ><button class="light" id="logoutAll">退出所有设备</button>
+      <h1>账号管理</h1>
+      <p>注销后将删除账号、登录会话和设备绑定，操作无法撤销。</p>
+      <button class="light" id="deleteAccount">注销账号</button>
     </section>
     <p role="status" id="msg"></p>
     <footer>请勿向他人透露验证码。登录不会开启远程控制。</footer>

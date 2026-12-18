@@ -406,11 +406,14 @@ export function createSpeechService(
       providers,
       dictationSttService,
     });
+    const effectiveDownloadInProgress =
+      backgroundDownloadInProgress ||
+      (modelLibrary?.isDownloadingAny(missingLocalModelIds) ?? false);
     const voiceFeature = buildVoiceFeatureReadiness({
       realtimeVoice,
       dictation,
       missingLocalModelIds,
-      backgroundDownloadInProgress,
+      backgroundDownloadInProgress: effectiveDownloadInProgress,
       backgroundDownloadError,
     });
     return {
@@ -418,7 +421,7 @@ export function createSpeechService(
       requiredLocalModelIds: localModelConfig?.defaultModelIds ?? [],
       missingLocalModelIds: [...missingLocalModelIds],
       download: {
-        inProgress: backgroundDownloadInProgress,
+        inProgress: effectiveDownloadInProgress,
         error: backgroundDownloadError,
       },
       realtimeVoice: {
@@ -688,10 +691,19 @@ export function createSpeechService(
   };
 
   const downloadLocalModel = (modelId: LocalSpeechModelId): void => {
-    void requireModelLibrary()
-      .download(modelId)
+    const library = requireModelLibrary();
+    if (missingLocalModelIds.includes(modelId)) {
+      backgroundDownloadError = null;
+    }
+    const downloadPromise = library.download(modelId);
+    publishReadinessIfChanged();
+    void downloadPromise
       .then(() => runMonitorTick())
       .catch((error) => {
+        if (missingLocalModelIds.includes(modelId)) {
+          backgroundDownloadError = error instanceof Error ? error.message : String(error);
+        }
+        publishReadinessIfChanged();
         logger.warn({ err: error, modelId }, "Local speech model download failed");
       });
   };
@@ -740,7 +752,7 @@ export function createSpeechService(
   return {
     resolveTurnDetection: () => turnDetectionService,
     resolveStt: () => sttService,
-    resolveSttLanguage: () => speechConfig?.sttLanguages?.voice ?? "en",
+    resolveSttLanguage: () => speechConfig?.sttLanguages?.voice ?? "zh",
     resolveTts: () => ttsService,
     resolveDictationStt: () => dictationSttService,
     resolveDictationSttLanguage: () => speechConfig?.sttLanguages?.dictation,

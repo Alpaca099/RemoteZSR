@@ -1,6 +1,8 @@
 import { useHardwareKeyboardPresent } from "@/keyboard";
 import { getDesktopLmpAuthBridge } from "@/lmp-account/desktop-bridge";
 import { AccountGate } from "@/lmp-account/gate";
+import { LmpLoginStatusBanner } from "@/components/lmp-login-status-banner";
+import { DafeiyuFloatingHost } from "@/lmp-secretary/dafeiyu-floating-host";
 import { LaunchScreen, useNativeSplashLaunchCommit } from "@/native-splash";
 import {
   WindowLayoutActionsHost,
@@ -990,6 +992,8 @@ function SignedInApp() {
         <RootProviders>
           <RuntimeProviders>
             <AppShell />
+            <DafeiyuFloatingHost />
+            <LmpLoginStatusBanner />
           </RuntimeProviders>
         </RootProviders>
       </AddHostProvider>

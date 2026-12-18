@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  Button,
+  View,
   AppState,
   DeviceEventEmitter,
   Linking,
@@ -269,30 +271,17 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
       return;
     }
     let mounted = true;
-    void bridge
-      .getState()
+    const timer = setTimeout(() => {
+      if (mounted) setError("账号服务响应超时");
+    }, 15000);
+    void bridge.getState()
       .then((initial) => {
-        if (mounted) setState(initial);
-        return;
+        if (mounted) setState(previous => previous ?? initial);
       })
       .catch(() => {
-        if (mounted) {
-          setState({
-            enabled: false,
-            signedIn: false,
-            email: "",
-            uid: "",
-            bound: false,
-            sharing: false,
-            deviceLabel: "",
-            serverId: "",
-            relayEndpoint: resolveAccountRelayEndpoint(),
-            devices: [],
-            lastPublishedAt: null,
-            lastError: "",
-          });
-        }
-      });
+        if (mounted) setError("账号服务暂时不可用");
+      })
+      .finally(() => clearTimeout(timer));
     const unsubscribe = bridge.onStateChange((next) => {
       if (!mounted) return;
       setState(next);
@@ -300,6 +289,7 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
     });
     return () => {
       mounted = false;
+      clearTimeout(timer);
       unsubscribe();
     };
   }, [bridge]);
@@ -522,6 +512,11 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
   );
 
   if (!state) {
+    if (error) return (
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+        <Button title={error + "，点击重新加载"} onPress={() => window.location.reload()} />
+      </View>
+    );
     return <SciFiLoadingScreen label="正在初始化账号环境…" />;
   }
 
@@ -737,21 +732,29 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
     async function verifySavedSession(saved: Session) {
       try {
         const user = await api.me(saved.token);
+        if (cancelled) return;
         if (user.id === saved.uid) {
           await refresh(saved);
         } else {
           await clear();
         }
       } catch (e) {
-        if (e instanceof AccountError && e.status === 401) {
+        if (!cancelled && e instanceof AccountError && e.status === 401) {
           await clear();
         }
       }
     }
 
+    let cancelled = false;
+    const watchdog = setTimeout(() => {
+      cancelled = true;
+      setRestoring(false);
+      setError("登录恢复超时，请重新打开应用或登录。");
+    }, 18000);
     async function restore() {
       try {
         const raw = await getAccountStorageItem(SESSION_KEY);
+        if (cancelled) return;
         if (!raw) return;
         const saved = JSON.parse(raw) as Session;
         if (!(saved.expiresAt > Date.now() && saved.token && saved.uid)) {
@@ -759,15 +762,20 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
           return;
         }
         const localBindRaw = await getAccountStorageItem("lmp.bind." + saved.uid);
+        if (cancelled) return;
+        clearTimeout(watchdog);
         resetSessionState(saved, Boolean(localBindRaw));
         await verifySavedSession(saved);
       } catch {
-        await clear();
+        if (!cancelled) setError("读取登录信息失败，请重试或重新登录。");
       } finally {
-        setRestoring(false);
+        clearTimeout(watchdog);
+        if (!cancelled) setRestoring(false);
       }
     }
     void restore();
+    const online = () => { nextProbe.current = 0; };
+    if (isWeb && typeof window !== "undefined") window.addEventListener("online", online);
 
     const sub = AppState.addEventListener("change", (v) => {
       if (v === "active") nextProbe.current = 0;
@@ -785,6 +793,9 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
     }
 
     return () => {
+      cancelled = true;
+      clearTimeout(watchdog);
+      if (isWeb && typeof window !== "undefined") window.removeEventListener("online", online);
       sub.remove();
       if (isWeb && typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", handleVisibility);
@@ -964,7 +975,7 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
         if (Date.now() - lostSince.current < 4000) return;
       }
       if (Date.now() < nextProbe.current) return;
-      nextProbe.current = Date.now() + Math.min(60000, 15000 * 2 ** Math.min(2, failures++));
+      nextProbe.current = Date.now() + Math.min(60000, (3000 + Math.random() * 750) * 2 ** Math.min(5, failures++));
       const epoch = ++probeEpoch.current;
       const stillDisconnected = () => {
         if (

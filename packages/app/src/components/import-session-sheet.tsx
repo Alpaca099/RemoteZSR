@@ -410,6 +410,12 @@ function BusySession({
   onRetry: () => void;
   disabled: boolean;
 }) {
+  const [since] = useState(Date.now);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const tick = setInterval(() => setElapsed(Math.floor((Date.now() - since) / 1000)), 1000);
+    return () => clearInterval(tick);
+  }, [since]);
   const [helpOpen, setHelpOpen] = useState(false);
   const first = entry.firstPromptPreview?.trim();
   const last = entry.lastPromptPreview?.trim();
@@ -421,8 +427,9 @@ function BusySession({
         {getSessionTitle(entry)}
       </Text>
       <Text accessibilityRole="alert" style={styles.errorText}>
-        上次导入时会话被占用
+        会话服务报告当前不可写，客户端暂时无法确认占用进程
       </Text>
+      <Text style={styles.rowPreview}>导入时未取得会话写入权 · 已等待 {elapsed} 秒</Text>
       <Text style={styles.rowPreview}>
         会话来源 · {entry.providerLabel || entry.providerId}（无法确认占用进程）{"\n"}
         即使任务已完成、窗口已关闭，后台仍可能继续占用这条会话。
@@ -697,7 +704,7 @@ export function ImportSessionSheet({
     gcTime: 0,
     staleTime: 0,
     retry: false,
-    refetchInterval: () => waitingForWriter.current ? 3000 : 10000,
+    refetchInterval: () => waitingForWriter.current ? 2500 : 10000,
     queryFn: async ({ signal }) => {
       const agents: ImportedAgent[] = [];
       if (!client?.fetchAgents) return agents;
@@ -919,7 +926,16 @@ export function ImportSessionSheet({
   useEffect(() => {
     waitingForWriter.current = !!busyKey && visible;
     if (visible && busyKey && !newWorkspace && client?.fetchAgents && serverId) {
-      void refreshManaged({ cancelRefetch: false });
+      const poll = () => {
+        if (!AppState.currentState || AppState.currentState === "active") {
+          void refreshManaged({ cancelRefetch: false });
+        }
+      };
+      poll();
+      const subscription = AppState.addEventListener("change", status => {
+        if (status === "active") poll();
+      });
+      return () => subscription.remove();
     }
   }, [visible, busyKey, newWorkspace, client, serverId, refreshManaged]);
   const alreadyManaged = !!busyKey && direct.has(busyKey);
