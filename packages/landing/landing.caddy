@@ -24,7 +24,7 @@ letmeplay.cn {
     }
     @release {
         method GET HEAD
-        path /updates/windows/* /updates/android/*
+        path /updates/windows/* /updates/windows-arm64/* /updates/android/*
     }
     handle @release {
         reverse_proxy 127.0.0.1:3103 {

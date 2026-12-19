@@ -9,6 +9,7 @@ const fs = require("node:fs"),
 module.exports = (config) => {
   if (config.android?.package !== "com.letmeplay.app") return config;
   config = AndroidConfig.Permissions.withPermissions(config, [
+    "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.REQUEST_INSTALL_PACKAGES",
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_DATA_SYNC",

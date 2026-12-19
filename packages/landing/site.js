@@ -229,8 +229,23 @@ function expectedReleaseName(platform, version) {
 function resolvesReleaseFile(files, path) {
   const url = files?.[0]?.url;
   if (url === path) return path;
-  if (typeof url === "string" && url.startsWith("https://") && url.endsWith("/" + path)) return url;
-  return null;
+  if (typeof url !== "string") return null;
+  try {
+    const parsed = new URL(url);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash
+    )
+      return null;
+    const segments = parsed.pathname.split("/");
+    if (segments[segments.length - 1] !== path) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
 }
 function isValidRelease({ version, path, files, sha256 }, expected) {
   const size = files?.[0]?.size;

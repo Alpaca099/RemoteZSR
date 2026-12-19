@@ -28,6 +28,9 @@ export function operations(path, port = 3114) {
     updated INTEGER NOT NULL,
     expires INTEGER NOT NULL DEFAULT 0
   )`);
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_announcements_public ON announcements(published,expires,pinned,updated)",
+  );
   const auditTypes = new Set([
     "disable",
     "enable",

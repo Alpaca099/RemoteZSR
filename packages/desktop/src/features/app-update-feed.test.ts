@@ -301,3 +301,22 @@ it("uses the Windows ARM64 LMP distribution for arm64", () => {
   });
   expect(updater.allowDowngrade).toBe(false);
 });
+
+it("uses the Nightly release feed for Windows instead of the stable feed", () => {
+  let feed: unknown;
+  const updater = {
+    allowPrerelease: true,
+    allowDowngrade: true,
+    channel: null,
+    setFeedURL: (value: unknown) => {
+      feed = value;
+    },
+  };
+  configureAppUpdateFeed(updater, "nightly", "win32", "x64");
+  expect(feed).toEqual({
+    provider: "generic",
+    url: `https://github.com/Alpaca099/RemoteZSR/releases/download/${NIGHTLY_RELEASE_TAG}`,
+  });
+  expect(updater.channel).toBe("nightly");
+  expect(updater.allowDowngrade).toBe(false);
+});

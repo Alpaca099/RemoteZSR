@@ -26,6 +26,15 @@ function resolveAppUpdateFeed(
   platform: NodeJS.Platform,
   arch: string,
 ): AppUpdateFeed {
+  if (releaseChannel === "nightly") {
+    return {
+      provider: {
+        provider: "generic",
+        url: `https://github.com/${REPOSITORY.owner}/${REPOSITORY.repo}/releases/download/${NIGHTLY_RELEASE_TAG}`,
+      },
+      channel: "nightly",
+    };
+  }
   if (platform === "win32") {
     const windowsFeed = arch === "arm64" ? "windows-arm64" : "windows";
     return {
@@ -34,15 +43,6 @@ function resolveAppUpdateFeed(
         url: `https://api.letmeplay.cn:8446/updates/${windowsFeed}/`,
       },
       channel: "latest",
-    };
-  }
-  if (releaseChannel === "nightly") {
-    return {
-      provider: {
-        provider: "generic",
-        url: `https://github.com/${REPOSITORY.owner}/${REPOSITORY.repo}/releases/download/${NIGHTLY_RELEASE_TAG}`,
-      },
-      channel: "nightly",
     };
   }
   return {

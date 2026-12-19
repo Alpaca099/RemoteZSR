@@ -1148,12 +1148,14 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
       updateAvailableVersion: androidUpdate.release?.version ?? null,
       updateAutoCheck: androidUpdate.autoCheck,
       updateWifiOnly: androidUpdate.wifiOnly,
-      setUpdateAutoCheck: isAndroid ? androidUpdate.setAutoCheck : undefined,
-      setUpdateWifiOnly: isAndroid ? androidUpdate.setWifiOnly : undefined,
+      setUpdateAutoCheck:
+        isAndroid && androidUpdate.supported ? androidUpdate.setAutoCheck : undefined,
+      setUpdateWifiOnly:
+        isAndroid && androidUpdate.supported ? androidUpdate.setWifiOnly : undefined,
       selectComputer,
       disconnectComputer,
       diagnose,
-      checkUpdate: isAndroid ? handleCheckUpdate : undefined,
+      checkUpdate: isAndroid && androidUpdate.supported ? handleCheckUpdate : undefined,
       requestNotifications:
         isAndroid && Number(Platform.Version) >= 33 ? handleRequestNotifications : undefined,
       setUnbindPin: setPin,
@@ -1194,7 +1196,8 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
     ],
   );
 
-  const updateSheet = isAndroid ? <AndroidUpdateSheet update={androidUpdate} /> : null;
+  const updateSheet =
+    isAndroid && androidUpdate.supported ? <AndroidUpdateSheet update={androidUpdate} /> : null;
 
   if (restoring) {
     return (

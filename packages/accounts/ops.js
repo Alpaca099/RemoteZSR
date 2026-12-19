@@ -364,7 +364,7 @@ listen(el("issue"), "click", async () => {
     el("invitation").textContent = codes
       .map(
         ({ code }) =>
-          "欢迎参加 LMP 内测！请在 https://api.letmeplay.cn:8446/beta 用邮箱兑换邀请码 " +
+          "欢迎参加 LMP 内测！请在 https://letmeplay.cn:8446/ 用邮箱兑换邀请码 " +
           code +
           " ，并在 " +
           date(expiresAt) +
@@ -600,18 +600,18 @@ const announcementLevels = { info: "普通", warning: "提醒", important: "重�
 let editingAnnouncementId = "";
 function localDateTime(ms) {
   if (!ms) return "";
-  const d = new Date(ms);
+  const d = new Date(ms + 8 * 3600000);
   const pad = (n) => String(n).padStart(2, "0");
   return (
-    d.getFullYear() +
+    d.getUTCFullYear() +
     "-" +
-    pad(d.getMonth() + 1) +
+    pad(d.getUTCMonth() + 1) +
     "-" +
-    pad(d.getDate()) +
+    pad(d.getUTCDate()) +
     "T" +
-    pad(d.getHours()) +
+    pad(d.getUTCHours()) +
     ":" +
-    pad(d.getMinutes())
+    pad(d.getUTCMinutes())
   );
 }
 function resetAnnouncementForm() {
@@ -677,7 +677,7 @@ listen(el("saveAnnouncement"), "click", () =>
       return;
     }
     const expiresValue = el("annExpires").value;
-    const expires = expiresValue ? new Date(expiresValue).getTime() : 0;
+    const expires = expiresValue ? new Date(expiresValue + ":00+08:00").getTime() : 0;
     if (!Number.isSafeInteger(expires) || expires < 0) {
       el("announcementStatus").textContent = "过期时间格式不正确";
       return;

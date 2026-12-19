@@ -46,7 +46,25 @@ export function releases(db, path) {
     check(pins[name] === sha);
   }
   const dir = join(dirname(path), "releases");
-  const cdnBase = (process.env.LMP_CDN_BASE ?? "").trim().replace(/\/+$/, "");
+  const rawCdnBase = (process.env.LMP_CDN_BASE ?? "").trim();
+  let cdnBase = "";
+  if (rawCdnBase) {
+    let parsed;
+    try {
+      parsed = new URL(rawCdnBase);
+    } catch {
+      throw Error("LMP_CDN_BASE must be an https URL");
+    }
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash
+    )
+      throw Error("LMP_CDN_BASE must be an https URL without credentials, query or fragment");
+    cdnBase = rawCdnBase.replace(/\/+$/, "");
+  }
   db.exec(`CREATE TABLE IF NOT EXISTS releases(id TEXT PRIMARY KEY,platform TEXT,version TEXT,name TEXT UNIQUE,bytes INTEGER,sha256 TEXT,sha512 TEXT,notes TEXT DEFAULT '',published INTEGER DEFAULT 0,rollout INTEGER DEFAULT 100,target TEXT DEFAULT '',recipient TEXT DEFAULT '',mandatory INTEGER DEFAULT 0,downloads INTEGER DEFAULT 0);
  CREATE TABLE IF NOT EXISTS release_targets(release TEXT,uid TEXT,completed INTEGER DEFAULT 0,PRIMARY KEY(release,uid));
  CREATE TABLE IF NOT EXISTS app_versions(uid TEXT,platform TEXT,version TEXT,seen INTEGER,previous TEXT,PRIMARY KEY(uid,platform));`);
@@ -150,6 +168,7 @@ export function releases(db, path) {
       isAndroid(platform) ? "application/vnd.android.package-archive" : "application/octet-stream",
     );
     res.setHeader("Content-Disposition", 'attachment; filename="' + r.name + '"');
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("Content-Length", endByte - start + 1);
     if (req.method === "HEAD") return res.end();
     if (!req.headers.range)
@@ -227,6 +246,11 @@ export function releases(db, path) {
       };
     const row = one("SELECT * FROM releases WHERE id=?", id);
     check(row);
+    if (action === "publishRelease")
+      check(
+        statSync(join(dir, row.id)).size === row.bytes &&
+          digestFile(join(dir, row.id)) === row.sha256,
+      );
     db.exec("BEGIN IMMEDIATE");
     try {
       if (action === "publishRelease") {
@@ -266,9 +290,6 @@ export function releases(db, path) {
           409,
         );
         approved(row.name, row.sha256);
-        check(
-          statSync(join(dir, id)).size === row.bytes && digestFile(join(dir, id)) === row.sha256,
-        );
         run(
           "UPDATE releases SET notes=?,published=?,rollout=?,target=?,recipient=?,mandatory=? WHERE id=?",
           notes.trim(),

@@ -219,14 +219,14 @@ export function accounts(
     const email = normalizedEmail(data);
     if (!sendMail) fail(503, "mail_unconfigured");
     const key = purpose || digest(email);
-    if (betaOnly && !purpose && !get("SELECT id FROM users WHERE name=?", "mail:" + key))
-      invitation(key);
     const time = now();
     for (const [id, c] of mailChallenges)
       if (!c.sending && c.expiry <= time && c.retry <= time) mailChallenges.delete(id);
     const entry = mailChallenges.get(key);
     if (send) {
       limit("send:" + ip, 10);
+      if (betaOnly && !purpose && !get("SELECT id FROM users WHERE name=?", "mail:" + key))
+        invitation(key);
       if (entry && (entry.sending || time < entry.retry)) fail(429, "cooldown");
       if (mailChallenges.size >= 1000) fail(429, "busy");
       const bucket = String(Math.floor(time / day));
@@ -237,6 +237,16 @@ export function accounts(
         bucket,
       );
       if (!used.changes) fail(429, "quota");
+      run(
+        "CREATE TABLE IF NOT EXISTS mail_email_usage(day TEXT,email TEXT,count INTEGER NOT NULL,PRIMARY KEY(day,email))",
+      );
+      run("DELETE FROM mail_email_usage WHERE day < ?", String(Number(bucket) - 2));
+      const emailUsed = run(
+        "INSERT INTO mail_email_usage VALUES(?,?,1) ON CONFLICT(day,email) DO UPDATE SET count=count+1 WHERE count<5",
+        bucket,
+        email,
+      );
+      if (!emailUsed.changes) fail(429, "cooldown");
       const code = String(randomInt(100000, 1000000));
       const record = entry || { expiry: 0, left: 0 };
       record.sending = true;
@@ -299,6 +309,10 @@ export function accounts(
     }
     if (route === "GET /v1/announcements") {
       try {
+        const ip =
+          (req.socket.remoteAddress === "127.0.0.1" && req.headers["x-lmp-client"]) ||
+          req.socket.remoteAddress;
+        limit("ann:" + ip, 120);
         return {
           announcements: db
             .prepare(
@@ -975,6 +989,7 @@ export function accounts(
           res.statusCode = 204;
           return res.end();
         }
+        res.setHeader("Cache-Control", "public, max-age=15");
       }
       const corsEligible = urlPath.startsWith("/v1/") || urlPath.startsWith("/updates/");
       const corsOrigin = corsEligible ? resolveCorsOrigin(req.headers.origin) : null;

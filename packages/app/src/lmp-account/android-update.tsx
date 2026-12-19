@@ -6,6 +6,7 @@ import {
   DeviceEventEmitter,
   Modal,
   NativeModules,
+  PermissionsAndroid,
   Platform,
   ScrollView,
   StyleSheet,
@@ -50,6 +51,7 @@ interface UpdateFeedRelease {
 }
 
 export interface AndroidUpdateState {
+  supported: boolean;
   currentVersion: string;
   phase: AndroidUpdatePhase;
   progress: number | null;
@@ -78,8 +80,27 @@ function resolveUpdateDownloadUrl(release: UpdateFeedRelease, version: string): 
   return ANDROID_FALLBACK_BASE + "LMP-Beta-" + version + "-arm64.apk";
 }
 
+function parseUpdateRelease(raw: UpdateFeedRelease): { version: string; sha256: string } | null {
+  const version = String(raw.version ?? "").replace(/^v/, "");
+  if (!/^\d+\.\d+\.\d+$/.test(version) || raw.prerelease || raw.draft) return null;
+  if (!raw.sha256 || !/^[a-f0-9]{64}$/.test(raw.sha256)) return null;
+  return { version, sha256: raw.sha256 };
+}
+
+async function fetchUpdateFeed(email: string, signal: AbortSignal): Promise<UpdateFeedRelease> {
+  const audience = email ? await sha256Hex("lmp-release:" + email.trim().toLowerCase()) : "";
+  const response = await fetch(UPDATE_FEED_URL, {
+    signal,
+    headers: { "X-Lmp-Audience": audience },
+  });
+  if (!response.ok) throw new Error();
+  return (await response.json()) as UpdateFeedRelease;
+}
+
 export function useAndroidUpdate(email?: string): AndroidUpdateState {
-  const enabled = Platform.OS === "android";
+  const supported =
+    Platform.OS === "android" && typeof NativeModules.LmpUpdater?.install === "function";
+  const enabled = supported;
   const [release, setRelease] = useState<AndroidUpdateRelease | null>(null);
   const [visible, setVisible] = useState(false);
   const [phase, setPhase] = useState<AndroidUpdatePhase>("idle");
@@ -90,10 +111,25 @@ export function useAndroidUpdate(email?: string): AndroidUpdateState {
   const [settingsReady, setSettingsReady] = useState(false);
   const checkingRef = useRef(false);
   const phaseRef = useRef<AndroidUpdatePhase>("idle");
+  const abortRef = useRef<AbortController | null>(null);
+  const generationRef = useRef(0);
 
   useEffect(() => {
     phaseRef.current = phase;
   }, [phase]);
+
+  useEffect(() => {
+    generationRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    checkingRef.current = false;
+    phaseRef.current = "idle";
+    setRelease(null);
+    setVisible(false);
+    setPhase("idle");
+    setProgress(null);
+    setError("");
+  }, [email]);
 
   useEffect(() => {
     if (!enabled) {
@@ -146,39 +182,40 @@ export function useAndroidUpdate(email?: string): AndroidUpdateState {
         return;
       }
       checkingRef.current = true;
+      const generation = generationRef.current;
       const controller = new AbortController();
+      abortRef.current = controller;
       const timer = setTimeout(() => controller.abort(), 12000);
       try {
-        const audience = email ? await sha256Hex("lmp-release:" + email.trim().toLowerCase()) : "";
-        const response = await fetch(UPDATE_FEED_URL, {
-          signal: controller.signal,
-          headers: { "X-Lmp-Audience": audience },
-        });
-        if (!response.ok) throw new Error();
-        const raw = (await response.json()) as UpdateFeedRelease;
-        const version = String(raw.version ?? "").replace(/^v/, "");
-        if (!/^\d+\.\d+\.\d+$/.test(version) || raw.prerelease || raw.draft) throw new Error();
-        if (!isNewerVersion(version)) {
+        const raw = await fetchUpdateFeed(email ?? "", controller.signal);
+        if (generation !== generationRef.current) return;
+        const parsed = parseUpdateRelease(raw);
+        if (!parsed) throw new Error();
+        if (!isNewerVersion(parsed.version)) {
           if (manual) Alert.alert("已是最新版本", "当前版本 " + CURRENT_APP_VERSION);
           return;
         }
-        if (!raw.sha256 || !/^[a-f0-9]{64}$/.test(raw.sha256)) throw new Error();
         setRelease({
-          version,
-          sha256: raw.sha256,
+          version: parsed.version,
+          sha256: parsed.sha256,
           notes: raw.releaseNotes ?? "",
           required: Boolean(raw.required),
-          url: resolveUpdateDownloadUrl(raw, version),
+          url: resolveUpdateDownloadUrl(raw, parsed.version),
         });
         setError("");
         setProgress(null);
         setPhase("available");
         setVisible(true);
       } catch {
-        if (manual) Alert.alert("暂时无法获取更新信息", "请稍后重试");
+        if (manual && generation === generationRef.current) {
+          Alert.alert("暂时无法获取更新信息", "请稍后重试");
+        }
       } finally {
         clearTimeout(timer);
-        checkingRef.current = false;
+        if (generation === generationRef.current) {
+          checkingRef.current = false;
+          if (abortRef.current === controller) abortRef.current = null;
+        }
       }
     },
     [enabled, email],
@@ -195,6 +232,13 @@ export function useAndroidUpdate(email?: string): AndroidUpdateState {
     setProgress(0);
     setPhase("downloading");
     try {
+      if (Number(Platform.Version) >= 33) {
+        try {
+          await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+        } catch {
+          // Notifications are optional; the installer still opens in the foreground.
+        }
+      }
       await NativeModules.LmpUpdater.install(
         release.version,
         release.sha256,
@@ -243,6 +287,7 @@ export function useAndroidUpdate(email?: string): AndroidUpdateState {
 
   return useMemo(
     () => ({
+      supported,
       currentVersion: CURRENT_APP_VERSION,
       phase,
       progress,
@@ -258,6 +303,7 @@ export function useAndroidUpdate(email?: string): AndroidUpdateState {
       setWifiOnly,
     }),
     [
+      supported,
       phase,
       progress,
       release,
@@ -330,13 +376,15 @@ export const AndroidUpdateSheet = React.memo(function AndroidUpdateSheet({
                 <View style={[styles.progressFill, { width: `${percent}%` }]} />
               </View>
               <Text style={styles.hint}>
-                下载完成后会弹出系统安装器，请留在本页面；也可以切换到其他应用，更新会继续。
+                下载完成后会自动打开系统安装器；如果切到了其他应用，会通过通知提醒你点击安装。请勿强行关闭
+                LMP。
               </Text>
             </View>
           ) : null}
           {ready ? (
             <Text style={styles.success}>
-              安装包已校验，已调起系统安装器，请在系统安装器中确认安装。
+              安装包已校验完成。请按系统提示安装；若安装器没有自动打开，请点击通知栏的「LMP
+              更新下载完成」。
             </Text>
           ) : null}
           {failed ? <Text style={styles.error}>{error}</Text> : null}

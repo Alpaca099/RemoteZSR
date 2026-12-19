@@ -38,7 +38,13 @@ jobs:
         run: npm run typecheck
 
       - name: Accounts tests
-        run: node --test packages/accounts/releases.test.mjs packages/accounts/ops.test.mjs
+        run: >-
+          node --test
+          packages/accounts/test.mjs
+          packages/accounts/releases.test.mjs
+          packages/accounts/ops.test.mjs
+          packages/accounts/ops.ui.test.mjs
+          packages/accounts/beta.test.mjs
 
       - name: Desktop update feed tests
         run: npx vitest run packages/desktop/src/features/app-update-feed.test.ts

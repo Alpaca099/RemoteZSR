@@ -1,8 +1,12 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import X from "lucide-react-native/icons/x";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { resolveAccountApiBaseUrl } from "@/lmp-account/api";
+
+const DISMISSED_KEY = "lmp.announcements.dismissed.v1";
 
 interface Announcement {
   id: string;
@@ -24,22 +28,92 @@ function formatDate(ms: number): string {
   return new Date(ms).toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" });
 }
 
+function dismissedKey(item: Announcement): string {
+  return item.id + ":" + item.updated;
+}
+
+function parseAnnouncements(raw: unknown): Announcement[] {
+  if (!Array.isArray(raw)) return [];
+  const result: Announcement[] = [];
+  for (const value of raw) {
+    if (!value || typeof value !== "object") continue;
+    const item = value as Partial<Announcement>;
+    if (
+      typeof item.id !== "string" ||
+      typeof item.title !== "string" ||
+      typeof item.body !== "string" ||
+      typeof item.updated !== "number" ||
+      (item.level !== "info" && item.level !== "warning" && item.level !== "important")
+    )
+      continue;
+    result.push({
+      id: item.id,
+      title: item.title,
+      body: item.body,
+      level: item.level,
+      pinned: typeof item.pinned === "number" ? item.pinned : 0,
+      created: typeof item.created === "number" ? item.created : item.updated,
+      updated: item.updated,
+    });
+  }
+  return result;
+}
+
 /** Public announcement board shown on every client (web, Windows, Android). */
 export function LmpAnnouncementBanner() {
+  const insets = useSafeAreaInsets();
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [index, setIndex] = useState(0);
+  const hydrated = useRef(false);
 
   const load = useCallback(async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch(resolveAccountApiBaseUrl() + "announcements", { cache: "no-store" });
+      const res = await fetch(resolveAccountApiBaseUrl() + "announcements", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       if (!res.ok) return;
-      const data = (await res.json()) as { announcements?: Announcement[] };
-      if (Array.isArray(data.announcements)) setAnnouncements(data.announcements);
+      const data = (await res.json()) as { announcements?: unknown };
+      if (Array.isArray(data.announcements)) {
+        setAnnouncements(parseAnnouncements(data.announcements));
+      }
     } catch {
       // Network failures must never block the app.
+    } finally {
+      clearTimeout(timer);
     }
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    AsyncStorage.getItem(DISMISSED_KEY)
+      .then((raw) => {
+        if (cancelled || !raw) return null;
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          const stored = parsed.filter((value): value is string => typeof value === "string");
+          setDismissed((previous) => new Set([...stored, ...previous]));
+        }
+        return null;
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) hydrated.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated.current) return;
+    void AsyncStorage.setItem(DISMISSED_KEY, JSON.stringify([...dismissed].slice(-100))).catch(
+      () => {},
+    );
+  }, [dismissed]);
 
   useEffect(() => {
     void load();
@@ -53,12 +127,12 @@ export function LmpAnnouncementBanner() {
     };
   }, [load]);
 
-  const visible = announcements.filter((item) => !dismissed.has(item.id));
+  const visible = announcements.filter((item) => !dismissed.has(dismissedKey(item)));
   const visibleCount = visible.length;
   const current = visibleCount > 0 ? visible[Math.min(index, visibleCount - 1)] : null;
   const dismiss = useCallback(() => {
     if (!current) return;
-    setDismissed((previous) => new Set(previous).add(current.id));
+    setDismissed((previous) => new Set(previous).add(dismissedKey(current)));
     setIndex(0);
   }, [current]);
   const next = useCallback(
@@ -76,7 +150,7 @@ export function LmpAnnouncementBanner() {
   const tagTextStyle = [styles.tagText, { color: palette.color }];
 
   return (
-    <View style={styles.host} pointerEvents="box-none">
+    <View style={[styles.host, { top: insets.top + 10 }]} pointerEvents="box-none">
       <View style={cardStyle}>
         <View style={tagStyle}>
           <Text style={tagTextStyle}>{palette.label}</Text>
@@ -108,7 +182,6 @@ export function LmpAnnouncementBanner() {
 const styles = StyleSheet.create({
   host: {
     position: "absolute",
-    top: 14,
     left: 16,
     right: 16,
     zIndex: 9390,

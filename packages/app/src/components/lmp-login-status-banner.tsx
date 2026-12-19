@@ -4,6 +4,7 @@ import X from "lucide-react-native/icons/x";
 import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { usePluginInstallations } from "@/plugins/registry";
 import { buildPluginSurfaceRoute } from "@/plugins/routes";
@@ -39,6 +40,7 @@ function formatEngineName(engineId: string): string {
  * so the user immediately knows they can close the browser login page and start chatting.
  */
 export function LmpLoginStatusBanner() {
+  const insets = useSafeAreaInsets();
   const installations = usePluginInstallations("cn-engine-hub");
   const [notice, setNotice] = useState<LoginBannerNotice | null>(null);
 
@@ -134,7 +136,7 @@ export function LmpLoginStatusBanner() {
   const isSuccess = notice.kind === "completed";
 
   return (
-    <View style={styles.host} pointerEvents="box-none">
+    <View style={[styles.host, { top: insets.top + 10 }]} pointerEvents="box-none">
       <View style={isSuccess ? styles.cardSuccess : styles.cardFailed}>
         <View style={styles.iconWrap}>
           {isSuccess ? (
@@ -169,7 +171,6 @@ export function LmpLoginStatusBanner() {
 const styles = StyleSheet.create({
   host: {
     position: "absolute",
-    top: 14,
     left: 16,
     right: 16,
     zIndex: 9400,
