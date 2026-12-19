@@ -1984,6 +1984,7 @@ export const ptBR: TranslationResources = {
             "O app móvel nativo completo permite controlar qualquer computador com Paseo pelo seu celular",
           appStore: "App Store",
           googlePlay: "Google Play",
+          downloadMobile: "Baixar o aplicativo mobile",
         },
       },
     },
@@ -2300,6 +2301,11 @@ export const ptBR: TranslationResources = {
       },
     },
     connectionMethods: {
+      emailBind: {
+        title: "Vinculação por e-mail",
+        description:
+          "Entre com o mesmo e-mail no computador e neste dispositivo para descobrir hosts automaticamente",
+      },
       title: "Adicionar conexão",
       direct: {
         title: "Conexão direta",
@@ -2756,6 +2762,11 @@ export const ptBR: TranslationResources = {
     },
   },
   settings: {
+    account: {
+      title: "Conta",
+      email: "Conectado como",
+      logout: "Sair",
+    },
     title: "Configurações",
     loading: "Carregando configurações...",
     groups: {

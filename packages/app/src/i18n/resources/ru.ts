@@ -1994,6 +1994,7 @@ export const ru: TranslationResources = {
             "Полнофункциональное нативное мобильное приложение позволяет управлять любым компьютером с Paseo с телефона",
           appStore: "App Store",
           googlePlay: "Google Play",
+          downloadMobile: "Скачать мобильное приложение",
         },
       },
     },
@@ -2309,6 +2310,11 @@ export const ru: TranslationResources = {
       },
     },
     connectionMethods: {
+      emailBind: {
+        title: "Привязка по почте",
+        description:
+          "Войдите с тем же адресом электронной почты на компьютере и этом устройстве, чтобы автоматически найти хосты",
+      },
       title: "Добавить подключение",
       direct: {
         title: "Прямое подключение",
@@ -2768,6 +2774,11 @@ export const ru: TranslationResources = {
     },
   },
   settings: {
+    account: {
+      title: "Аккаунт",
+      email: "Вы вошли как",
+      logout: "Выйти",
+    },
     title: "Настройки",
     loading: "Загрузка настроек...",
     groups: {

@@ -323,20 +323,34 @@ async function refresh() {
   }
 }
 retry.addEventListener("click", refresh);
+function openDownloadsDialog(platform) {
+  const dialog = document.getElementById("downloads");
+  if (!dialog) return;
+  document.querySelectorAll("dialog[open]").forEach((openDialog) => openDialog.close());
+  const selected = $('[data-download="' + (platform || "windows") + '"]');
+  if (selected) {
+    $(".download-card.selected")?.classList.remove("selected");
+    selected.classList.add("selected");
+    $(".download-grid").prepend(selected);
+  }
+  refresh();
+  dialog.showModal();
+  dialog.scrollTop = 0;
+}
 for (const button of document.querySelectorAll("[data-open]")) {
   button.addEventListener("click", () => {
+    if (button.dataset.open === "downloads") {
+      openDownloadsDialog(button.dataset.platform || "windows");
+      return;
+    }
     const dialog = document.getElementById(button.dataset.open);
     button.closest("dialog")?.close();
-    if (dialog.id === "downloads") {
-      const selected = $('[data-download="' + (button.dataset.platform || "windows") + '"]');
-      $(".download-card.selected")?.classList.remove("selected");
-      selected.classList.add("selected");
-      $(".download-grid").prepend(selected);
-      refresh();
-    }
     dialog.showModal();
     dialog.scrollTop = 0;
   });
+}
+if (location.hash === "#downloads") {
+  openDownloadsDialog("android");
 }
 for (const dialog of document.querySelectorAll("dialog")) {
   dialog.querySelector(".close").addEventListener("click", () => dialog.close());

@@ -3,21 +3,11 @@ import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import QrCode from "lucide-react-native/icons/qr-code";
-import Link2 from "lucide-react-native/icons/link-2";
-import KeyRound from "lucide-react-native/icons/key-round";
-import Terminal from "lucide-react-native/icons/terminal";
+import Mail from "lucide-react-native/icons/mail";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
-import { isFdroidBuild } from "@/constants/build-profile";
-import { isNative } from "@/constants/platform";
-import { isElectronRuntime } from "@/desktop/host";
 import type { Theme } from "@/styles/theme";
 
-const ThemedQrCode = withUnistyles(QrCode);
-const ThemedLink2 = withUnistyles(Link2);
-const ThemedKeyRound = withUnistyles(KeyRound);
-const ThemedTerminal = withUnistyles(Terminal);
-const foregroundIconMapping = (theme: Theme) => ({ color: theme.colors.foreground });
+const ThemedMail = withUnistyles(Mail);
 const accentIconMapping = (theme: Theme) => ({ color: theme.colors.accent });
 
 const styles = StyleSheet.create((theme) => ({
@@ -49,38 +39,16 @@ const styles = StyleSheet.create((theme) => ({
 export interface AddHostMethodModalProps {
   visible: boolean;
   onClose: () => void;
-  onDirectConnection: () => void;
-  onRemoteSsh: () => void;
-  onScanQr: () => void;
-  onPasteLink: () => void;
+  onEmailBind: () => void;
 }
 
-export function AddHostMethodModal({
-  visible,
-  onClose,
-  onDirectConnection,
-  onRemoteSsh,
-  onScanQr,
-  onPasteLink,
-}: AddHostMethodModalProps) {
+/** LMP hosts are added by signing in with the same email on both devices. */
+export function AddHostMethodModal({ visible, onClose, onEmailBind }: AddHostMethodModalProps) {
   const { t } = useTranslation();
-  const header = useMemo<SheetHeader>(() => ({ title: t("pairing.connectionMethods.title") }), [t]);
-
-  const handleDirect = useCallback(() => {
-    onDirectConnection();
-  }, [onDirectConnection]);
-
-  const handleScan = useCallback(() => {
-    onScanQr();
-  }, [onScanQr]);
-
-  const handleRemoteSsh = useCallback(() => {
-    onRemoteSsh();
-  }, [onRemoteSsh]);
-
-  const handlePaste = useCallback(() => {
-    onPasteLink();
-  }, [onPasteLink]);
+  const header = useMemo<SheetHeader>(() => ({ title: t("settings.addHost") }), [t]);
+  const handleEmailBind = useCallback(() => {
+    onEmailBind();
+  }, [onEmailBind]);
 
   return (
     <AdaptiveModalSheet
@@ -91,70 +59,19 @@ export function AddHostMethodModal({
     >
       <PressHighlight
         style={styles.option}
-        onPress={handlePaste}
+        onPress={handleEmailBind}
         accessibilityRole="button"
-        accessibilityLabel={t("pairing.connectionMethods.pasteLink.title")}
-        testID="add-host-method-pair-link"
+        accessibilityLabel={t("pairing.connectionMethods.emailBind.title")}
+        testID="add-host-method-email-bind"
       >
-        <ThemedKeyRound size={18} uniProps={accentIconMapping} />
+        <ThemedMail size={18} uniProps={accentIconMapping} />
         <View style={styles.optionBody}>
-          <Text style={styles.optionText}>{t("pairing.connectionMethods.pasteLink.title")}</Text>
+          <Text style={styles.optionText}>{t("pairing.connectionMethods.emailBind.title")}</Text>
           <Text style={styles.optionSubtext}>
-            {t("pairing.connectionMethods.pasteLink.description")}
+            {t("pairing.connectionMethods.emailBind.description")}
           </Text>
         </View>
       </PressHighlight>
-
-      <PressHighlight
-        style={styles.option}
-        onPress={handleDirect}
-        accessibilityRole="button"
-        accessibilityLabel={t("pairing.connectionMethods.direct.title")}
-        testID="add-host-method-direct"
-      >
-        <ThemedLink2 size={18} uniProps={foregroundIconMapping} />
-        <View style={styles.optionBody}>
-          <Text style={styles.optionText}>{t("pairing.connectionMethods.direct.title")}</Text>
-          <Text style={styles.optionSubtext}>
-            {t("pairing.connectionMethods.direct.description")}
-          </Text>
-        </View>
-      </PressHighlight>
-
-      {isElectronRuntime() ? (
-        <PressHighlight
-          style={styles.option}
-          onPress={handleRemoteSsh}
-          accessibilityRole="button"
-          accessibilityLabel={t("pairing.connectionMethods.remoteSsh.title")}
-          testID="add-host-method-remote-ssh"
-        >
-          <ThemedTerminal size={18} uniProps={foregroundIconMapping} />
-          <View style={styles.optionBody}>
-            <Text style={styles.optionText}>{t("pairing.connectionMethods.remoteSsh.title")}</Text>
-            <Text style={styles.optionSubtext}>
-              {t("pairing.connectionMethods.remoteSsh.description")}
-            </Text>
-          </View>
-        </PressHighlight>
-      ) : null}
-
-      {isNative && !isFdroidBuild ? (
-        <PressHighlight
-          style={styles.option}
-          onPress={handleScan}
-          accessibilityRole="button"
-          accessibilityLabel={t("pairing.connectionMethods.scanQr.title")}
-        >
-          <ThemedQrCode size={18} uniProps={foregroundIconMapping} />
-          <View style={styles.optionBody}>
-            <Text style={styles.optionText}>{t("pairing.connectionMethods.scanQr.title")}</Text>
-            <Text style={styles.optionSubtext}>
-              {t("pairing.connectionMethods.scanQr.description")}
-            </Text>
-          </View>
-        </PressHighlight>
-      ) : null}
     </AdaptiveModalSheet>
   );
 }

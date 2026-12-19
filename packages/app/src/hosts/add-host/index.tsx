@@ -1,12 +1,7 @@
-import { createContext, useCallback, useContext, useState, useMemo, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { router, type Href } from "expo-router";
 import { useStore } from "zustand";
 import { AddHostMethodModal } from "./internal/add-host-method-modal";
-import { AddHostModal } from "./internal/add-host-modal";
-import { AddRemoteSshHostModal } from "./internal/add-remote-ssh-host-modal";
-import { PairLinkModal } from "./internal/pair-link-modal";
-import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
-import { PairScanContent } from "./internal/scan";
 import { createAddHostFlow, type AddHostOptions, type AddHostSession } from "./internal/model";
 
 const Context = createContext<ReturnType<typeof createAddHostFlow> | null>(null);
@@ -24,13 +19,10 @@ export function AddHostFlowHost() {
   return session ? <AddHostSessionView key={session.id} session={session} /> : null;
 }
 
-export function useAddHost({ method, onAdded, onDismiss }: AddHostOptions = {}) {
+export function useAddHost({ onAdded, onDismiss }: AddHostOptions = {}) {
   const flow = useContext(Context);
   if (!flow) throw new Error("useAddHost requires AddHostProvider");
-  return useCallback(
-    () => flow.open({ method, onAdded, onDismiss }),
-    [flow, method, onAdded, onDismiss],
-  );
+  return useCallback(() => flow.open({ onAdded, onDismiss }), [flow, onAdded, onDismiss]);
 }
 
 export function useOpenAddHost() {
@@ -40,59 +32,9 @@ export function useOpenAddHost() {
 }
 
 function AddHostSessionView({ session }: { session: AddHostSession }) {
-  const { t } = useTranslation();
-  const method = useStore(session.step, (state) => state.method);
-  const back = useCallback(() => session.choose(null), [session]);
-  const direct = useCallback(() => session.choose("direct"), [session]);
-  const ssh = useCallback(() => session.choose("ssh"), [session]);
-  const link = useCallback(() => session.choose("link"), [session]);
-  const scan = useCallback(() => session.choose("scan"), [session]);
-  const scanned = useCallback((serverId: string) => session.complete({ serverId }), [session]);
-  const header = useMemo(
-    () => ({ title: t("pairing.scan.title"), back: { onPress: back } }),
-    [t, back],
-  );
-  return (
-    <>
-      <AddHostMethodModal
-        visible={method === null}
-        onClose={session.close}
-        onDirectConnection={direct}
-        onRemoteSsh={ssh}
-        onPasteLink={link}
-        onScanQr={scan}
-      />
-      <AddHostModal
-        visible={method === "direct"}
-        onClose={session.close}
-        onCancel={back}
-        onSaved={session.complete}
-      />
-      <AddRemoteSshHostModal
-        visible={method === "ssh"}
-        onClose={session.close}
-        onCancel={back}
-        onSaved={session.complete}
-      />
-      <PairLinkModal
-        visible={method === "link"}
-        onClose={session.close}
-        onCancel={back}
-        onSaved={session.complete}
-      />
-      {method === "scan" ? (
-        <AdaptiveModalSheet
-          header={header}
-          visible
-          onClose={session.close}
-          scrollable={false}
-          snapPoints={SCAN_SNAP_POINTS}
-          desktopHeight="85%"
-        >
-          <PairScanContent onConnected={scanned} onClose={back} />
-        </AdaptiveModalSheet>
-      ) : null}
-    </>
-  );
+  const emailBind = useCallback(() => {
+    session.close();
+    router.navigate("/devices" as Href);
+  }, [session]);
+  return <AddHostMethodModal visible onClose={session.close} onEmailBind={emailBind} />;
 }
-const SCAN_SNAP_POINTS = ["90%"];

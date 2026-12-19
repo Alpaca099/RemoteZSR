@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class LmpUpdater(private val ctx: ReactApplicationContext): ReactContextBaseJavaModule(ctx) {
   override fun getName() = "LmpUpdater"
   private val busy = AtomicBoolean()
+  @Volatile private var progressPercent = -1
   private class MeteredException : Exception("metered")
 
   private fun isForeground(): Boolean {
@@ -80,6 +81,7 @@ class LmpUpdater(private val ctx: ReactApplicationContext): ReactContextBaseJava
             out.write(buf, 0, n)
             val percent = (written * 100 / total).toInt()
             if (percent != last) {
+              progressPercent = percent
               ctx.emitDeviceEvent("LmpUpdateProgress", percent)
               last = percent
             }
@@ -143,8 +145,11 @@ class LmpUpdater(private val ctx: ReactApplicationContext): ReactContextBaseJava
     nm.notify(4711, notification)
   }
 
+  @ReactMethod fun getProgress(promise:Promise) { promise.resolve(progressPercent) }
+
   @ReactMethod fun install(version:String, sha:String, url:String, wifiOnly:Boolean, promise:Promise){
     if(!busy.compareAndSet(false,true)){promise.reject("busy","busy");return}
+    progressPercent = -1
     Thread {
       try {
         require(Regex("[0-9]+[.][0-9]+[.][0-9]+").matches(version))

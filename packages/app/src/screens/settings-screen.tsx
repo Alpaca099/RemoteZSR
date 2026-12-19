@@ -3,6 +3,7 @@ import { registerRouteLeaveGuard } from "@/navigation/route-leave-guard";
 import { AppearanceText as Text } from "@/appearance/text";
 import { useHardwareKeyboardPresent } from "@/keyboard";
 import { useAddHost } from "@/hosts/add-host";
+import { useLmpAccount } from "@/lmp-account/context";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import {
@@ -48,25 +49,14 @@ import { SidebarHeaderRow } from "@/components/sidebar/sidebar-header-row";
 import { HostPicker as SharedHostPicker } from "@/components/hosts/host-picker";
 import { HostStatusIcon } from "@/hosts/host-status-icon";
 import type { SurfaceBackdrop } from "@/styles/surface-backdrop";
-import {
-  SettingsCard,
-  SettingsDetailRow,
-  SettingsRow,
-  SettingsSection,
-  SettingsSwitch,
-} from "@/components/settings";
+import { SettingsCard, SettingsRow, SettingsSection, SettingsSwitch } from "@/components/settings";
 import { AppearanceSection } from "@/screens/settings/appearance/appearance-section";
 import { OpenLocationSection } from "@/screens/settings/open-location/open-location-section";
 import { TerminalSection } from "@/screens/settings/terminal/terminal-section";
 import { ChatSection } from "@/screens/settings/chat/chat-section";
 import { SidebarNavSection } from "@/screens/settings/sidebar/sidebar-nav-section";
 import { SendingSection } from "@/screens/settings/general/sending-section";
-import {
-  useAppSettings,
-  useSettings,
-  type AppSettings,
-  type Settings as EffectiveSettings,
-} from "@/hooks/use-settings";
+import { useAppSettings, type AppSettings } from "@/hooks/use-settings";
 import { useHosts } from "@/runtime/host-runtime";
 import {
   orderHostsLocalFirst,
@@ -84,8 +74,6 @@ import { FilesSection } from "@/screens/settings/files-section";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { CommunityLinks } from "@/components/community-links";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DesktopPermissionsSection } from "@/desktop/components/desktop-permissions-section";
 import { NotificationsSection } from "@/components/settings/notifications-section";
@@ -94,17 +82,10 @@ import { ExternalAppLinksRow } from "@/desktop/components/external-app-links-row
 import { getExternalProtocolApprovalsHandle } from "@/external-protocol";
 import { IntegrationsSection } from "@/desktop/components/integrations-section";
 import { isElectronRuntime } from "@/desktop/host";
-import { useDesktopSettings, type DesktopUpdateMode } from "@/desktop/settings/desktop-settings";
+import { useDesktopSettings } from "@/desktop/settings/desktop-settings";
 import { useDesktopAppUpdater } from "@/desktop/updates/use-desktop-app-updater";
-import {
-  formatVersionWithPrefix,
-  resolveReleaseChannelStatus,
-  type ReleaseChannelStatus,
-} from "@/desktop/updates/desktop-updates";
-import { NIGHTLY_RELEASE_TAG } from "@getpaseo/protocol/release-track";
-import { buildBugReportUrl } from "@/utils/bug-report";
+import { formatVersionWithPrefix } from "@/desktop/updates/desktop-updates";
 import { formatNightlyBuildDetails, resolveAppVersion } from "@/utils/app-version";
-import { openChangelog } from "@/changelog";
 import { useAppDiagnosticStore } from "@/diagnostics/store";
 import { settingsStyles } from "@/styles/settings";
 import { loadThinkingCue } from "@/voice/thinking-cue";
@@ -117,7 +98,6 @@ import {
   type SupportedLocale,
 } from "@/i18n/locales";
 import { retryLanguage } from "@/i18n/provider";
-import { PairDeviceHeaderAction } from "@/devices";
 import {
   HostDevicesPage,
   HostToolsPage,
@@ -338,6 +318,23 @@ function LanguageMenuItem({ value, activeLocale, selected, onChange }: LanguageM
     <DropdownMenuItem selected={selected} onSelect={handleSelect}>
       {label}
     </DropdownMenuItem>
+  );
+}
+
+function AccountSection() {
+  const { t } = useTranslation();
+  const account = useLmpAccount();
+  if (!account?.enabled || !account.signedIn) return null;
+  return (
+    <SettingsSection title={t("settings.account.title")}>
+      <SettingsCard>
+        <SettingsRow label={t("settings.account.email")} hint={account.email}>
+          <Button variant="destructive" onPress={account.logout} disabled={account.pending}>
+            {t("settings.account.logout")}
+          </Button>
+        </SettingsRow>
+      </SettingsCard>
+    </SettingsSection>
   );
 }
 
@@ -602,27 +599,11 @@ function AboutSection({
           <SettingsRow label={t("settings.about.appVersion")} hint={appVersionHint}>
             <Text style={styles.aboutValue}>{appVersionText}</Text>
           </SettingsRow>
-          <WhatsNewRow />
           {isDesktopApp ? <DesktopAppUpdateRow /> : null}
         </SettingsCard>
       </SettingsSection>
       <DiagnosticsSection {...diagnostics} />
-      <View style={styles.aboutCommunity}>
-        <CommunityLinks />
-      </View>
     </>
-  );
-}
-
-function WhatsNewRow() {
-  const { t } = useTranslation();
-  return (
-    <SettingsDetailRow
-      label={t("changelog.title")}
-      hint={t("settings.about.whatsNewHint")}
-      onPress={openChangelog}
-      testID="settings-whats-new"
-    />
   );
 }
 
@@ -657,12 +638,6 @@ function getUpdateButtonLabel(
   return t("settings.about.updates.update");
 }
 
-function getUpdateModeDescription(t: TFunction, mode: DesktopUpdateMode): string {
-  if (mode === "off") return t("settings.about.autoUpdate.descriptions.off");
-  if (mode === "notify") return t("settings.about.autoUpdate.descriptions.notify");
-  return t("settings.about.autoUpdate.descriptions.automatic");
-}
-
 function getUpdateConfirmDialogCopy(t: TFunction, isUpdateReady: boolean) {
   if (isUpdateReady) {
     return {
@@ -678,23 +653,6 @@ function getUpdateConfirmDialogCopy(t: TFunction, isUpdateReady: boolean) {
     confirmLabel: t("settings.about.updates.downloadConfirm"),
     cancelLabel: t("common.actions.cancel"),
   };
-}
-
-const NIGHTLY_CHANGES_URL = `https://github.com/getpaseo/paseo/releases/tag/${NIGHTLY_RELEASE_TAG}`;
-
-function getReleaseChannelHint(t: TFunction, status: ReleaseChannelStatus): string {
-  if (status === "nightly") return t("settings.about.releaseChannel.nightlyDescription");
-  if (status === "leavingNightly") return t("settings.about.releaseChannel.leavingNightly");
-  return t("settings.about.releaseChannel.description");
-}
-
-function confirmNightly(t: TFunction): Promise<boolean> {
-  return confirmDialog({
-    title: t("settings.about.releaseChannel.confirmTitle"),
-    message: t("settings.about.releaseChannel.confirmMessage"),
-    confirmLabel: t("settings.about.releaseChannel.confirmLabel"),
-    cancelLabel: t("common.actions.cancel"),
-  });
 }
 
 function DesktopUpdateProgressBar({ percent }: { percent: number }) {
@@ -718,13 +676,7 @@ function DesktopUpdateProgressBar({ percent }: { percent: number }) {
 
 function DesktopAppUpdateRow() {
   const { t } = useTranslation();
-  const { settings, updateSettings } = useSettings();
-  const {
-    settings: desktopSettings,
-    isLoading: isLoadingDesktopSettings,
-    updateSettings: updateDesktopSettings,
-  } = useDesktopSettings();
-  const updateMode = desktopSettings.updates.mode;
+  const { isLoading: isLoadingDesktopSettings } = useDesktopSettings();
   const {
     isDesktopApp,
     status,
@@ -740,12 +692,12 @@ function DesktopAppUpdateRow() {
 
   useFocusEffect(
     useCallback(() => {
-      if (!isDesktopApp || isLoadingDesktopSettings || updateMode === "off") {
+      if (!isDesktopApp || isLoadingDesktopSettings) {
         return undefined;
       }
       void checkForUpdates({ intent: "automatic", silent: true });
       return undefined;
-    }, [checkForUpdates, isDesktopApp, isLoadingDesktopSettings, updateMode]),
+    }, [checkForUpdates, isDesktopApp, isLoadingDesktopSettings]),
   );
 
   const handleCheckForUpdates = useCallback(() => {
@@ -754,61 +706,6 @@ function DesktopAppUpdateRow() {
     }
     void checkForUpdates();
   }, [checkForUpdates, isDesktopApp]);
-
-  const handleReleaseChannelChange = useCallback(
-    (releaseChannel: EffectiveSettings["releaseChannel"]) => {
-      if (releaseChannel === "stable") {
-        void updateSettings({ releaseChannel });
-        return;
-      }
-      void confirmNightly(t).then((confirmed) => {
-        if (!confirmed) {
-          return undefined;
-        }
-        return updateSettings({ releaseChannel });
-      });
-    },
-    [t, updateSettings],
-  );
-  const releaseChannelOptions = useMemo(
-    () => [
-      { value: "stable" as const, label: t("settings.about.releaseChannel.stable") },
-      { value: "nightly" as const, label: t("settings.about.releaseChannel.nightly") },
-    ],
-    [t],
-  );
-  const appVersion = resolveAppVersion();
-  const releaseChannelStatus = resolveReleaseChannelStatus(settings.releaseChannel, appVersion);
-  const nightlyLinks = useMemo(
-    () => [
-      {
-        href: buildBugReportUrl(appVersion),
-        label: t("settings.about.releaseChannel.reportIssue"),
-        testID: "settings-release-channel-report-issue",
-      },
-      {
-        href: NIGHTLY_CHANGES_URL,
-        label: t("settings.about.releaseChannel.viewChanges"),
-        testID: "settings-release-channel-view-changes",
-      },
-    ],
-    [appVersion, t],
-  );
-
-  const handleUpdateModeChange = useCallback(
-    (mode: DesktopUpdateMode) => {
-      void updateDesktopSettings({ updates: { mode } });
-    },
-    [updateDesktopSettings],
-  );
-  const updateModeOptions = useMemo(
-    () => [
-      { value: "automatic" as const, label: t("settings.about.autoUpdate.options.automatic") },
-      { value: "notify" as const, label: t("settings.about.autoUpdate.options.notify") },
-      { value: "off" as const, label: t("settings.about.autoUpdate.options.off") },
-    ],
-    [t],
-  );
 
   const isUpdateReady = availableUpdate?.readyToInstall === true;
   const isUpdateActionable = status === "available" && availableUpdate?.hasUpdate === true;
@@ -863,66 +760,36 @@ function DesktopAppUpdateRow() {
   }
 
   return (
-    <>
+    <View style={settingsStyles.rowBorder}>
       <SettingsRow
-        label={t("settings.about.releaseChannel.label")}
-        hint={getReleaseChannelHint(t, releaseChannelStatus)}
-        links={releaseChannelStatus === "stable" ? undefined : nightlyLinks}
-        testID="settings-release-channel"
+        label={t("settings.about.updates.label")}
+        hint={updatesHint}
+        error={errorMessage}
       >
-        <SegmentedControl
-          value={settings.releaseChannel}
-          onValueChange={handleReleaseChannelChange}
-          options={releaseChannelOptions}
-          testID="settings-release-channel-control"
-        />
+        <View style={styles.aboutUpdateActions}>
+          <Button
+            variant="outline"
+            onPress={handleCheckForUpdates}
+            disabled={isChecking || isInstalling}
+          >
+            {isChecking ? t("settings.about.updates.checking") : t("settings.about.updates.check")}
+          </Button>
+          <Button
+            variant="default"
+            onPress={handleInstallUpdate}
+            disabled={isChecking || isInstalling || !isUpdateActionable}
+          >
+            {getUpdateButtonLabel(t, {
+              isInstalling,
+              isDownloading: isInstalling && downloadProgress != null,
+              isActionable: isUpdateActionable,
+              readyToInstall: isUpdateReady,
+              latestVersion: actionableVersion,
+            })}
+          </Button>
+        </View>
       </SettingsRow>
-      <View style={settingsStyles.rowBorder}>
-        <SettingsRow
-          label={t("settings.about.autoUpdate.label")}
-          hint={getUpdateModeDescription(t, updateMode)}
-        >
-          <SegmentedControl
-            value={updateMode}
-            onValueChange={handleUpdateModeChange}
-            options={updateModeOptions}
-            testID="settings-about-update-mode"
-          />
-        </SettingsRow>
-      </View>
-      <View style={settingsStyles.rowBorder}>
-        <SettingsRow
-          label={t("settings.about.updates.label")}
-          hint={updatesHint}
-          error={errorMessage}
-        >
-          <View style={styles.aboutUpdateActions}>
-            <Button
-              variant="outline"
-              onPress={handleCheckForUpdates}
-              disabled={isChecking || isInstalling}
-            >
-              {isChecking
-                ? t("settings.about.updates.checking")
-                : t("settings.about.updates.check")}
-            </Button>
-            <Button
-              variant="default"
-              onPress={handleInstallUpdate}
-              disabled={isChecking || isInstalling || !isUpdateActionable}
-            >
-              {getUpdateButtonLabel(t, {
-                isInstalling,
-                isDownloading: isInstalling && downloadProgress != null,
-                isActionable: isUpdateActionable,
-                readyToInstall: isUpdateReady,
-                latestVersion: actionableVersion,
-              })}
-            </Button>
-          </View>
-        </SettingsRow>
-      </View>
-    </>
+    </View>
   );
 }
 
@@ -1721,12 +1588,10 @@ export default function SettingsScreen({ view }: SettingsScreenProps) {
 
   const pluginGalleryServerId =
     view.kind === "host" && view.section === "plugins" ? view.serverId : null;
-  const devicesServerId = view.kind === "host" && view.section === "devices" ? view.serverId : null;
   const detailActions = useMemo(() => {
     if (pluginGalleryServerId) return <PluginGalleryMenu serverId={pluginGalleryServerId} />;
-    if (devicesServerId) return <PairDeviceHeaderAction serverId={devicesServerId} />;
     return undefined;
-  }, [devicesServerId, pluginGalleryServerId]);
+  }, [pluginGalleryServerId]);
   // The gallery and a plugin's page share one width, so opening a plugin keeps the page edges put.
   const detailWidth = pluginGalleryServerId || pluginPage ? "wide" : "default";
 
@@ -1787,6 +1652,7 @@ export default function SettingsScreen({ view }: SettingsScreenProps) {
         case "general":
           return (
             <>
+              <AccountSection />
               <GeneralSection settings={settings} handleLanguageChange={handleLanguageChange} />
               {isDesktopApp ? <IntegrationsSection /> : null}
             </>

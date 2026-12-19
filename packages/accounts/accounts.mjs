@@ -224,10 +224,10 @@ export function accounts(
       if (!c.sending && c.expiry <= time && c.retry <= time) mailChallenges.delete(id);
     const entry = mailChallenges.get(key);
     if (send) {
-      limit("send:" + ip, 10);
+      limit("send:" + ip, 50);
       if (betaOnly && !purpose && !get("SELECT id FROM users WHERE name=?", "mail:" + key))
         invitation(key);
-      if (entry && (entry.sending || time < entry.retry)) fail(429, "cooldown");
+      if (entry && (entry.sending || time < entry.retry)) fail(429, "rate_limited");
       if (mailChallenges.size >= 1000) fail(429, "busy");
       const bucket = String(Math.floor(time / day));
       run("CREATE TABLE IF NOT EXISTS mail_usage(day TEXT PRIMARY KEY,count INTEGER NOT NULL)");
@@ -242,15 +242,15 @@ export function accounts(
       );
       run("DELETE FROM mail_email_usage WHERE day < ?", String(Number(bucket) - 2));
       const emailUsed = run(
-        "INSERT INTO mail_email_usage VALUES(?,?,1) ON CONFLICT(day,email) DO UPDATE SET count=count+1 WHERE count<5",
+        "INSERT INTO mail_email_usage VALUES(?,?,1) ON CONFLICT(day,email) DO UPDATE SET count=count+1 WHERE count<100",
         bucket,
         email,
       );
-      if (!emailUsed.changes) fail(429, "cooldown");
+      if (!emailUsed.changes) fail(429, "rate_limited");
       const code = String(randomInt(100000, 1000000));
       const record = entry || { expiry: 0, left: 0 };
       record.sending = true;
-      record.retry = time + 60000;
+      record.retry = time + 10000;
       mailChallenges.set(key, record);
       try {
         await sendMail(email, code, purpose ? "unbind" : "login");
@@ -258,11 +258,12 @@ export function accounts(
         record.expiry = now() + 300000;
         record.left = 5;
       } catch {
+        record.retry = 0;
         fail(502, "mail_failed");
       } finally {
         record.sending = false;
       }
-      return { ok: true, retryAfter: 60 };
+      return { ok: true, retryAfter: 10 };
     }
     if (
       typeof data.label !== "string" ||

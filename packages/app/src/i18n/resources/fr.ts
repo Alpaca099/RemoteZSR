@@ -1999,6 +1999,7 @@ export const fr: TranslationResources = {
             "L'application mobile native complète vous permet de contrôler n'importe quel ordinateur Paseo depuis votre téléphone",
           appStore: "App Store",
           googlePlay: "Google Play",
+          downloadMobile: "Télécharger l'application mobile",
         },
       },
     },
@@ -2315,6 +2316,11 @@ export const fr: TranslationResources = {
       },
     },
     connectionMethods: {
+      emailBind: {
+        title: "Liaison par e-mail",
+        description:
+          "Connectez-vous avec le même e-mail sur l'ordinateur et cet appareil pour découvrir automatiquement les hôtes",
+      },
       title: "Ajouter une connexion",
       direct: {
         title: "Connexion directe",
@@ -2774,6 +2780,11 @@ export const fr: TranslationResources = {
     },
   },
   settings: {
+    account: {
+      title: "Compte",
+      email: "Connecté en tant que",
+      logout: "Se déconnecter",
+    },
     title: "Paramètres",
     loading: "Chargement des paramètres…",
     groups: {

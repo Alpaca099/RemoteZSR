@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
@@ -12,13 +12,12 @@ import type { HostDirectory, HostSummary } from "@getpaseo/protocol/hosts";
 import {
   SettingsCard,
   SettingsCollapsibleRow,
-  SettingsDetailRow,
   SettingsRow,
   SettingsSection,
 } from "@/components/settings";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useHostRuntimeClient, useHostRuntimeSnapshot } from "@/runtime/host-runtime";
-import { useSessionStore, type DaemonServerInfo } from "@/stores/session-store";
+import { useSessionStore } from "@/stores/session-store";
 import {
   formatAppDetail,
   formatAuthMethodLabel,
@@ -28,7 +27,6 @@ import {
   formatTransportLabel,
 } from "./device-display";
 import { formatConnectedDuration, summarizePermissions } from "./scope-summary";
-import { DaemonPasswordSheet } from "./daemon-password-sheet";
 
 const UPDATES_DOCS_URL = "https://paseo.sh/docs/updates";
 const RELATIVE_TIME_REFRESH_MS = 60_000;
@@ -495,74 +493,6 @@ function ConnectedClientsCardBody({
   );
 }
 
-function DevicesAccessSection({
-  serverId,
-  isOnline,
-  serverInfo,
-}: {
-  serverId: string;
-  isOnline: boolean;
-  serverInfo: DaemonServerInfo | null;
-}) {
-  const { t } = useTranslation();
-  const [passwordSheetMode, setPasswordSheetMode] = useState<"set" | "change" | null>(null);
-  const passwordConfigured = serverInfo?.passwordConfigured === true;
-  const passwordManagedByEnv = serverInfo?.passwordManagedByEnv === true;
-  const handleOpenPasswordSheet = useCallback(() => {
-    setPasswordSheetMode(passwordConfigured ? "change" : "set");
-  }, [passwordConfigured]);
-  const handleClosePasswordSheet = useCallback(() => {
-    setPasswordSheetMode(null);
-  }, []);
-
-  // COMPAT(daemonPasswordManagement): added in v0.19.x, remove gate after 2027-06-15.
-  const supportsPasswordManagement = serverInfo?.features?.daemonPasswordManagement === true;
-  const canManagePassword =
-    !serverInfo?.permissions ||
-    (serverInfo.permissions.includes("daemon.manage") &&
-      serverInfo.permissions.includes("access.manage"));
-
-  if (!isOnline || !supportsPasswordManagement || !canManagePassword) {
-    return null;
-  }
-
-  let passwordSummary: string;
-  let passwordHint: string;
-  if (passwordManagedByEnv) {
-    passwordSummary = t("devices.access.passwordEnvSummary");
-    passwordHint = t("devices.access.passwordEnvHint");
-  } else if (passwordConfigured) {
-    passwordSummary = t("devices.access.passwordSetSummary");
-    passwordHint = t("devices.access.passwordSetHint");
-  } else {
-    passwordSummary = t("devices.access.passwordNotSetSummary");
-    passwordHint = t("devices.access.passwordNotSetHint");
-  }
-
-  return (
-    <>
-      <SettingsSection title={t("devices.access.title")}>
-        <SettingsCard testID="devices-access-card">
-          <SettingsDetailRow
-            label={t("devices.access.passwordLabel")}
-            summary={passwordSummary}
-            hint={passwordHint}
-            disabled={passwordManagedByEnv}
-            onPress={handleOpenPasswordSheet}
-            testID="devices-password-row"
-          />
-        </SettingsCard>
-      </SettingsSection>
-      <DaemonPasswordSheet
-        serverId={serverId}
-        visible={passwordSheetMode !== null}
-        initialMode={passwordSheetMode ?? "set"}
-        onClose={handleClosePasswordSheet}
-      />
-    </>
-  );
-}
-
 export function ConnectedDevicesView({ serverId }: { serverId: string }) {
   const { t } = useTranslation();
   const nowMs = useMinuteTick();
@@ -612,8 +542,6 @@ export function ConnectedDevicesView({ serverId }: { serverId: string }) {
 
   return (
     <View>
-      <DevicesAccessSection serverId={serverId} isOnline={isOnline} serverInfo={serverInfo} />
-
       <SettingsSection title={t("devices.connected.title")}>
         <SettingsCard testID="devices-connected-clients-card">
           <ConnectedClientsCardBody

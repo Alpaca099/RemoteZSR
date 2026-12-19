@@ -2,7 +2,6 @@ import { useCallback, useState } from "react";
 import { View } from "react-native";
 import Activity from "lucide-react-native/icons/activity";
 import CircleHelp from "lucide-react-native/icons/circle-question-mark";
-import Gift from "lucide-react-native/icons/gift";
 import Keyboard from "lucide-react-native/icons/keyboard";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -26,13 +25,11 @@ import { ICON_SIZE, type Theme } from "@/styles/theme";
 import type { HostProfile } from "@/types/host-connection";
 import { formatVersionWithPrefix } from "@/desktop/updates/desktop-updates";
 import { resolveAppVersion } from "@/utils/app-version";
-import { openChangelog } from "@/changelog";
 import { openBugReport } from "@/utils/bug-report";
 import { openExternalUrl } from "@/utils/open-external-url";
 
 const DISCORD_URL = "https://discord.gg/jz8T2uahpH";
 const ThemedActivity = withUnistyles(Activity);
-const ThemedGift = withUnistyles(Gift);
 const ThemedKeyboard = withUnistyles(Keyboard);
 const ThemedDiscordIcon = withUnistyles(DiscordIcon);
 const ThemedGitHubIcon = withUnistyles(GitHubIcon);
@@ -51,10 +48,6 @@ const discordLeadingIcon = (
 const githubLeadingIcon = (
   <ThemedGitHubIcon size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />
 );
-const changelogLeadingIcon = (
-  <ThemedGift size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />
-);
-
 function HostVersionHint({ host }: { host: HostProfile }) {
   const { t } = useTranslation();
   const isConnected = useHostRuntimeIsConnected(host.serverId);
@@ -125,13 +118,6 @@ export function SidebarHelpMenuItems() {
           {t("sidebar.help.shortcuts")}
         </DropdownMenuItem>
       ) : null}
-      <DropdownMenuItem
-        testID="sidebar-help-changelog"
-        leading={changelogLeadingIcon}
-        onSelect={openChangelog}
-      >
-        {t("sidebar.help.whatsNew")}
-      </DropdownMenuItem>
       <DropdownMenuItem
         testID="sidebar-help-diagnostics"
         leading={diagnosticLeadingIcon}

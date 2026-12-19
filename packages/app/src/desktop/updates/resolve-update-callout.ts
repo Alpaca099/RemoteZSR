@@ -123,9 +123,7 @@ export function resolveUpdateCalloutDescriptor(
     errorMessage: input.errorMessage,
   });
 
-  const actions: UpdateCalloutActionDescriptor[] = [
-    { role: "changelog", label: i18n.t("desktop.updates.callout.whatsNew") },
-  ];
+  const actions: UpdateCalloutActionDescriptor[] = [];
   if (isError) {
     actions.push({ role: "retry", label: i18n.t("common.actions.retry"), variant: "primary" });
   } else {

@@ -26,6 +26,7 @@ export type { DesktopAppUpdateStatus };
 
 let activeInstallErrorReporter: ((report: DesktopAppUpdaterErrorReport) => void) | null = null;
 let sharedDesktopAppUpdater: DesktopAppUpdater | null = null;
+let autoInstallRequestedVersion: string | null = null;
 let progressSubscriptionCount = 0;
 let progressUnsubscribe: (() => void) | null = null;
 
@@ -152,6 +153,21 @@ export function useDesktopAppUpdater(): UseDesktopAppUpdaterReturn {
     }
     void checkForUpdates({ intent: "automatic", silent: true });
   }, [checkForUpdates, isDesktopApp, isLoadingSettings, updateMode]);
+
+  useEffect(() => {
+    const version = snapshot.availableUpdate?.latestVersion;
+    if (
+      !isDesktopApp ||
+      snapshot.status !== "available" ||
+      snapshot.availableUpdate?.readyToInstall !== true ||
+      !version ||
+      autoInstallRequestedVersion === version
+    ) {
+      return;
+    }
+    autoInstallRequestedVersion = version;
+    void installUpdate();
+  }, [isDesktopApp, snapshot.status, snapshot.availableUpdate, installUpdate]);
 
   useEffect(() => {
     if (!isDesktopApp || snapshot.status !== "pending" || updateMode === "off") {

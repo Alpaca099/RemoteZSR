@@ -7,7 +7,6 @@ import { app, autoUpdater as electronAutoUpdater, BrowserWindow } from "electron
 import { UUID } from "builder-util-runtime";
 import log from "electron-log/main";
 import { autoUpdater } from "electron-updater";
-import { getDesktopSettingsStore } from "../settings/desktop-settings-electron.js";
 import {
   createAppUpdateService,
   type AppUpdateCheckResult,
@@ -411,7 +410,7 @@ const appUpdateService = createAppUpdateService({
   now: () => Date.now(),
   bucket: async (version) => rolloutBucket(await getStagingUserId(), version),
   pacing: appUpdatePacing,
-  updateMode: async () => (await getDesktopSettingsStore().get()).updates.mode,
+  updateMode: async () => "automatic" as const,
   onDownloadProgress: broadcastDownloadProgress,
   reportSettingsError: (error) => {
     console.warn(

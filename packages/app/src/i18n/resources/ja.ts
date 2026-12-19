@@ -1971,6 +1971,7 @@ export const ja: TranslationResources = {
             "フル機能のネイティブモバイルアプリで、スマートフォンからどの Paseo コンピューターでも操作できます",
           appStore: "App Store",
           googlePlay: "Google Play",
+          downloadMobile: "公式サイトからモバイル版をダウンロード",
         },
       },
     },
@@ -2284,6 +2285,11 @@ export const ja: TranslationResources = {
       },
     },
     connectionMethods: {
+      emailBind: {
+        title: "メール連携",
+        description:
+          "同じメールでコンピューターとこのデバイスにログインすると、ホストが自動的に見つかります",
+      },
       title: "接続を追加",
       direct: {
         title: "直接接続",
@@ -2742,6 +2748,11 @@ export const ja: TranslationResources = {
     },
   },
   settings: {
+    account: {
+      title: "アカウント",
+      email: "ログイン中のアカウント",
+      logout: "ログアウト",
+    },
     title: "設定",
     loading: "設定を読み込み中...",
     groups: {

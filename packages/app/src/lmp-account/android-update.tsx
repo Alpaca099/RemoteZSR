@@ -174,6 +174,29 @@ export function useAndroidUpdate(email?: string): AndroidUpdateState {
     return () => subscription.remove();
   }, [enabled]);
 
+  useEffect(() => {
+    if (!enabled || phase !== "downloading") return;
+    const updater = NativeModules.LmpUpdater;
+    if (typeof updater?.getProgress !== "function") return;
+    let cancelled = false;
+    const read = () => {
+      Promise.resolve(updater.getProgress())
+        .then((value: number) => {
+          if (!cancelled && typeof value === "number" && value >= 0) {
+            setProgress(Math.max(0, Math.min(100, Math.round(value))));
+          }
+          return null;
+        })
+        .catch(() => {});
+    };
+    read();
+    const timer = setInterval(read, 500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [enabled, phase]);
+
   const check = useCallback(
     async (manual = false) => {
       if (!enabled || checkingRef.current) return;
@@ -222,9 +245,9 @@ export function useAndroidUpdate(email?: string): AndroidUpdateState {
   );
 
   useEffect(() => {
-    if (!enabled || !email || !settingsReady || !autoCheck) return;
+    if (!enabled || !email || !settingsReady) return;
     void check(false);
-  }, [enabled, email, settingsReady, autoCheck, check]);
+  }, [enabled, email, settingsReady, check]);
 
   const install = useCallback(async () => {
     if (!enabled || !release) return;
@@ -264,10 +287,16 @@ export function useAndroidUpdate(email?: string): AndroidUpdateState {
 
   const dismiss = useCallback(() => {
     if (phaseRef.current === "downloading") return;
+    if (release?.required && phaseRef.current !== "ready") return;
     setError("");
     if (phaseRef.current !== "ready") setPhase("idle");
     setVisible(false);
-  }, []);
+  }, [release]);
+
+  useEffect(() => {
+    if (!enabled || !release?.required || phase !== "available") return;
+    void install();
+  }, [enabled, install, phase, release?.required]);
 
   const setAutoCheck = useCallback((value: boolean) => setAutoCheckState(value), []);
   const setWifiOnly = useCallback((value: boolean) => setWifiOnlyState(value), []);
@@ -410,9 +439,11 @@ export const AndroidUpdateSheet = React.memo(function AndroidUpdateSheet({
                 </PressHighlight>
               ) : (
                 <>
-                  <PressHighlight style={styles.buttonSecondary} onPress={update.dismiss}>
-                    <Text style={styles.secondaryText}>稍后</Text>
-                  </PressHighlight>
+                  {release.required ? null : (
+                    <PressHighlight style={styles.buttonSecondary} onPress={update.dismiss}>
+                      <Text style={styles.secondaryText}>稍后</Text>
+                    </PressHighlight>
+                  )}
                   <PressHighlight style={styles.buttonPrimary} onPress={update.install}>
                     <Text style={styles.primaryText}>{failed ? "重试更新" : "立即更新"}</Text>
                   </PressHighlight>

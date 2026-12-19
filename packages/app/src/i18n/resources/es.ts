@@ -2000,6 +2000,7 @@ export const es: TranslationResources = {
             "La app móvil nativa completa te permite controlar cualquier ordenador con Paseo desde tu teléfono",
           appStore: "App Store",
           googlePlay: "Google Play",
+          downloadMobile: "Descargar la app móvil",
         },
       },
     },
@@ -2318,6 +2319,11 @@ export const es: TranslationResources = {
       },
     },
     connectionMethods: {
+      emailBind: {
+        title: "Vinculación por correo",
+        description:
+          "Inicia sesión con el mismo correo en el ordenador y en este dispositivo para descubrir hosts automáticamente",
+      },
       title: "Agregar conexión",
       direct: {
         title: "Conexión directa",
@@ -2774,6 +2780,11 @@ export const es: TranslationResources = {
     },
   },
   settings: {
+    account: {
+      title: "Cuenta",
+      email: "Sesión iniciada como",
+      logout: "Cerrar sesión",
+    },
     title: "Ajustes",
     loading: "Cargando configuración...",
     groups: {

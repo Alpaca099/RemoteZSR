@@ -1979,6 +1979,7 @@ export const en = {
             "The fully featured native mobile app allows you to control any Let Me Play computer from your phone",
           appStore: "App Store",
           googlePlay: "Google Play",
+          downloadMobile: "Download mobile app",
         },
       },
     },
@@ -2292,6 +2293,11 @@ export const en = {
       },
     },
     connectionMethods: {
+      emailBind: {
+        title: "Email binding",
+        description:
+          "Sign in with the same email on the computer and this device to discover hosts automatically",
+      },
       title: "Add connection",
       direct: {
         title: "Direct connection",
@@ -2747,6 +2753,11 @@ export const en = {
     },
   },
   settings: {
+    account: {
+      title: "Account",
+      email: "Signed in as",
+      logout: "Sign out",
+    },
     title: "Settings",
     loading: "Loading settings...",
     groups: {

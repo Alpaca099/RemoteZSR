@@ -158,23 +158,19 @@ export async function migrateLegacyDesktopSettings(input: {
   await invokeDesktopCommand("migrate_legacy_desktop_settings", input);
 }
 
-function parseUpdateMode(value: unknown): DesktopUpdateMode {
-  if (value === "automatic" || value === "notify" || value === "off") {
-    return value;
-  }
-  return DEFAULT_DESKTOP_SETTINGS.updates.mode;
+function parseUpdateMode(): DesktopUpdateMode {
+  return "automatic";
 }
 
 function parseDesktopSettings(raw: unknown): DesktopSettings {
   const record = isRecord(raw) ? raw : {};
-  const updates = isRecord(record.updates) ? record.updates : {};
   const notifications = isRecord(record.notifications) ? record.notifications : {};
   const daemon = isRecord(record.daemon) ? record.daemon : {};
 
   return {
-    releaseChannel: record.releaseChannel === "nightly" ? "nightly" : "stable",
+    releaseChannel: "stable",
     updates: {
-      mode: parseUpdateMode(updates.mode),
+      mode: parseUpdateMode(),
     },
     notifications: {
       playSound:

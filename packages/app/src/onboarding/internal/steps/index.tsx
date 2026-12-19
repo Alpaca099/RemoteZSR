@@ -28,6 +28,6 @@ export function OnboardingStepContent({
     case "orchestration":
       return <OrchestrationStep setup={orchestration} />;
     case "phone":
-      return <PhoneStep serverId={serverId} />;
+      return <PhoneStep />;
   }
 }

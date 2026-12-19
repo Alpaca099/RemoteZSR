@@ -1976,6 +1976,7 @@ export const ko: TranslationResources = {
             "모든 기능을 갖춘 네이티브 모바일 앱으로 휴대폰에서 어떤 Paseo 컴퓨터든 제어할 수 있습니다",
           appStore: "App Store",
           googlePlay: "Google Play",
+          downloadMobile: "공식 웹사이트에서 모바일 앱 다운로드",
         },
       },
     },
@@ -2291,6 +2292,10 @@ export const ko: TranslationResources = {
       },
     },
     connectionMethods: {
+      emailBind: {
+        title: "이메일 연결",
+        description: "같은 이메일로 컴퓨터와 이 기기에 로그인하면 호스트를 자동으로 찾습니다",
+      },
       title: "연결 추가",
       direct: {
         title: "직접 연결",
@@ -2745,6 +2750,11 @@ export const ko: TranslationResources = {
     },
   },
   settings: {
+    account: {
+      title: "계정",
+      email: "로그인한 계정",
+      logout: "로그아웃",
+    },
     title: "설정",
     loading: "설정 불러오는 중...",
     groups: {

@@ -1974,6 +1974,7 @@ export const ar: TranslationResources = {
             "يتيح لك تطبيق الجوال الأصلي كامل الميزات التحكم في أي كمبيوتر يعمل عليه Paseo من هاتفك",
           appStore: "App Store",
           googlePlay: "Google Play",
+          downloadMobile: "تنزيل تطبيق الجوال",
         },
       },
     },
@@ -2284,6 +2285,11 @@ export const ar: TranslationResources = {
       },
     },
     connectionMethods: {
+      emailBind: {
+        title: "ربط البريد الإلكتروني",
+        description:
+          "سجّل الدخول بالبريد الإلكتروني نفسه على الكمبيوتر وهذا الجهاز لاكتشاف المضيفين تلقائيًا",
+      },
       title: "إضافة اتصال",
       direct: {
         title: "اتصال مباشر",
@@ -2774,6 +2780,11 @@ export const ar: TranslationResources = {
     },
   },
   settings: {
+    account: {
+      title: "الحساب",
+      email: "الحساب المسجل",
+      logout: "تسجيل الخروج",
+    },
     title: "إعدادات",
     loading: "جارٍ تحميل الإعدادات...",
     groups: {

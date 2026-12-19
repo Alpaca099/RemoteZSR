@@ -22,7 +22,6 @@ import { buildSelectableProviderSelectorProviders } from "@/provider-selection/p
 import { useHostFeature } from "@/runtime/host-features";
 import { settingsStyles } from "@/styles/settings";
 
-const METADATA_GENERATION_DOCS_URL = "https://paseo.sh/docs/metadata-generation";
 type SelectionMode = "automatic" | "preferred";
 
 function MetadataInstructionsSheet({
@@ -295,11 +294,6 @@ export function MetadataGenerationPage({ serverId }: { serverId: string }) {
   const { config, isLoading: isConfigLoading, patchConfig } = useDaemonConfig(serverId);
   // COMPAT(metadataGenerationInstructions): added in v0.18.0, remove gate after 2027-06-01.
   const supportsInstructions = useHostFeature(serverId, "metadataGenerationInstructions");
-  const docsLink = useMemo(
-    () => ({ href: METADATA_GENERATION_DOCS_URL, label: t("settings.metadataGeneration.docs") }),
-    [t],
-  );
-
   if (isConfigLoading || !config) {
     return (
       <View style={styles.loading}>
@@ -312,7 +306,6 @@ export function MetadataGenerationPage({ serverId }: { serverId: string }) {
     <SettingsSection
       title={t("settings.metadataGeneration.title")}
       info={t("settings.metadataGeneration.description")}
-      link={docsLink}
       testID="metadata-generation-settings"
     >
       <SettingsCard>
