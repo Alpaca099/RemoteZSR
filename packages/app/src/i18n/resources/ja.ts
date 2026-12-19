@@ -2973,6 +2973,10 @@ export const ja: TranslationResources = {
     general: {
       title: "一般",
       sending: "送信",
+      closeToTray: {
+        label: "Close window to system tray",
+        hint: "Hide to the system tray when closing the window and keep running in the background; quit from the tray menu.",
+      },
       setup: {
         label: "セットアップ",
         description: "ようこそガイドをもう一度開く",

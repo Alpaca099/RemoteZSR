@@ -1859,7 +1859,7 @@ export const en = {
   startup: {
     errorTitle: "Something went wrong",
     errorDescription:
-      "The local server failed to start. If this keeps happening, please report the issue on GitHub and include the logs below.",
+      "The local server failed to start. If this keeps happening, copy the logs below.",
     logs: {
       loading: "Loading daemon logs...",
       unavailable: "No daemon logs available.",
@@ -3106,6 +3106,10 @@ export const en = {
     general: {
       title: "General",
       sending: "Sending",
+      closeToTray: {
+        label: "Close window to system tray",
+        hint: "Hide to the system tray when closing the window and keep running in the background; quit from the tray menu.",
+      },
       setup: {
         label: "Setup",
         description: "Run the welcome guide again",

@@ -125,6 +125,7 @@ import {
   isDefaultAgentCreateConfigUnattended,
   resolveDefaultAgentCreateConfig,
 } from "../create-agent-mode.js";
+import { readDshSessionMetadata, type DshSessionMetadata } from "./dsh-session-metadata.js";
 import { importSessionFromPersistence } from "../provider-session-import.js";
 import { StaleProviderSessionError } from "../stale-provider-session-error.js";
 import {
@@ -1068,6 +1069,29 @@ function resolveAcpClientInfo(): { name: string; title: string; version: string 
   return cachedAcpClientInfo;
 }
 
+function describeImportedSession(
+  session: ListSessionsResponse["sessions"][number],
+  previews: ACPImportPromptPreviews | null,
+  dsh: DshSessionMetadata | null,
+): ImportableProviderSession {
+  let lastActivityAt = new Date(0);
+  if (session.updatedAt) lastActivityAt = new Date(session.updatedAt);
+  else if (dsh?.lastActivityAt) lastActivityAt = new Date(dsh.lastActivityAt);
+  return {
+    providerHandleId: session.sessionId,
+    cwd: session.cwd,
+    title:
+      session.title ??
+      dsh?.title ??
+      previews?.firstPromptPreview ??
+      dsh?.firstPromptPreview ??
+      null,
+    firstPromptPreview: previews?.firstPromptPreview ?? dsh?.firstPromptPreview ?? null,
+    lastPromptPreview: previews?.lastPromptPreview ?? dsh?.lastPromptPreview ?? null,
+    lastActivityAt,
+  };
+}
+
 export class ACPAgentClient implements AgentClient {
   readonly provider: string;
   readonly catalogRefresh: ProviderCatalogRefreshMode = "on_demand";
@@ -1480,15 +1504,10 @@ export class ACPAgentClient implements AgentClient {
     const loadedPreviews = canLoadHistory
       ? await this.loadImportPromptPreviews(probe, history, session, historyDeadline, signal)
       : null;
-    if (loadedPreviews?.hasConversation === false) return null;
-    return {
-      providerHandleId: session.sessionId,
-      cwd: session.cwd,
-      title: session.title ?? null,
-      firstPromptPreview: loadedPreviews?.firstPromptPreview ?? null,
-      lastPromptPreview: loadedPreviews?.lastPromptPreview ?? null,
-      lastActivityAt: session.updatedAt ? new Date(session.updatedAt) : new Date(0),
-    };
+    const isDshProvider = this.provider === "dsh" || this.provider === "dsh-pi";
+    const dsh = isDshProvider ? await readDshSessionMetadata(session.sessionId) : null;
+    if (loadedPreviews?.hasConversation === false || dsh?.blank === true) return null;
+    return describeImportedSession(session, loadedPreviews, dsh);
   }
 
   private async loadImportPromptPreviews(

@@ -42,6 +42,7 @@ const DEFAULT_DESKTOP: DesktopSettings = {
     manageBuiltInDaemon: true,
     keepRunningAfterQuit: false,
   },
+  tray: { enabled: false },
 };
 
 export function createFakeDesktopBridge(

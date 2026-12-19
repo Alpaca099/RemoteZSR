@@ -376,10 +376,39 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
           </DropdownMenu>
         </SettingsRow>
         {isNative ? null : <ShowSetupAgainRow />}
+        <CloseToTrayRow />
         <PluginExecutionBypassRow />
         {getExternalProtocolApprovalsHandle() ? <ExternalAppLinksRow /> : null}
       </SettingsCard>
     </SettingsSection>
+  );
+}
+
+function CloseToTrayRow() {
+  const { t } = useTranslation();
+  const { settings, isSaving, updateSettings } = useDesktopSettings();
+  const handleChange = useCallback(
+    (enabled: boolean) => {
+      void updateSettings({ tray: { enabled } }).catch(() => {
+        // useDesktopSettings owns the user-visible IPC error.
+      });
+    },
+    [updateSettings],
+  );
+  if (!isElectronRuntime()) return null;
+  return (
+    <SettingsRow
+      label={t("settings.general.enabled.label")}
+      hint={t("settings.general.enabled.hint")}
+    >
+      <Switch
+        value={settings.tray.enabled}
+        onValueChange={handleChange}
+        disabled={isSaving}
+        accessibilityLabel={t("settings.general.enabled.label")}
+        testID="settings-close-to-tray-switch"
+      />
+    </SettingsRow>
   );
 }
 

@@ -8,6 +8,7 @@ import { LaunchWrapUnsupportedError, ProviderOptionsValidationError } from "./pr
 import type { AgentToolResult } from "@getpaseo/plugin/server";
 import type { RuntimeCleanupCandidate } from "./idle-runtime-cleanup/index.js";
 import { AgentNotFoundError, ensureAgentLoaded } from "./agent-loading.js";
+import { enrichDshImportableSession, isDshProvider } from "./providers/dsh-session-metadata.js";
 import { AgentTurnBusyError, AgentTurnChangedError } from "./agent-prompt.js";
 import { TimelineProjection } from "./timeline-projection.js";
 import { lastAssistantMessageText } from "./assistant-message.js";
@@ -2077,10 +2078,21 @@ export class AgentManager {
             IMPORTABLE_SESSION_LIST_TIMEOUT_MS,
             `Timed out listing importable sessions for provider '${provider}' after ${IMPORTABLE_SESSION_LIST_TIMEOUT_MS}ms`,
           );
-          return {
-            sessions: sessions
+          const enriched = await Promise.all(
+            sessions
               .filter((session) => matchesImportableSessionQuery(session, options?.query))
-              .map((session) => Object.assign(session, { provider })),
+              .map(async (session) => {
+                const value = isDshProvider(provider)
+                  ? await enrichDshImportableSession(session)
+                  : session;
+                return value ? Object.assign(value, { provider }) : null;
+              }),
+          );
+          return {
+            sessions: enriched.filter(
+              (session): session is ImportableProviderSession & { provider: AgentProvider } =>
+                session !== null,
+            ),
             error: null,
           };
         } catch (error) {

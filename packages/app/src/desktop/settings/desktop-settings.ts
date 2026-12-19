@@ -25,6 +25,9 @@ export interface DesktopSettings {
     manageBuiltInDaemon: boolean;
     keepRunningAfterQuit: boolean;
   };
+  tray: {
+    enabled: boolean;
+  };
 }
 
 export interface DesktopSettingsPatch {
@@ -32,6 +35,7 @@ export interface DesktopSettingsPatch {
   updates?: Partial<DesktopSettings["updates"]>;
   notifications?: Partial<DesktopSettings["notifications"]>;
   daemon?: Partial<DesktopSettings["daemon"]>;
+  tray?: Partial<DesktopSettings["tray"]>;
 }
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
@@ -45,6 +49,9 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   daemon: {
     manageBuiltInDaemon: true,
     keepRunningAfterQuit: false,
+  },
+  tray: {
+    enabled: false,
   },
 };
 
@@ -166,6 +173,7 @@ function parseDesktopSettings(raw: unknown): DesktopSettings {
   const record = isRecord(raw) ? raw : {};
   const notifications = isRecord(record.notifications) ? record.notifications : {};
   const daemon = isRecord(record.daemon) ? record.daemon : {};
+  const tray = isRecord(record.tray) ? record.tray : {};
 
   return {
     releaseChannel: "stable",
@@ -188,6 +196,10 @@ function parseDesktopSettings(raw: unknown): DesktopSettings {
           ? daemon.keepRunningAfterQuit
           : DEFAULT_DESKTOP_SETTINGS.daemon.keepRunningAfterQuit,
     },
+    tray: {
+      enabled:
+        typeof tray.enabled === "boolean" ? tray.enabled : DEFAULT_DESKTOP_SETTINGS.tray.enabled,
+    },
   };
 }
 
@@ -209,6 +221,10 @@ function mergeDesktopSettings(
       ...current.daemon,
       ...updates.daemon,
     },
+    tray: {
+      ...current.tray,
+      ...updates.tray,
+    },
   };
 }
 
@@ -218,6 +234,7 @@ function normalizePatch(updates: DesktopSettingsPatch): Record<string, unknown> 
     ...(updates.updates ? { updates: updates.updates } : {}),
     ...(updates.notifications ? { notifications: updates.notifications } : {}),
     ...(updates.daemon ? { daemon: updates.daemon } : {}),
+    ...(updates.tray ? { tray: updates.tray } : {}),
   };
 }
 

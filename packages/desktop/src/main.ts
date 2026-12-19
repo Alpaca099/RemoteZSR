@@ -25,6 +25,7 @@ import {
   ClipboardItem,
   clipboard,
   Menu,
+  Tray,
   ipcMain,
   nativeImage,
   net,
@@ -110,7 +111,10 @@ import {
   type DesktopWindowOwner,
   type OwnedDesktopWindow,
 } from "./window/desktop-window-owner.js";
-import { getDesktopSettingsStore } from "./settings/desktop-settings-electron.js";
+import {
+  getDesktopSettingsStore,
+  observeDesktopSettings,
+} from "./settings/desktop-settings-electron.js";
 import { clampWindowStateToWorkAreas, createWindowStateStore } from "./settings/window-state.js";
 import {
   isDesktopManagedDaemonRunningSync,
@@ -862,6 +866,60 @@ const browserHostComputerName =
 const desktopOsVersion = resolveDesktopOsVersion();
 const browserHostSessionCode = randomBytes(3).toString("hex").toUpperCase();
 let browserHostWindowNumber = 0;
+let appTray: Tray | null = null;
+let enabledEnabled = false;
+let appQuitting = false;
+
+function showAppFromTray(): void {
+  const windows = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed());
+  if (windows.length === 0) {
+    void desktopWindowOwner.restoreWhenActivated().catch((error) => {
+      log.error("[tray] failed to restore a window", error);
+    });
+    return;
+  }
+  const win = windows.find((candidate) => candidate.isVisible()) ?? windows[0];
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+async function ensureAppTray(): Promise<void> {
+  if (appTray) return;
+  const iconPath = await getEffectiveAppIconPath();
+  const icon = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
+  if (icon.isEmpty()) return;
+  appTray = new Tray(icon.resize({ width: 16, height: 16 }));
+  appTray.setToolTip(APP_NAME);
+  appTray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "显示 LMP", click: showAppFromTray },
+      { type: "separator" },
+      {
+        label: "退出",
+        click: () => {
+          app.quit();
+        },
+      },
+    ]),
+  );
+  appTray.on("click", showAppFromTray);
+  appTray.on("double-click", showAppFromTray);
+}
+
+function destroyAppTray(): void {
+  appTray?.destroy();
+  appTray = null;
+}
+
+function applyTraySettings(enabled: boolean): void {
+  enabledEnabled = enabled;
+  if (enabled) {
+    void ensureAppTray();
+  } else {
+    destroyAppTray();
+  }
+}
 
 async function createWindow(
   options: {
@@ -931,6 +989,12 @@ async function createWindow(
   });
   mainWindow.webContents.once("destroyed", () => {
     desktopAttachments.unregisterWindow(webContentsId);
+  });
+  mainWindow.on("close", (event) => {
+    if (!enabledEnabled || appQuitting) return;
+    event.preventDefault();
+    mainWindow.hide();
+    void ensureAppTray();
   });
   mainWindow.on("closed", () => {
     options.onClosed?.(webContentsId);
@@ -1194,6 +1258,8 @@ async function bootstrap(): Promise<void> {
   }
 
   await app.whenReady();
+  observeDesktopSettings((settings) => applyTraySettings(settings.tray.enabled));
+  applyTraySettings((await getDesktopSettingsStore().get()).tray.enabled);
   if (process.platform === "win32" && app.isPackaged) {
     const fs = await import("node:fs");
     const file = path.join(app.getPath("userData"), "LMP-diagnostics.json");
@@ -1401,6 +1467,10 @@ const quitLifecycle = createQuitLifecycle({
 electronAutoUpdater.on("before-quit-for-update", () => {
   log.info("[auto-updater] before-quit-for-update", { currentVersion: app.getVersion() });
   quitLifecycle.handleBeforeQuitForUpdate();
+});
+app.on("before-quit", () => {
+  appQuitting = true;
+  destroyAppTray();
 });
 app.on("before-quit", quitLifecycle.handleBeforeQuit);
 registerExternalQuitSignals({ signals: process, quit: () => app.quit() });

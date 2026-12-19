@@ -1021,7 +1021,7 @@ function useCommandCenterState(
   const emptyText = resolveEmptyText({
     isArchivedTab,
     query,
-    noArchivedWorkspacesText: t("shell.commandCenter.noArchivedWorkspaces"),
+    noArchivedWorkspacesText: t("archivedAgents.empty"),
     noMatchesText: t("shell.commandCenter.noMatches"),
   });
   const scopeKey = activeSublist ? `sublist:${activeSublist.id}` : `tab:${tab}`;
@@ -2157,7 +2157,7 @@ export function CommandCenter({
                 loading={state.remoteSearchLoading}
                 loadingLabel={state.remoteSearchLoadingLabel}
               />
-              <View style={styles.tabBar}>{scopeBar}</View>
+              {state.tab === "archived" ? null : <View style={styles.tabBar}>{scopeBar}</View>}
               <CommandCenterRowStateProvider value={interaction}>
                 <FlatList ref={setList} {...commonListProps} />
               </CommandCenterRowStateProvider>

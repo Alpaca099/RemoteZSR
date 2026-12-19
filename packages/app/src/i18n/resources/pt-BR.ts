@@ -2989,6 +2989,10 @@ export const ptBR: TranslationResources = {
     general: {
       title: "Geral",
       sending: "Envio",
+      closeToTray: {
+        label: "Close window to system tray",
+        hint: "Hide to the system tray when closing the window and keep running in the background; quit from the tray menu.",
+      },
       setup: {
         label: "Configuração",
         description: "Abrir o guia de boas-vindas novamente",

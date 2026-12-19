@@ -22,7 +22,6 @@ import ShieldOff from "lucide-react-native/icons/shield-off";
 import Trash2 from "lucide-react-native/icons/trash";
 import type { PluginListItem, PluginLogEntry } from "@getpaseo/protocol/messages";
 import {
-  pluginReportBugUrl,
   pluginSafeHttpsUrl,
   pluginSafeLinks,
   type PluginListing,
@@ -124,10 +123,6 @@ function actionLinkIcon(icon?: string) {
     default:
       return linkIcon;
   }
-}
-
-function reportBugUrl(repositoryUrl?: string): string | undefined {
-  return repositoryUrl ? pluginReportBugUrl(repositoryUrl) : undefined;
 }
 
 type TriggerState = PressableStateCallbackType & { hovered?: boolean; open?: boolean };
@@ -233,12 +228,10 @@ function CustomLinkMenuItem({ entry }: { entry: SafeActionLink }) {
 
 function ListingMenuItems({
   repoHref,
-  bugHref,
   npmHref,
   customLinks,
 }: {
   repoHref?: string;
-  bugHref?: string;
   npmHref?: string;
   customLinks: readonly SafeActionLink[];
 }) {
@@ -246,23 +239,15 @@ function ListingMenuItems({
   const openRepository = useCallback(() => {
     if (repoHref) void openExternalUrl(repoHref);
   }, [repoHref]);
-  const openBug = useCallback(() => {
-    if (bugHref) void openExternalUrl(bugHref);
-  }, [bugHref]);
   const openNpm = useCallback(() => {
     if (npmHref) void openExternalUrl(npmHref);
   }, [npmHref]);
-  const hasBuiltIn = Boolean(repoHref || bugHref || npmHref);
+  const hasBuiltIn = Boolean(repoHref || npmHref);
   return (
     <>
       {repoHref ? (
         <DropdownMenuItem leading={linkIcon} onSelect={openRepository}>
           {t("settings.plugins.gallery.actions.repository")}
-        </DropdownMenuItem>
-      ) : null}
-      {bugHref ? (
-        <DropdownMenuItem leading={bugIcon} onSelect={openBug}>
-          {t("settings.plugins.gallery.actions.reportBug")}
         </DropdownMenuItem>
       ) : null}
       {npmHref ? (
@@ -433,10 +418,9 @@ export function PluginActionsMenu({
   const openLogs = useCallback(() => setLogsOpen(true), []);
   const closeLogs = useCallback(() => setLogsOpen(false), []);
   const repoHref = pluginSafeHttpsUrl(repositoryUrl ?? listing?.repository.url);
-  const bugHref = reportBugUrl(repoHref);
   const npmHref = listingNpmUrl(listing);
   const customLinks = useMemo(() => collectSafeLinks(listing), [listing]);
-  const hasListingLinks = Boolean(repoHref || bugHref || npmHref || customLinks.length > 0);
+  const hasListingLinks = Boolean(repoHref || npmHref || customLinks.length > 0);
   if (!plugin && !hasListingLinks) return null;
 
   const fallbackName = plugin ? pluginDisplayName(plugin) : (listing?.name ?? "");
@@ -464,12 +448,7 @@ export function PluginActionsMenu({
               onToggleClientExecution={toggleClientExecution}
             />
           ) : null}
-          <ListingMenuItems
-            repoHref={repoHref}
-            bugHref={bugHref}
-            npmHref={npmHref}
-            customLinks={customLinks}
-          />
+          <ListingMenuItems repoHref={repoHref} npmHref={npmHref} customLinks={customLinks} />
           {plugin ? <InstalledMenuRemove pendingAction={pendingAction} onRemove={remove} /> : null}
         </DropdownMenuContent>
       </DropdownMenu>

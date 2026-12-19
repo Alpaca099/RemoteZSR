@@ -1829,7 +1829,7 @@ export const zhCN: TranslationResources = {
   },
   startup: {
     errorTitle: "出现问题",
-    errorDescription: "本地服务器启动失败。如果持续发生，请在 GitHub 报告问题并附上下方日志。",
+    errorDescription: "本地服务器启动失败。如果持续发生，请复制下方日志。",
     logs: {
       loading: "正在加载 daemon 日志...",
       unavailable: "没有可用的 daemon 日志。",
@@ -2968,6 +2968,10 @@ export const zhCN: TranslationResources = {
     general: {
       title: "通用",
       sending: "发送",
+      closeToTray: {
+        label: "关闭窗口时隐藏到系统托盘",
+        hint: "点击窗口右上角关闭按钮时隐藏到系统托盘并继续在后台运行；可从托盘菜单退出。",
+      },
       setup: {
         label: "设置",
         description: "重新打开欢迎指南",

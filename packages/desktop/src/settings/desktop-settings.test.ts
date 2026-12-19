@@ -87,6 +87,7 @@ describe("desktop-settings", () => {
         manageBuiltInDaemon: true,
         keepRunningAfterQuit: false,
       },
+      tray: { enabled: false },
     });
   });
 
@@ -139,6 +140,7 @@ describe("desktop-settings", () => {
         manageBuiltInDaemon: true,
         keepRunningAfterQuit: false,
       },
+      tray: { enabled: false },
     });
     expect(files).toEqual(["desktop-settings.json"]);
   });
@@ -373,6 +375,7 @@ describe("desktop-settings", () => {
         manageBuiltInDaemon: false,
         keepRunningAfterQuit: false,
       },
+      tray: { enabled: false },
     });
     expect(ignoredSecondMigration).toEqual(migrated);
   });
@@ -416,6 +419,7 @@ describe("desktop-settings", () => {
       updates: { mode: "automatic" },
       notifications: { playSound: false },
       daemon: { manageBuiltInDaemon: true, keepRunningAfterQuit: false },
+      tray: { enabled: true },
     });
   });
 

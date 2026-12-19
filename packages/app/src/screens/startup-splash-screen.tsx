@@ -12,12 +12,10 @@ import MaskedView from "@react-native-masked-view/masked-view";
 import Svg, { Defs, LinearGradient as SvgLinearGradient, Rect, Stop } from "react-native-svg";
 import * as Clipboard from "expo-clipboard";
 import { useTranslation } from "react-i18next";
-import { openBugReport } from "@/utils/bug-report";
 import { openExternalUrl } from "@/utils/open-external-url";
 import BookOpen from "lucide-react-native/icons/book-open";
 import Copy from "lucide-react-native/icons/copy";
 import RotateCw from "lucide-react-native/icons/rotate-cw";
-import TriangleAlert from "lucide-react-native/icons/triangle-alert";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { LMP_MARK_PATH, PaseoLogo } from "@/components/icons/paseo-logo";
 import { SciFiBackdrop } from "@/lmp-account/sci-fi-backdrop";
@@ -376,10 +374,6 @@ export function StartupSplashScreen({ bootstrapState }: StartupSplashScreenProps
     () => <Copy size={16} color={theme.colors.foreground} />,
     [theme.colors.foreground],
   );
-  const warningIcon = useMemo(
-    () => <TriangleAlert size={16} color={theme.colors.foreground} />,
-    [theme.colors.foreground],
-  );
   const bookIcon = useMemo(
     () => <BookOpen size={16} color={theme.colors.foreground} />,
     [theme.colors.foreground],
@@ -436,9 +430,6 @@ export function StartupSplashScreen({ bootstrapState }: StartupSplashScreenProps
           <View style={styles.actionRow}>
             <Button variant="secondary" leftIcon={copyIcon} onPress={handleCopyLogs}>
               Copy logs
-            </Button>
-            <Button variant="outline" leftIcon={warningIcon} onPress={openBugReport}>
-              Open GitHub issue
             </Button>
             <Button variant="outline" leftIcon={bookIcon} onPress={openDocs}>
               Docs

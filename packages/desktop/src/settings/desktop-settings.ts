@@ -20,6 +20,9 @@ export interface DesktopSettings {
     manageBuiltInDaemon: boolean;
     keepRunningAfterQuit: boolean;
   };
+  tray: {
+    enabled: boolean;
+  };
 }
 
 interface DesktopSettingsPatch {
@@ -27,6 +30,7 @@ interface DesktopSettingsPatch {
   updates?: Partial<DesktopSettings["updates"]>;
   notifications?: Partial<DesktopSettings["notifications"]>;
   daemon?: Partial<DesktopSettings["daemon"]>;
+  tray?: Partial<DesktopSettings["tray"]>;
 }
 
 export interface DesktopSettingsStore {
@@ -46,6 +50,9 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   daemon: {
     manageBuiltInDaemon: true,
     keepRunningAfterQuit: false,
+  },
+  tray: {
+    enabled: false,
   },
 };
 
@@ -75,12 +82,19 @@ const DaemonSchema = z
   })
   .catch(() => ({ ...DEFAULT_DESKTOP_SETTINGS.daemon }));
 
+const TraySchema = z
+  .looseObject({
+    enabled: z.boolean().catch(DEFAULT_DESKTOP_SETTINGS.tray.enabled),
+  })
+  .catch(() => ({ ...DEFAULT_DESKTOP_SETTINGS.tray }));
+
 const DesktopSettingsSchema = z
   .looseObject({
     releaseChannel: ReleaseChannelSchema.catch(DEFAULT_DESKTOP_SETTINGS.releaseChannel),
     updates: UpdatesSchema,
     notifications: NotificationsSchema,
     daemon: DaemonSchema,
+    tray: TraySchema,
   })
   .catch(() => buildDefaultSettings());
 
@@ -133,6 +147,7 @@ function buildDefaultSettings(): StoredDesktopSettings {
     updates: { ...DEFAULT_DESKTOP_SETTINGS.updates },
     notifications: { ...DEFAULT_DESKTOP_SETTINGS.notifications },
     daemon: { ...DEFAULT_DESKTOP_SETTINGS.daemon },
+    tray: { ...DEFAULT_DESKTOP_SETTINGS.tray },
   };
 }
 
@@ -156,6 +171,7 @@ function toDesktopSettings(stored: StoredDesktopSettings): DesktopSettings {
       manageBuiltInDaemon: stored.daemon.manageBuiltInDaemon,
       keepRunningAfterQuit: stored.daemon.keepRunningAfterQuit,
     },
+    tray: { enabled: stored.tray.enabled },
   };
 }
 
@@ -199,6 +215,13 @@ function coerceDesktopSettingsPatch(input: unknown): DesktopSettingsPatch {
     }
   }
 
+  if (isRecord(input.tray)) {
+    const enabled = coerceBoolean(input.tray.enabled);
+    if (enabled !== null) {
+      patch.tray = { enabled };
+    }
+  }
+
   return patch;
 }
 
@@ -233,6 +256,7 @@ function mergeDesktopSettings(
     updates: { ...current.updates, ...patch.updates },
     notifications: { ...current.notifications, ...patch.notifications },
     daemon: { ...current.daemon, ...patch.daemon },
+    tray: { ...current.tray, ...patch.tray },
   };
 }
 
