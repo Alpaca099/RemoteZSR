@@ -34,7 +34,7 @@
   "peerDependencies": {
     "katex": ">=0.16.0",
     "react": "*",
-    "react-native": "*"
+    "react-native": "0.89.0"
   },
   "peerDependenciesMeta": {
     "katex": {
