@@ -141,37 +141,51 @@ export function releases(db, path) {
       };
       return res.end(JSON.stringify(data));
     }
+    const blockmap = name.endsWith(".blockmap");
+    const binaryName = blockmap ? name.slice(0, -9) : name;
     const r = one(
       "SELECT * FROM releases WHERE platform=? AND name=? AND published>0",
       platform,
-      name,
+      binaryName,
     );
     if (!r) return end(404);
-    const file = join(dir, r.id);
-    if (statSync(file).size !== r.bytes) return end(503);
+    const file = join(dir, r.id + (blockmap ? ".blockmap" : ""));
+    let fileSize = 0;
+    try {
+      fileSize = statSync(file).size;
+    } catch {
+      return end(404);
+    }
+    if (!blockmap && fileSize !== r.bytes) return end(503);
+    const totalSize = fileSize;
     let start = 0,
-      endByte = r.bytes - 1;
+      endByte = totalSize - 1;
     const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
     if (m) {
       start = Number(m[1]);
       if (m[2]) endByte = Math.min(endByte, Number(m[2]));
       if (start > endByte) {
-        res.setHeader("Content-Range", "bytes */" + r.bytes);
+        res.setHeader("Content-Range", "bytes */" + totalSize);
         return end(416);
       }
       res.statusCode = 206;
-      res.setHeader("Content-Range", "bytes " + start + "-" + endByte + "/" + r.bytes);
+      res.setHeader("Content-Range", "bytes " + start + "-" + endByte + "/" + totalSize);
     }
     res.setHeader("Accept-Ranges", "bytes");
     res.setHeader(
       "Content-Type",
-      isAndroid(platform) ? "application/vnd.android.package-archive" : "application/octet-stream",
+      blockmap || !isAndroid(platform)
+        ? "application/octet-stream"
+        : "application/vnd.android.package-archive",
     );
-    res.setHeader("Content-Disposition", 'attachment; filename="' + r.name + '"');
+    res.setHeader(
+      "Content-Disposition",
+      'attachment; filename="' + r.name + (blockmap ? ".blockmap" : "") + '"',
+    );
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("Content-Length", endByte - start + 1);
     if (req.method === "HEAD") return res.end();
-    if (!req.headers.range)
+    if (!req.headers.range && !blockmap)
       res.once("finish", () => {
         if (db.isOpen) run("UPDATE releases SET downloads=downloads+1 WHERE id=?", r.id);
       });
