@@ -127,7 +127,7 @@
     "react-dom": "19.2.3",
     "react-freeze": "1.0.4",
     "react-i18next": "17.0.8",
-    "react-native": "0.86.3",
+    "react-native": "0.89.0",
     "react-native-draggable-flatlist": "4.0.3",
     "react-native-edge-to-edge": "1.8.1",
     "react-native-enriched-markdown": "*",
