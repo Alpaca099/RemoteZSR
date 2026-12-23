@@ -1,6 +1,6 @@
 {
   "name": "@getpaseo/website",
-  "version": "0.23.21",
+  "version": "0.23.22",
   "private": true,
   "type": "module",
   "scripts": {

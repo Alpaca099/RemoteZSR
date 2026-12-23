@@ -2,11 +2,26 @@ import { useCallback, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { router, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import Folder from "lucide-react-native/icons/folder";
+import Terminal from "lucide-react-native/icons/terminal";
 import { AgentStatusDot } from "@/components/agent-status-dot";
 import { PressRow } from "@/components/ui/press-row";
 import { buildHostAgentDetailRoute } from "@/utils/host-routes";
 import { useSessionStore, type Agent } from "@/stores/session-store";
+
+const ThemedChevronDown = withUnistyles(ChevronDown, (theme) => ({
+  color: theme.colors.foregroundMuted,
+}));
+const ThemedChevronRight = withUnistyles(ChevronRight, (theme) => ({
+  color: theme.colors.foregroundMuted,
+}));
+const ThemedFolder = withUnistyles(Folder, (theme) => ({ color: theme.colors.foregroundMuted }));
+const ThemedTerminal = withUnistyles(Terminal, (theme) => ({
+  color: theme.colors.foregroundMuted,
+}));
 
 const PROVIDER_LABELS: Record<string, string> = {
   claude: "Claude Code",
@@ -27,6 +42,8 @@ const PROVIDER_LABELS: Record<string, string> = {
   hermes: "Hermes",
   hoplite: "Hoplite",
 };
+
+const WORKSPACE_PREVIEW_LIMIT = 6;
 
 interface WorkspaceSessionGroup {
   key: string;
@@ -110,6 +127,10 @@ function buildCliGroups(
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
+function CountBadge({ count }: { count: number }) {
+  return <Text style={styles.countBadge}>{count}</Text>;
+}
+
 function CliProviderRow({
   group,
   collapsed,
@@ -129,9 +150,12 @@ function CliProviderRow({
       highlightStyle={styles.rowPressed}
       pressTestID={`cli-provider-${group.provider}`}
     >
-      <Text style={styles.chevron}>{collapsed ? "▸" : "▾"}</Text>
-      <Text style={styles.providerLabel}>{group.label}</Text>
-      <Text style={styles.count}>{group.count}</Text>
+      {collapsed ? <ThemedChevronRight size={14} /> : <ThemedChevronDown size={14} />}
+      <ThemedTerminal size={14} />
+      <Text numberOfLines={1} style={styles.providerLabel}>
+        {group.label}
+      </Text>
+      <CountBadge count={group.count} />
     </PressRow>
   );
 }
@@ -155,11 +179,38 @@ function CliWorkspaceRow({
       highlightStyle={styles.rowPressed}
       pressTestID={`cli-workspace-${workspace.key}`}
     >
-      <Text style={styles.chevronSmall}>{expanded ? "▾" : "▸"}</Text>
+      {expanded ? <ThemedChevronDown size={13} /> : <ThemedChevronRight size={13} />}
+      <ThemedFolder size={13} />
       <Text numberOfLines={1} style={styles.workspaceName}>
         {workspace.name}
       </Text>
-      <Text style={styles.count}>{workspace.sessions.length}</Text>
+      <CountBadge count={workspace.sessions.length} />
+    </PressRow>
+  );
+}
+
+function CliShowMoreRow({
+  provider,
+  hiddenCount,
+  expanded,
+  onToggle,
+}: {
+  provider: string;
+  hiddenCount: number;
+  expanded: boolean;
+  onToggle: (provider: string) => void;
+}) {
+  const handlePress = useCallback(() => onToggle(provider), [onToggle, provider]);
+  return (
+    <PressRow
+      accessibilityRole="button"
+      accessibilityLabel={expanded ? "收起" : "显示更多"}
+      onPress={handlePress}
+      style={styles.showMoreRow}
+      highlightStyle={styles.rowPressed}
+      pressTestID="cli-show-more-workspaces"
+    >
+      <Text style={styles.showMoreText}>{expanded ? "收起" : `显示更多 (${hiddenCount})`}</Text>
     </PressRow>
   );
 }
@@ -196,6 +247,7 @@ export function CliGroupedWorkspaceList() {
   const groups = useMemo(() => buildCliGroups(sessions), [sessions]);
   const [collapsedProviders, setCollapsedProviders] = useState<Set<string>>(() => new Set());
   const [expandedWorkspaces, setExpandedWorkspaces] = useState<Set<string>>(() => new Set());
+  const [expandedProviders, setExpandedProviders] = useState<Set<string>>(() => new Set());
 
   const toggleProvider = useCallback((provider: string) => {
     setCollapsedProviders((current) => {
@@ -215,6 +267,15 @@ export function CliGroupedWorkspaceList() {
     });
   }, []);
 
+  const toggleShowMore = useCallback((provider: string) => {
+    setExpandedProviders((current) => {
+      const next = new Set(current);
+      if (next.has(provider)) next.delete(provider);
+      else next.add(provider);
+      return next;
+    });
+  }, []);
+
   const openAgent = useCallback((agent: Agent) => {
     router.navigate(buildHostAgentDetailRoute(agent.serverId, agent.id, agent.workspaceId) as Href);
   }, []);
@@ -225,13 +286,22 @@ export function CliGroupedWorkspaceList() {
 
   return (
     <View style={styles.root} testID="cli-grouped-workspaces">
-      {groups.map((group) => {
+      {groups.map((group, groupIndex) => {
         const providerCollapsed = collapsedProviders.has(group.provider);
+        const showAllWorkspaces = expandedProviders.has(group.provider);
+        const visibleWorkspaces = showAllWorkspaces
+          ? group.workspaces
+          : group.workspaces.slice(0, WORKSPACE_PREVIEW_LIMIT);
+        const hiddenWorkspaceCount = group.workspaces.length - visibleWorkspaces.length;
         return (
-          <View key={group.provider} style={styles.providerBlock}>
+          <View
+            key={group.provider}
+            style={[styles.providerBlock, groupIndex > 0 && styles.providerDivider]}
+          >
             <CliProviderRow group={group} collapsed={providerCollapsed} onToggle={toggleProvider} />
-            {!providerCollapsed
-              ? group.workspaces.map((workspace) => {
+            {!providerCollapsed ? (
+              <View style={styles.workspaceTree}>
+                {visibleWorkspaces.map((workspace) => {
                   const expanded = expandedWorkspaces.has(workspace.key);
                   return (
                     <View key={workspace.key} style={styles.workspaceBlock}>
@@ -247,8 +317,17 @@ export function CliGroupedWorkspaceList() {
                         : null}
                     </View>
                   );
-                })
-              : null}
+                })}
+                {group.workspaces.length > WORKSPACE_PREVIEW_LIMIT ? (
+                  <CliShowMoreRow
+                    provider={group.provider}
+                    hiddenCount={showAllWorkspaces ? 0 : hiddenWorkspaceCount}
+                    expanded={showAllWorkspaces}
+                    onToggle={toggleShowMore}
+                  />
+                ) : null}
+              </View>
+            ) : null}
           </View>
         );
       })}
@@ -259,17 +338,24 @@ export function CliGroupedWorkspaceList() {
 const styles = StyleSheet.create((theme) => ({
   root: {
     paddingTop: theme.spacing[1],
-    paddingBottom: theme.spacing[2],
+    paddingBottom: theme.spacing[3],
   },
   providerBlock: {
-    paddingTop: theme.spacing[1],
+    paddingTop: theme.spacing[2],
+  },
+  providerDivider: {
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+    marginTop: theme.spacing[2],
   },
   providerRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.spacing[1],
-    paddingVertical: theme.spacing[1],
+    gap: theme.spacing[2],
+    paddingVertical: theme.spacing[2],
     paddingHorizontal: theme.spacing[2],
+    marginHorizontal: theme.spacing[1],
+    borderRadius: theme.borderRadius.md,
   },
   providerLabel: {
     flex: 1,
@@ -277,15 +363,22 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: 12,
     fontWeight: "600",
   },
+  workspaceTree: {
+    marginLeft: theme.spacing[3],
+    paddingLeft: theme.spacing[2],
+    borderLeftWidth: 1,
+    borderLeftColor: theme.colors.border,
+  },
   workspaceBlock: {
-    marginLeft: theme.spacing[2],
+    marginTop: 1,
   },
   workspaceRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.spacing[1],
-    paddingVertical: theme.spacing[1],
+    gap: theme.spacing[2],
+    paddingVertical: 5,
     paddingHorizontal: theme.spacing[2],
+    marginRight: theme.spacing[1],
     borderRadius: theme.borderRadius.md,
   },
   workspaceName: {
@@ -297,28 +390,37 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
-    paddingVertical: theme.spacing[1],
+    paddingVertical: 4,
     paddingLeft: theme.spacing[4],
     paddingRight: theme.spacing[2],
+    marginRight: theme.spacing[1],
+    borderRadius: theme.borderRadius.md,
   },
   sessionTitle: {
     flex: 1,
     color: theme.colors.foregroundMuted,
     fontSize: 12,
   },
-  chevron: {
-    width: 10,
+  countBadge: {
+    minWidth: 18,
+    textAlign: "center",
+    color: theme.colors.foregroundMuted,
+    backgroundColor: theme.colors.surfaceSidebarHover,
+    borderRadius: theme.borderRadius.full,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    fontSize: 10,
+    overflow: "hidden",
+  },
+  showMoreRow: {
+    paddingVertical: 5,
+    paddingHorizontal: theme.spacing[2],
+    marginRight: theme.spacing[1],
+    borderRadius: theme.borderRadius.md,
+  },
+  showMoreText: {
     color: theme.colors.foregroundMuted,
     fontSize: 11,
-  },
-  chevronSmall: {
-    width: 10,
-    color: theme.colors.foregroundMuted,
-    fontSize: 10,
-  },
-  count: {
-    color: theme.colors.foregroundMuted,
-    fontSize: 10,
   },
   time: {
     color: theme.colors.foregroundMuted,
