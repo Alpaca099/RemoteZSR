@@ -38,7 +38,7 @@ export async function importSessionFromPersistence(input: {
   const session = await input.resumeSession(persistence, config, input.context.launchContext);
   const history = await collectImportedHistory(session.streamHistory());
   let timeline = history.timeline;
-  if (timeline.length === 0 && (input.provider === "dsh" || input.provider === "dsh-pi")) {
+  if (input.provider === "dsh" || input.provider === "dsh-pi") {
     const handle = input.request.providerHandleId;
     let dshSessionId = handle;
     if (handle.startsWith("plugin:")) {
@@ -51,7 +51,8 @@ export async function importSessionFromPersistence(input: {
         dshSessionId = handle;
       }
     }
-    timeline = await readDshSessionTimeline(dshSessionId);
+    const nativeTimeline = await readDshSessionTimeline(dshSessionId);
+    if (nativeTimeline.length > 0) timeline = nativeTimeline;
   }
 
   return {
