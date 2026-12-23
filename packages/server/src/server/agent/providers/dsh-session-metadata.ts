@@ -2,7 +2,11 @@ import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
-import type { ImportableProviderSession, ImportedTimelineEntry } from "../agent-sdk-types.js";
+import type {
+  AgentTimelineItem,
+  ImportableProviderSession,
+  ImportedTimelineEntry,
+} from "../agent-sdk-types.js";
 
 export interface DshSessionMetadata {
   title: string | null;
@@ -76,24 +80,57 @@ export function isDshProvider(provider: string): boolean {
   return provider === "dsh" || provider === "dsh-pi";
 }
 
-/** Fill gaps left by DSH's own session list and drop empty DSH sessions. */
+const IMPORT_PROMPT_PREVIEW_MAX_LENGTH = 120;
+
+function normalizeImportPromptPreview(value: string): string {
+  const collapsed = value.replace(/\s+/g, " ").trim();
+  if (collapsed.length <= IMPORT_PROMPT_PREVIEW_MAX_LENGTH) {
+    return collapsed;
+  }
+  return `${collapsed.slice(0, IMPORT_PROMPT_PREVIEW_MAX_LENGTH - 1)}…`;
+}
+
+function isImportUserPromptEntry(
+  entry: ImportedTimelineEntry,
+): entry is ImportedTimelineEntry & {
+  item: Extract<AgentTimelineItem, { type: "user_message" }>;
+} {
+  return entry.item.type === "user_message" && entry.item.text.trim().length > 0;
+}
+
+/**
+ * Fill gaps left by DSH's own session list and drop empty DSH sessions. When the
+ * DSH projection cache has no turn outline (older sessions, or sessions never
+ * opened in the DSH Web App), fall back to the native session log so the import
+ * picker still shows a prompt preview.
+ */
 export async function enrichDshImportableSession(
   session: ImportableProviderSession,
 ): Promise<ImportableProviderSession | null> {
   const metadata = await readDshSessionMetadata(session.providerHandleId);
-  if (!metadata) return session;
-  if (metadata.blank) return null;
-  const title = session.title?.trim() || metadata.title;
-  const firstPromptPreview = session.firstPromptPreview ?? metadata.firstPromptPreview;
+  if (metadata?.blank) return null;
+  const title = session.title?.trim() || metadata?.title || session.title || null;
+  let firstPromptPreview = session.firstPromptPreview ?? metadata?.firstPromptPreview ?? null;
+  let lastPromptPreview = session.lastPromptPreview ?? metadata?.lastPromptPreview ?? null;
   let lastActivityAt = session.lastActivityAt;
-  if (lastActivityAt.getTime() <= 0 && metadata.lastActivityAt) {
+  if (lastActivityAt.getTime() <= 0 && metadata?.lastActivityAt) {
     lastActivityAt = new Date(metadata.lastActivityAt);
+  }
+  if (!firstPromptPreview || !lastPromptPreview) {
+    const timeline = await readDshSessionTimeline(session.providerHandleId);
+    const prompts = timeline
+      .filter(isImportUserPromptEntry)
+      .map((entry) => normalizeImportPromptPreview(entry.item.text));
+    if (prompts.length > 0) {
+      if (!firstPromptPreview) firstPromptPreview = prompts[0]!;
+      if (!lastPromptPreview) lastPromptPreview = prompts[prompts.length - 1]!;
+    }
   }
   return {
     ...session,
     title,
     firstPromptPreview,
-    lastPromptPreview: session.lastPromptPreview ?? metadata.lastPromptPreview,
+    lastPromptPreview,
     lastActivityAt,
   };
 }

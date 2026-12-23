@@ -66,6 +66,10 @@ export class GenericACPAgentClient extends ACPAgentClient {
     this.diagnosticPhaseTimeoutMs = options.diagnosticPhaseTimeoutMs;
   }
 
+  protected override effectiveProviderId(): string {
+    return this.providerId ?? this.provider;
+  }
+
   protected override async resolveLaunchCommand(): Promise<{ command: string; args: string[] }> {
     return {
       command: this.command[0],

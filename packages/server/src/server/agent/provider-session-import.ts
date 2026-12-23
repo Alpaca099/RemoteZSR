@@ -15,6 +15,8 @@ import type {
 
 export async function importSessionFromPersistence(input: {
   provider: AgentProvider;
+  /** Registered provider id when it differs from the base client provider (custom ACP providers). */
+  providerId?: AgentProvider;
   request: ImportProviderSessionInput;
   context: ImportProviderSessionContext;
   resumeSession: AgentClient["resumeSession"];
@@ -38,7 +40,8 @@ export async function importSessionFromPersistence(input: {
   const session = await input.resumeSession(persistence, config, input.context.launchContext);
   const history = await collectImportedHistory(session.streamHistory());
   let timeline = history.timeline;
-  if (input.provider === "dsh" || input.provider === "dsh-pi") {
+  const importProviderId = input.providerId ?? input.provider;
+  if (importProviderId === "dsh" || importProviderId === "dsh-pi") {
     const handle = input.request.providerHandleId;
     let dshSessionId = handle;
     if (handle.startsWith("plugin:")) {

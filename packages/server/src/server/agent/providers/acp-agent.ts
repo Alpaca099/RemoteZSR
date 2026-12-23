@@ -1504,7 +1504,8 @@ export class ACPAgentClient implements AgentClient {
     const loadedPreviews = canLoadHistory
       ? await this.loadImportPromptPreviews(probe, history, session, historyDeadline, signal)
       : null;
-    const isDshProvider = this.provider === "dsh" || this.provider === "dsh-pi";
+    const providerId = this.effectiveProviderId();
+    const isDshProvider = providerId === "dsh" || providerId === "dsh-pi";
     const dsh = isDshProvider ? await readDshSessionMetadata(session.sessionId) : null;
     if (loadedPreviews?.hasConversation === false || dsh?.blank === true) return null;
     return describeImportedSession(session, loadedPreviews, dsh);
@@ -1590,9 +1591,20 @@ export class ACPAgentClient implements AgentClient {
     }
   }
 
+  /**
+   * The provider id this client is registered under. Custom ACP providers (for
+   * example dsh) keep `provider` as "acp" because they extend the built-in ACP
+   * client, but callers still need the configured provider id for
+   * provider-specific behavior such as DSH import history and previews.
+   */
+  protected effectiveProviderId(): string {
+    return this.provider;
+  }
+
   async importSession(input: ImportProviderSessionInput, context: ImportProviderSessionContext) {
     return importSessionFromPersistence({
       provider: this.provider,
+      providerId: this.effectiveProviderId(),
       request: input,
       context,
       resumeSession: this.resumeSession.bind(this),
