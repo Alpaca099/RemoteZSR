@@ -20,6 +20,7 @@ import type {
 } from "@getpaseo/protocol/messages";
 import { getParentAgentIdFromLabels, PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { createRealpathAwarePathMatcher } from "../../utils/path.js";
+import { isDshProvider } from "./providers/dsh-session-metadata.js";
 
 type ImportAgentRequestMessage = z.infer<typeof ImportAgentRequestMessageSchema>;
 
@@ -76,7 +77,9 @@ export class ImportSessionsRequestError extends Error {
 
 export interface ListImportableProviderSessionsInput {
   request: FetchRecentProviderSessionsRequestMessage;
-  agentManager: SessionStores & Pick<AgentManager, "listAgents" | "listImportableSessions">;
+  agentManager: SessionStores &
+    Pick<AgentManager, "listAgents" | "listImportableSessions"> &
+    Partial<Pick<AgentManager, "getTimeline">>;
   agentStorage: Pick<AgentStorage, "listAll">;
   providerSnapshotManager: Pick<ProviderSnapshotManager, "getProviderLabel">;
 }
@@ -240,7 +243,20 @@ async function importProviderSessionNow(
   );
   const activeRecord = allMatchingRecords.find((record) => !record.archivedAt);
   if (activeRecord) {
-    throw new Error(`Provider session is already imported: ${providerHandleId}`);
+    let replaceBrokenDsh = false;
+    if (isDshProvider(provider) && input.agentManager.getTimeline) {
+      const timeline = await input.agentManager.getTimeline(activeRecord.id);
+      replaceBrokenDsh = !timeline.some(
+        (item) => item.type === "assistant_message" && item.text.trim().length > 0,
+      );
+    }
+    if (!replaceBrokenDsh) {
+      throw new Error(`Provider session is already imported: ${providerHandleId}`);
+    }
+    if (input.agentManager.getAgent(activeRecord.id)) {
+      await input.agentManager.closeAgent(activeRecord.id);
+    }
+    await input.agentStorage.remove(activeRecord.id);
   }
   const archivedRecord = currentRecords.find((record) => record.archivedAt);
   if (archivedRecord?.persistence && archivedRecord.archivedAt) {
@@ -374,7 +390,9 @@ function parseRecentProviderSessionsSince(since: string | undefined): number | n
 }
 
 async function collectImportedProviderSessions(
-  agentManager: SessionStores & Pick<AgentManager, "listAgents">,
+  agentManager: SessionStores &
+    Pick<AgentManager, "listAgents"> &
+    Partial<Pick<AgentManager, "getTimeline">>,
   agentStorage: Pick<AgentStorage, "listAll">,
   providerFilter: Set<string> | undefined,
 ): Promise<{ handles: Set<string>; count: number }> {
@@ -410,6 +428,13 @@ async function collectImportedProviderSessions(
       !agent.internal
     ) {
       continue;
+    }
+    if (isDshProvider(agent.provider) && agent.persistence && agentManager.getTimeline) {
+      const timeline = await agentManager.getTimeline(agent.id);
+      const hasAssistantText = timeline.some(
+        (item) => item.type === "assistant_message" && item.text.trim().length > 0,
+      );
+      if (!hasAssistantText) continue;
     }
     collect(agent.provider, agent.persistence);
   }
