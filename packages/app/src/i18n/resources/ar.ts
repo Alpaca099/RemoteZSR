@@ -1372,6 +1372,7 @@ export const ar: TranslationResources = {
       },
       grouping: {
         label: "التجميع",
+        cli: "CLI",
         project: "المشروع",
         status: "الحالة",
         none: "بلا",

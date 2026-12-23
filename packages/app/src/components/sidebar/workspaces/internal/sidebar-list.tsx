@@ -9,6 +9,8 @@ import {
 import { SidebarToastStage } from "@/components/sidebar/sidebar-toast-region";
 import { useSidebarWorkspacePinController } from "@/hooks/use-sidebar-workspace-pin";
 import { registerSidebarVisibleWorkspaceKeysReader } from "@/sidebar-selection";
+import { useSidebarViewStore } from "@/stores/sidebar-view-store";
+import { CliGroupedWorkspaceList } from "./cli-grouped-list";
 import { persistRowReorder, persistSectionReorder, toggleSidebarFold } from "./actions";
 import { useSidebarModelStores, useSidebarVisualSnapshot } from "./model-provider";
 import { collectVisibleKeys } from "./projection";
@@ -41,6 +43,7 @@ export function SidebarWorkspaceList({
   leading,
 }: SidebarWorkspaceListProps) {
   const stores = useSidebarModelStores();
+  const groupMode = useSidebarViewStore((state) => state.groupMode);
   const { projection, scrollResetVersion } = useSidebarVisualSnapshot();
   const { toasts: toastsEnd } = useSidebarListBottomInsets();
   const toastAreaStyle = useMemo(() => [styles.toastArea, { bottom: toastsEnd }], [toastsEnd]);
@@ -111,9 +114,13 @@ export function SidebarWorkspaceList({
             testID={projection.scrollTestID}
             scrollResetKey={scrollResetVersion}
           >
-            {projection.sections.map((section) => (
-              <SidebarSectionView key={section.key} section={section} callbacks={callbacks} />
-            ))}
+            {groupMode === "cli" ? (
+              <CliGroupedWorkspaceList />
+            ) : (
+              projection.sections.map((section) => (
+                <SidebarSectionView key={section.key} section={section} callbacks={callbacks} />
+              ))
+            )}
           </SidebarListScroll>
         </View>
         <View style={toastAreaStyle} pointerEvents="box-none">

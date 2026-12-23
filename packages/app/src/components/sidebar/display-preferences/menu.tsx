@@ -20,6 +20,7 @@ import EyeOff from "lucide-react-native/icons/eye-off";
 import Folder from "lucide-react-native/icons/folder";
 import List from "lucide-react-native/icons/list";
 import ListFilter from "lucide-react-native/icons/list-filter";
+import Terminal from "lucide-react-native/icons/terminal";
 import GitBranch from "lucide-react-native/icons/git-branch";
 import GitPullRequest from "lucide-react-native/icons/git-pull-request";
 import Globe from "lucide-react-native/icons/globe";
@@ -106,6 +107,7 @@ type OptionIcon = ComponentType<{
 // Options carry icons; the root rows deliberately do not. The root is four labels with their
 // current values, and a column of icons there would be decoration competing with the values.
 const GROUPING_ICONS: Record<SidebarGroupMode, OptionIcon> = {
+  cli: withUnistyles(Terminal),
   project: withUnistyles(Folder),
   status: withUnistyles(CircleDashed),
   none: withUnistyles(List),
@@ -142,11 +144,12 @@ const TRAILING_ICONS: Record<SidebarTrailingChoice, OptionIcon> = {
   timestamp: withUnistyles(Clock),
 };
 
-const GROUPING_MODES: readonly SidebarGroupMode[] = ["project", "status", "none"];
+const GROUPING_MODES: readonly SidebarGroupMode[] = ["cli", "project", "status", "none"];
 const TITLE_SOURCES: readonly WorkspaceTitleSource[] = ["title", "branch"];
 const TRAILING_CHOICES: readonly SidebarTrailingChoice[] = ["diff", "timestamp"];
 
 const GROUPING_LABEL_KEYS: Record<SidebarGroupMode, string> = {
+  cli: "sidebar.display.grouping.cli",
   project: "sidebar.display.grouping.project",
   status: "sidebar.display.grouping.status",
   none: "sidebar.display.grouping.none",

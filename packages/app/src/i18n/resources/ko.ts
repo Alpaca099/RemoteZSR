@@ -1367,6 +1367,7 @@ export const ko: TranslationResources = {
       },
       grouping: {
         label: "그룹화",
+        cli: "CLI",
         project: "프로젝트",
         status: "상태",
         none: "없음",

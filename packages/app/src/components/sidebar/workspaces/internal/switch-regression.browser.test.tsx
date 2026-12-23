@@ -463,10 +463,13 @@ const SIX_CELL_FIXTURES = {
       ],
     },
   },
-} satisfies Record<SidebarGroupMode, { pinned: SwitchCellFixture; regular: SwitchCellFixture }>;
+} satisfies Record<
+  Exclude<SidebarGroupMode, "cli">,
+  { pinned: SwitchCellFixture; regular: SwitchCellFixture }
+>;
 
 describe("6-cell unified sidebar row and workspace switch regression", () => {
-  for (const groupMode of Object.keys(SIX_CELL_FIXTURES) as SidebarGroupMode[]) {
+  for (const groupMode of Object.keys(SIX_CELL_FIXTURES) as Exclude<SidebarGroupMode, "cli">[]) {
     for (const placement of ["pinned", "regular"] as const) {
       const fixture: SwitchCellFixture = SIX_CELL_FIXTURES[groupMode][placement];
       it(`orders ack -> cover -> close -> prepare -> settle -> open -> usable identically in ${fixture.label}`, async () => {

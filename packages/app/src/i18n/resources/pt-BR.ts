@@ -1386,6 +1386,7 @@ export const ptBR: TranslationResources = {
       },
       grouping: {
         label: "Agrupamento",
+        cli: "CLI",
         project: "Projeto",
         status: "Status",
         none: "Nenhum",

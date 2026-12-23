@@ -7,11 +7,11 @@ import { workspaceLabelKey } from "@getpaseo/protocol/workspace-labels";
 import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
 
 /** "none" is one flat list with no group headers. */
-export type SidebarGroupMode = "project" | "status" | "none";
+export type SidebarGroupMode = "project" | "status" | "none" | "cli";
 
 const SIDEBAR_VIEW_STORAGE_KEY = "sidebar-view";
 const LEGACY_SIDEBAR_GROUP_MODE_STORAGE_KEY = "sidebar-group-mode";
-const SIDEBAR_VIEW_STORE_VERSION = 8;
+const SIDEBAR_VIEW_STORE_VERSION = 9;
 
 /**
  * The key standing for "this workspace carries no labels at all".
@@ -88,7 +88,7 @@ interface SidebarViewPersistedState {
   labelFilter: SidebarLabelFilter;
 }
 
-const PersistedSidebarGroupModeSchema = z.enum(["project", "status", "none", "label"]);
+const PersistedSidebarGroupModeSchema = z.enum(["project", "status", "none", "label", "cli"]);
 const SidebarLabelFilterSchema = z.object({
   labels: z.array(z.string()),
 });
@@ -120,7 +120,9 @@ function readLegacyGroupMode(persistedState: SidebarViewStorageState): SidebarGr
 
 // A persisted legacy `"label"` value folds to project.
 function readGroupMode(groupMode: SidebarViewStorageState["groupMode"]): SidebarGroupMode {
-  return groupMode === "status" || groupMode === "none" ? groupMode : "project";
+  return groupMode === "status" || groupMode === "none" || groupMode === "cli"
+    ? groupMode
+    : "project";
 }
 
 // Reads the host filter from any persisted shape: the current `hostFilters` array, or the
@@ -136,12 +138,15 @@ function readHostFilters(persistedState: SidebarViewStorageState): string[] {
   return legacyHostFilter ? [legacyHostFilter] : [];
 }
 
-export function migrateSidebarViewState(persistedState: unknown): SidebarViewPersistedState {
+export function migrateSidebarViewState(
+  persistedState: unknown,
+  version?: number,
+): SidebarViewPersistedState {
   const result = SidebarViewPersistedStateSchema.safeParse(persistedState);
   if (!result.success) {
     return {
       showBackground: false,
-      groupMode: "project",
+      groupMode: "cli",
       workspaceSort: "created",
       hostFilters: [],
       projectFilters: [],
@@ -164,7 +169,10 @@ export function migrateSidebarViewState(persistedState: unknown): SidebarViewPer
 
   return {
     showBackground: state.showBackground ?? false,
-    groupMode: readGroupMode(state.groupMode),
+    groupMode:
+      version !== undefined && version < 9 && readGroupMode(state.groupMode) === "project"
+        ? "cli"
+        : readGroupMode(state.groupMode),
     workspaceSort: state.workspaceSort ?? "created",
     hostFilters: readHostFilters(state),
     projectFilters: state.projectFilters ?? [],
@@ -203,7 +211,7 @@ export const useSidebarViewStore = create<SidebarViewStoreState>()(
   persist(
     (set) => ({
       showBackground: false,
-      groupMode: "project",
+      groupMode: "cli",
       workspaceSort: "created",
       hostFilters: [],
       projectFilters: [],

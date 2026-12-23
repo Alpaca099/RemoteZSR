@@ -1371,6 +1371,7 @@ export const en = {
       },
       grouping: {
         label: "Grouping",
+        cli: "CLI",
         project: "Project",
         status: "Status",
         none: "None",

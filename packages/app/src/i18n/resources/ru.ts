@@ -1383,6 +1383,7 @@ export const ru: TranslationResources = {
       },
       grouping: {
         label: "Группировка",
+        cli: "CLI",
         project: "Проект",
         status: "Статус",
         none: "Без группировки",

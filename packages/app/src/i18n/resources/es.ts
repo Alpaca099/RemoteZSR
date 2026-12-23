@@ -1396,6 +1396,7 @@ export const es: TranslationResources = {
       },
       grouping: {
         label: "Agrupación",
+        cli: "CLI",
         project: "Proyecto",
         status: "Estado",
         none: "Ninguno",

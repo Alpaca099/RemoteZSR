@@ -1390,6 +1390,7 @@ export const fr: TranslationResources = {
       },
       grouping: {
         label: "Regroupement",
+        cli: "CLI",
         project: "Projet",
         status: "Statut",
         none: "Aucun",

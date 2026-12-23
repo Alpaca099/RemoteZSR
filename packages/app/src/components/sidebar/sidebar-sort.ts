@@ -34,6 +34,7 @@ const OFFERED_SORTS: Record<SidebarGroupMode, readonly SidebarSort[]> = {
   // Status grouping has one fixed order, so it offers no choice.
   status: [],
   none: UNGROUPED_SORTS,
+  cli: [],
 };
 
 export function offeredSidebarSorts(mode: SidebarGroupMode): readonly SidebarSort[] {

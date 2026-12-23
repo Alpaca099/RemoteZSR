@@ -1373,6 +1373,7 @@ export const ja: TranslationResources = {
       },
       grouping: {
         label: "グループ化",
+        cli: "CLI",
         project: "プロジェクト",
         status: "ステータス",
         none: "なし",

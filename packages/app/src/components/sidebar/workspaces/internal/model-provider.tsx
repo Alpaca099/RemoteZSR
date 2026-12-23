@@ -284,7 +284,7 @@ interface ExpandedStoreState {
 }
 
 function arrangementBucketFor(groupMode: SidebarGroupMode): ArrangementBucket {
-  return groupMode === "project" ? "project" : "grouped";
+  return groupMode === "project" || groupMode === "cli" ? "project" : "grouped";
 }
 
 function areStringSetsEqual(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
@@ -789,7 +789,7 @@ function SidebarVisualProducerCore({
           pinnedWorkspaceOrder: data.pinnedWorkspaceOrder,
           workspaceEntriesByKey: data.filteredWorkspaceEntriesByKey,
           projectNamesByViewKey: data.list.projectNamesByViewKey,
-          groupMode: data.groupMode,
+          groupMode: data.groupMode === "cli" ? "project" : data.groupMode,
           workspaceSort: data.workspaceSort,
           workspaceSortSupported: data.list.workspaceSortSupported,
           pinnedCollapsed: data.pinnedCollapsed,
@@ -907,7 +907,7 @@ function SidebarShortcutProducer({ stores }: { stores: SidebarModelStores }): nu
           pinnedWorkspaceOrder: data.pinnedWorkspaceOrder,
           workspaceEntriesByKey: data.filteredWorkspaceEntriesByKey,
           projectNamesByViewKey: data.list.projectNamesByViewKey,
-          groupMode: data.groupMode,
+          groupMode: data.groupMode === "cli" ? "project" : data.groupMode,
           workspaceSort: data.workspaceSort,
           workspaceSortSupported: data.list.workspaceSortSupported,
           pinnedCollapsed: data.pinnedCollapsed,

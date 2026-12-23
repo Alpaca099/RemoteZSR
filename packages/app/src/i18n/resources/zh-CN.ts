@@ -1350,6 +1350,7 @@ export const zhCN: TranslationResources = {
       },
       grouping: {
         label: "分组",
+        cli: "CLI",
         project: "项目",
         status: "状态",
         none: "不分组",

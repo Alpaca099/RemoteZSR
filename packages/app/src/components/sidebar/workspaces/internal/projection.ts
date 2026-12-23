@@ -404,7 +404,7 @@ export function resolveEffectiveSidebarSelection(input: {
   selectionEnabled: boolean;
   groupMode: SidebarGroupMode;
 }): WorkspaceRef | null {
-  if (input.groupMode === "project" && !input.selectionEnabled) {
+  if ((input.groupMode === "project" || input.groupMode === "cli") && !input.selectionEnabled) {
     return null;
   }
   return input.selected;
@@ -426,7 +426,7 @@ interface DynamicGroupingResult {
 }
 
 function buildDynamicGrouping(input: SidebarProjectionInput): DynamicGroupingResult {
-  if (input.groupMode === "project") {
+  if (input.groupMode === "project" || input.groupMode === "cli") {
     return { statusGroups: [], ungroupedRows: [] };
   }
   const pinnedWorkspaceKeys = new Set(input.pinnedKeys.pinnedWorkspaceKeys);
@@ -462,7 +462,8 @@ function computeShortcutModel(
   }
   if (!input.workspacesCollapsed) {
     switch (input.groupMode) {
-      case "project": {
+      case "project":
+      case "cli": {
         if (pinnedGroups.unpinnedUnownedWorkspaces.length > 0) {
           sections.push({
             workspaces: pinnedGroups.unpinnedUnownedWorkspaces,
@@ -977,6 +978,7 @@ function buildWorkspacesSection(args: {
 }): SidebarSection {
   switch (args.input.groupMode) {
     case "project":
+    case "cli":
       return buildProjectWorkspacesSection(args);
     case "status":
       return buildStatusWorkspacesSection(args);
