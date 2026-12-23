@@ -8,7 +8,12 @@ import { LaunchWrapUnsupportedError, ProviderOptionsValidationError } from "./pr
 import type { AgentToolResult } from "@getpaseo/plugin/server";
 import type { RuntimeCleanupCandidate } from "./idle-runtime-cleanup/index.js";
 import { AgentNotFoundError, ensureAgentLoaded } from "./agent-loading.js";
-import { enrichDshImportableSession, isDshProvider } from "./providers/dsh-session-metadata.js";
+import {
+  dshSessionIdFromPersistence,
+  enrichDshImportableSession,
+  isDshProvider,
+  readDshSessionTimeline,
+} from "./providers/dsh-session-metadata.js";
 import { AgentTurnBusyError, AgentTurnChangedError } from "./agent-prompt.js";
 import { TimelineProjection } from "./timeline-projection.js";
 import { lastAssistantMessageText } from "./assistant-message.js";
@@ -2358,12 +2363,51 @@ export class AgentManager {
   async getTimeline(id: string): Promise<AgentTimelineItem[]> {
     await this.requireHistory(id);
     const rows = await this.timeline.readRows({ agentId: id });
-    return rows.map((row) => row.item);
+    return (await this.withDshAssistantText(id, rows)).map((row) => row.item);
   }
 
   async getTimelineRows(id: string): Promise<AgentTimelineRow[]> {
     await this.requireHistory(id);
-    return await this.timeline.readRows({ agentId: id });
+    return await this.withDshAssistantText(id, await this.timeline.readRows({ agentId: id }));
+  }
+
+  /**
+   * DSH's ACP bridge can replay an assistant message with an empty text block while the
+   * DSH session log still holds the final reply. Fill those blanks on read, keeping the
+   * provider timeline and sequence numbers untouched.
+   */
+  private async withDshAssistantText<T extends { item: AgentTimelineItem }>(
+    id: string,
+    rows: readonly T[],
+  ): Promise<T[]> {
+    const agent = this.agents.get(id);
+    let provider = agent?.provider;
+    let persistence = agent?.persistence;
+    if (!provider || !persistence) {
+      const record = await this.registry?.get(id);
+      provider = provider ?? record?.provider;
+      persistence = persistence ?? record?.persistence ?? null;
+    }
+    if (!provider || !isDshProvider(provider) || !persistence) return [...rows];
+    const nativeId = dshSessionIdFromPersistence(persistence);
+    if (!nativeId) return [...rows];
+    const native = await readDshSessionTimeline(nativeId);
+    const assistantTexts = native.flatMap((entry) =>
+      entry.item.type === "assistant_message" && entry.item.text.trim() ? [entry.item.text] : [],
+    );
+    if (assistantTexts.length === 0) return [...rows];
+    const repaired = rows.map((row) => ({ ...row }));
+    let nativeIndex = assistantTexts.length - 1;
+    for (let index = repaired.length - 1; index >= 0 && nativeIndex >= 0; index -= 1) {
+      const item = repaired[index]!.item;
+      if (item.type !== "assistant_message" || item.text.trim()) continue;
+      repaired[index] = {
+        ...repaired[index]!,
+        item: { ...item, text: assistantTexts[nativeIndex]! },
+      };
+      nativeIndex -= 1;
+    }
+    return repaired;
   }
 
   /** The agent's active prompt rows and timeline head, without its replies or tool output. */
@@ -2383,7 +2427,8 @@ export class AgentManager {
     options?: AgentTimelineFetchOptions,
   ): Promise<AgentTimelineFetchResult> {
     await this.requireHistory(id);
-    return await this.timeline.fetch({ agentId: id }, options);
+    const page = await this.timeline.fetch({ agentId: id }, options);
+    return { ...page, rows: await this.withDshAssistantText(id, page.rows) };
   }
 
   async listProviderSubagents(parentAgentId: string): Promise<ProviderSubagentDescriptor[]> {

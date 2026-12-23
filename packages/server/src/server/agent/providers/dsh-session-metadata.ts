@@ -76,6 +76,39 @@ export async function readDshSessionMetadata(
   }
 }
 
+/** Resolve the native DSH session id from a stored Paseo persistence handle. */
+export function dshSessionIdFromPersistence(
+  handle:
+    | {
+        sessionId?: string | null;
+        nativeHandle?: string | null;
+        metadata?: Record<string, unknown>;
+      }
+    | null
+    | undefined,
+): string | null {
+  if (!handle) return null;
+  if (handle.nativeHandle?.trim()) return handle.nativeHandle.trim();
+  const metadata = record(handle.metadata);
+  const pluginPersistence = record(metadata?.pluginProviderPersistence);
+  const pluginData = record(pluginPersistence?.data);
+  if (typeof pluginData?.dshSessionId === "string" && pluginData.dshSessionId.trim()) {
+    return pluginData.dshSessionId.trim();
+  }
+  const raw = handle.sessionId?.trim();
+  if (!raw) return null;
+  if (!raw.startsWith("plugin:")) return raw;
+  try {
+    const parsed = record(JSON.parse(raw.slice("plugin:".length)));
+    const data = record(parsed?.data);
+    return typeof data?.dshSessionId === "string" && data.dshSessionId.trim()
+      ? data.dshSessionId
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function isDshProvider(provider: string): boolean {
   return provider === "dsh" || provider === "dsh-pi";
 }
@@ -240,6 +273,43 @@ export function mergeDshTimeline(
 ): ImportedTimelineEntry[] {
   if (base.length === 0) return [...native];
   if (native.length === 0) return [...base];
+
+  const isTextEntry = (
+    entry: ImportedTimelineEntry,
+  ): entry is ImportedTimelineEntry & {
+    item: Extract<ImportedTimelineEntry["item"], { type: "user_message" | "assistant_message" }>;
+  } =>
+    (entry.item.type === "user_message" || entry.item.type === "assistant_message") &&
+    Boolean(entry.item.text.trim());
+
+  const nativeText = native.filter(isTextEntry);
+  const baseText = base.filter(isTextEntry);
+  const sameTextEntry = (left: (typeof baseText)[number], right: (typeof nativeText)[number]) =>
+    left.item.type === right.item.type && left.item.text.trim() === right.item.text.trim();
+  let baseIndex = 0;
+  for (const entry of nativeText) {
+    if (baseIndex < baseText.length && sameTextEntry(baseText[baseIndex]!, entry)) baseIndex += 1;
+  }
+
+  // DSH's ACP loadSession may replay only the latest part of a conversation.
+  // When the native session log contains more user/assistant turns, use that
+  // complete text transcript and retain ACP-only reasoning/tool rows.
+  if (baseText.length > 0 && baseIndex === baseText.length && nativeText.length > baseText.length) {
+    const providerOnly = base.filter(
+      (entry) => entry.item.type !== "user_message" && entry.item.type !== "assistant_message",
+    );
+    return [...providerOnly, ...nativeText]
+      .map((entry, index) => ({ entry, index }))
+      .sort((left, right) => {
+        const leftTime = left.entry.timestamp ? Date.parse(left.entry.timestamp) : Number.NaN;
+        const rightTime = right.entry.timestamp ? Date.parse(right.entry.timestamp) : Number.NaN;
+        if (Number.isFinite(leftTime) && Number.isFinite(rightTime) && leftTime !== rightTime) {
+          return leftTime - rightTime;
+        }
+        return left.index - right.index;
+      })
+      .map(({ entry }) => entry);
+  }
 
   const nativeAssistants = native.filter(
     (
