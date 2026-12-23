@@ -82,6 +82,7 @@ import {
   type ProviderRuntimeSettings,
 } from "./provider-launch-config.js";
 import { ImportedHistory } from "./provider-session-import.js";
+import { readDshSessionTimeline } from "./providers/dsh-session-metadata.js";
 import { readPluginOptionState } from "./plugin-provider-options.js";
 import {
   buildCommandResolutionDiagnosticRows,
@@ -1354,20 +1355,36 @@ class PluginAgentClient implements AgentClient {
     input: ImportProviderSessionInput,
     context: ImportProviderSessionContext,
   ): Promise<ImportedProviderSession> {
+    const providerPersistence = decodePersistenceId(input.providerHandleId);
     const session = await this.openSession({
       config: { ...context.config, provider: this.provider, cwd: input.cwd },
       launchContext: context.launchContext,
-      persistence: decodePersistenceId(input.providerHandleId),
+      persistence: providerPersistence,
       history: "replay",
       persist: true,
     });
     const persistence = session.describePersistence();
     if (!persistence) throw new Error(`Plugin provider '${this.provider}' did not persist import`);
+    const history = session.importedHistory();
+    let timeline = history.timeline;
+    if (timeline.length === 0 && (this.provider === "dsh-pi" || this.provider === "dsh")) {
+      const source = providerPersistence.data;
+      const dshSessionId =
+        source &&
+        typeof source === "object" &&
+        !Array.isArray(source) &&
+        "dshSessionId" in source &&
+        typeof source.dshSessionId === "string"
+          ? source.dshSessionId
+          : null;
+      if (dshSessionId) timeline = await readDshSessionTimeline(dshSessionId);
+    }
     return {
       session,
       config: { ...context.storedConfig, provider: this.provider, cwd: input.cwd },
       persistence,
-      ...session.importedHistory(),
+      ...history,
+      timeline,
     };
   }
 

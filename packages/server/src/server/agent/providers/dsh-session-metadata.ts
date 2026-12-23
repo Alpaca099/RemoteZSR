@@ -1,7 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ImportableProviderSession } from "../agent-sdk-types.js";
+import { zstdDecompressSync } from "node:zlib";
+import type { ImportableProviderSession, ImportedTimelineEntry } from "../agent-sdk-types.js";
 
 export interface DshSessionMetadata {
   title: string | null;
@@ -95,4 +96,99 @@ export async function enrichDshImportableSession(
     lastPromptPreview: session.lastPromptPreview ?? metadata.lastPromptPreview,
     lastActivityAt,
   };
+}
+
+function dshSessionsRoot(): string {
+  const home = process.env.DSH_HOME?.trim() || join(homedir(), ".dsh");
+  return join(home, "sessions");
+}
+
+async function findDshSessionFile(sessionId: string): Promise<string | null> {
+  const root = dshSessionsRoot();
+  let workspaces;
+  try {
+    workspaces = await readdir(root, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  const candidates = new Set([
+    sessionId,
+    sessionId.startsWith("session-") ? sessionId.slice(8) : `session-${sessionId}`,
+  ]);
+  for (const workspace of workspaces) {
+    if (!workspace.isDirectory()) continue;
+    const workspacePath = join(root, workspace.name);
+    let entries;
+    try {
+      entries = await readdir(workspacePath, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !candidates.has(entry.name)) continue;
+      const file = join(workspacePath, entry.name, "session.v4.jsonl.zstd");
+      try {
+        await readFile(file);
+        return file;
+      } catch {
+        // Try the next matching session directory.
+      }
+    }
+  }
+  return null;
+}
+
+function textFromContent(content: unknown): string {
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => {
+      const entry = record(part);
+      return entry?.type === "text" ? text(entry.text) : null;
+    })
+    .filter((part): part is string => Boolean(part))
+    .join("\n")
+    .trim();
+}
+
+function timelineEntryFromEvent(event: Record<string, unknown>): ImportedTimelineEntry | null {
+  const data = record(event.data);
+  const time = typeof event.time === "number" ? new Date(event.time).toISOString() : undefined;
+  let item: ImportedTimelineEntry["item"] | null = null;
+  if (event.type === "user/message") {
+    const source = record(data?.source);
+    if (source?.kind && source.kind !== "user") return null;
+    const body = textFromContent(data?.content);
+    if (body) item = { type: "user_message", text: body };
+  } else if (event.type === "assistant/message") {
+    const body = textFromContent(record(data?.message)?.content);
+    if (body) item = { type: "assistant_message", text: body };
+  }
+  return item ? { item, ...(time ? { timestamp: time } : {}) } : null;
+}
+
+function parseDshTimeline(raw: string): ImportedTimelineEntry[] {
+  const timeline: ImportedTimelineEntry[] = [];
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const event = record(JSON.parse(line));
+      if (!event) continue;
+      const entry = timelineEntryFromEvent(event);
+      if (entry) timeline.push(entry);
+    } catch {
+      // Ignore malformed log lines and keep the rest of the transcript.
+    }
+  }
+  return timeline;
+}
+
+/** Build Paseo timeline entries from DSH's native persisted conversation log. */
+export async function readDshSessionTimeline(sessionId: string): Promise<ImportedTimelineEntry[]> {
+  const file = await findDshSessionFile(sessionId);
+  if (!file) return [];
+  try {
+    return parseDshTimeline(zstdDecompressSync(await readFile(file)).toString("utf8"));
+  } catch {
+    return [];
+  }
 }

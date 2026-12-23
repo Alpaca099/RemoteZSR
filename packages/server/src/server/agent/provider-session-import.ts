@@ -1,4 +1,5 @@
 import { sanitizeAgentMetrics } from "./agent-metrics.js";
+import { readDshSessionTimeline } from "./providers/dsh-session-metadata.js";
 import type {
   AgentClient,
   AgentMetric,
@@ -36,12 +37,29 @@ export async function importSessionFromPersistence(input: {
     input.persistence ?? buildImportPersistenceHandle(input.provider, input.request, storedConfig);
   const session = await input.resumeSession(persistence, config, input.context.launchContext);
   const history = await collectImportedHistory(session.streamHistory());
+  let timeline = history.timeline;
+  if (timeline.length === 0 && (input.provider === "dsh" || input.provider === "dsh-pi")) {
+    const handle = input.request.providerHandleId;
+    let dshSessionId = handle;
+    if (handle.startsWith("plugin:")) {
+      try {
+        const parsed = JSON.parse(handle.slice("plugin:".length)) as {
+          data?: { dshSessionId?: unknown };
+        };
+        if (typeof parsed.data?.dshSessionId === "string") dshSessionId = parsed.data.dshSessionId;
+      } catch {
+        dshSessionId = handle;
+      }
+    }
+    timeline = await readDshSessionTimeline(dshSessionId);
+  }
 
   return {
     session,
     config: storedConfig,
     persistence: canonicalImportPersistence(persistence, session),
     ...history,
+    timeline,
   };
 }
 
