@@ -429,13 +429,7 @@ async function collectImportedProviderSessions(
     ) {
       continue;
     }
-    if (isDshProvider(agent.provider) && agent.persistence && agentManager.getTimeline) {
-      const timeline = await agentManager.getTimeline(agent.id);
-      const hasAssistantText = timeline.some(
-        (item) => item.type === "assistant_message" && item.text.trim().length > 0,
-      );
-      if (!hasAssistantText) continue;
-    }
+    if (await isBrokenDshAgent(agentManager, agent)) continue;
     collect(agent.provider, agent.persistence);
   }
 
@@ -443,6 +437,7 @@ async function collectImportedProviderSessions(
     if (record.archivedAt && !record.background && !record.internal) {
       continue;
     }
+    if (await isBrokenDshAgent(agentManager, record)) continue;
     collect(record.provider, record.persistence);
     for (const previous of record.previousSessions ?? []) {
       collect(previous.provider, previous);
@@ -450,6 +445,16 @@ async function collectImportedProviderSessions(
   }
 
   return { handles, count: sessions.size };
+}
+
+async function isBrokenDshAgent(
+  agentManager: Partial<Pick<AgentManager, "getTimeline">>,
+  agent: { id: string; provider: string; persistence?: AgentPersistenceHandle | null },
+): Promise<boolean> {
+  if (!isDshProvider(agent.provider) || !agent.persistence || !agentManager.getTimeline)
+    return false;
+  const timeline = await agentManager.getTimeline(agent.id);
+  return !timeline.some((item) => item.type === "assistant_message" && item.text.trim().length > 0);
 }
 
 function toProviderSessionHandleKey(provider: string, providerHandleId: string): string {
