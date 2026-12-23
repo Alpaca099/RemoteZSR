@@ -192,3 +192,50 @@ export async function readDshSessionTimeline(sessionId: string): Promise<Importe
     return [];
   }
 }
+
+/**
+ * Keep the provider's replayed tool/reasoning timeline and only use DSH's native
+ * text transcript to fill assistant replies the provider replay left empty.
+ */
+export function mergeDshTimeline(
+  base: readonly ImportedTimelineEntry[],
+  native: readonly ImportedTimelineEntry[],
+): ImportedTimelineEntry[] {
+  if (base.length === 0) return [...native];
+  if (native.length === 0) return [...base];
+
+  const nativeAssistants = native.filter(
+    (
+      entry,
+    ): entry is ImportedTimelineEntry & {
+      item: Extract<ImportedTimelineEntry["item"], { type: "assistant_message" }>;
+    } => entry.item.type === "assistant_message" && Boolean(entry.item.text.trim()),
+  );
+  const merged: ImportedTimelineEntry[] = [...base];
+  const consumed = new Set<number>();
+  for (let index = merged.length - 1; index >= 0; index -= 1) {
+    const item = merged[index]?.item;
+    if (item?.type !== "assistant_message" || item.text.trim()) continue;
+    for (let nativeIndex = nativeAssistants.length - 1; nativeIndex >= 0; nativeIndex -= 1) {
+      if (consumed.has(nativeIndex)) continue;
+      const assistantText = nativeAssistants[nativeIndex]!.item.text;
+      merged[index] = {
+        ...merged[index]!,
+        item: { ...item, text: assistantText },
+      };
+      consumed.add(nativeIndex);
+      break;
+    }
+  }
+
+  const hasAssistantText = merged.some(
+    (entry) => entry.item.type === "assistant_message" && Boolean(entry.item.text.trim()),
+  );
+  if (!hasAssistantText) {
+    for (let index = 0; index < nativeAssistants.length; index += 1) {
+      if (consumed.has(index)) continue;
+      merged.push(nativeAssistants[index]!);
+    }
+  }
+  return merged;
+}

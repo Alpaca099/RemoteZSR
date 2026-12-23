@@ -82,7 +82,7 @@ import {
   type ProviderRuntimeSettings,
 } from "./provider-launch-config.js";
 import { ImportedHistory } from "./provider-session-import.js";
-import { readDshSessionTimeline } from "./providers/dsh-session-metadata.js";
+import { mergeDshTimeline, readDshSessionTimeline } from "./providers/dsh-session-metadata.js";
 import { readPluginOptionState } from "./plugin-provider-options.js";
 import {
   buildCommandResolutionDiagnosticRows,
@@ -1367,7 +1367,7 @@ class PluginAgentClient implements AgentClient {
     if (!persistence) throw new Error(`Plugin provider '${this.provider}' did not persist import`);
     const history = session.importedHistory();
     let timeline = history.timeline;
-    if (timeline.length === 0 && (this.provider === "dsh-pi" || this.provider === "dsh")) {
+    if (this.provider === "dsh-pi" || this.provider === "dsh") {
       const source = providerPersistence.data;
       const dshSessionId =
         source &&
@@ -1377,7 +1377,10 @@ class PluginAgentClient implements AgentClient {
         typeof source.dshSessionId === "string"
           ? source.dshSessionId
           : null;
-      if (dshSessionId) timeline = await readDshSessionTimeline(dshSessionId);
+      if (dshSessionId) {
+        const nativeTimeline = await readDshSessionTimeline(dshSessionId);
+        timeline = mergeDshTimeline(timeline, nativeTimeline);
+      }
     }
     return {
       session,

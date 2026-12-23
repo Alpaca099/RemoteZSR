@@ -1,5 +1,5 @@
 import { sanitizeAgentMetrics } from "./agent-metrics.js";
-import { readDshSessionTimeline } from "./providers/dsh-session-metadata.js";
+import { mergeDshTimeline, readDshSessionTimeline } from "./providers/dsh-session-metadata.js";
 import type {
   AgentClient,
   AgentMetric,
@@ -52,7 +52,7 @@ export async function importSessionFromPersistence(input: {
       }
     }
     const nativeTimeline = await readDshSessionTimeline(dshSessionId);
-    if (nativeTimeline.length > 0) timeline = nativeTimeline;
+    timeline = mergeDshTimeline(timeline, nativeTimeline);
   }
 
   return {
