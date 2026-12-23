@@ -11,8 +11,8 @@ protocols:
     schemes:
       - lmp
       - paseo
-afterPack: ./scripts/after-pack.js
-afterSign: ./scripts/after-sign.js
+afterPack: scripts/after-pack.js
+afterSign: scripts/after-sign.js
 directories:
   output: release
 files:

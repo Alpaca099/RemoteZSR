@@ -493,6 +493,11 @@ function PetFloatingWidget(props: {
   );
 }
 
+function resolveDafeiyuServiceError(serviceReady: boolean, error: string | null): string | null {
+  if (serviceReady) return error;
+  return error || "正在连接电脑端服务，请稍候…";
+}
+
 export function DafeiyuFloatingHost() {
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -787,9 +792,11 @@ export function DafeiyuFloatingHost() {
     void voice.finishHoldVoice();
   }, [voice]);
 
-  if (!secretary.serverId || !secretary.client) {
-    return null;
-  }
+  // Keep the pet and drawer mounted while the local service is starting.
+  // Previously this returned null when serverId/client had not finished
+  // initializing, so the conversation page had no clickable pet and no
+  // visible drawer even though the Settings entry could still open it.
+  const serviceReady = Boolean(secretary.serverId && secretary.client);
 
   const headBubble = buildHeadBubbleText({
     voicePhase: voice.phase,
@@ -845,7 +852,7 @@ export function DafeiyuFloatingHost() {
         liveStreamText={secretary.liveStreamText}
         liveToolActivity={secretary.liveToolActivity}
         optimisticUserMsg={secretary.optimisticUserMsg}
-        error={secretary.error}
+        error={resolveDafeiyuServiceError(serviceReady, secretary.error)}
         voicePhase={voice.phase}
         voicePartialText={voice.partialText}
         voiceMode={voice.effectiveMode}
