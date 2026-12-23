@@ -1132,35 +1132,40 @@ function buildProjectModeBody(args: {
       ? aggregateCollapsedProjectStatus(project.workspaces, input.workspaceEntriesByKey)
       : null;
 
+    const duplicateSingleWorkspace =
+      project.workspaces.length === 1 && project.workspaces[0]?.name === project.projectName;
     return reuseSection(reuse, {
       key: projectKey,
       orderKey: project.viewKey,
       expandKey: project.viewKey,
       layout: "group",
       accessibilityLabel: project.projectName,
-      header: {
-        level: "group",
-        title: project.projectName,
-        label: project.projectName,
-        mark: {
-          kind: "icon",
-          viewKey: project.viewKey,
-          uri: projectIconForViewKey(input.icons, project.viewKey),
-          status: aggregateStatus,
-        },
-        fold: { kind: "project", viewKey: project.viewKey },
-        collapsed,
-        chevron: "adaptive",
-        displayMenu: false,
-        create: createTarget,
-        menu: {
-          viewKey: project.viewKey,
-          hosts: project.hosts,
-          projectName: project.projectName,
-        },
-        testID: `sidebar-project-row-${project.viewKey}`,
-        inlineChevronTestID: `sidebar-project-chevron-${project.viewKey}`,
-      },
+      header:
+        duplicateSingleWorkspace && !collapsed
+          ? null
+          : {
+              level: "group",
+              title: project.projectName,
+              label: project.projectName,
+              mark: {
+                kind: "icon",
+                viewKey: project.viewKey,
+                uri: projectIconForViewKey(input.icons, project.viewKey),
+                status: aggregateStatus,
+              },
+              fold: { kind: "project", viewKey: project.viewKey },
+              collapsed,
+              chevron: "adaptive",
+              displayMenu: false,
+              create: createTarget,
+              menu: {
+                viewKey: project.viewKey,
+                hosts: project.hosts,
+                projectName: project.projectName,
+              },
+              testID: `sidebar-project-row-${project.viewKey}`,
+              inlineChevronTestID: `sidebar-project-chevron-${project.viewKey}`,
+            },
       rows: projectRows,
       body,
     });
