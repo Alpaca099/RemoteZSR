@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { app, ipcMain, powerMonitor } from "electron";
 import log from "electron-log/main";
@@ -531,6 +531,21 @@ export function createDaemonCommandHandlers(options?: {
       }),
     desktop_app_logs: () => getDesktopAppLogs(),
     desktop_update_diagnostics: () => getDesktopUpdaterDiagnostics(),
+    save_diagnostics_report: (args) => {
+      const contents = typeof args?.contents === "string" ? args.contents : "";
+      if (!contents.trim()) throw new Error("Diagnostic report is empty.");
+      const rawName = typeof args?.fileName === "string" ? args.fileName : "";
+      const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "LMP-diagnostics.txt";
+      const directory = app.getPath("downloads");
+      mkdirSync(directory, { recursive: true });
+      let filePath = path.join(directory, safeName);
+      if (existsSync(filePath)) {
+        const base = safeName.replace(/\.txt$/i, "");
+        filePath = path.join(directory, base + "-" + Date.now() + ".txt");
+      }
+      writeFileSync(filePath, contents, "utf8");
+      return { path: filePath, fileName: path.basename(filePath) };
+    },
     desktop_get_system_idle_time: () => powerMonitor.getSystemIdleTime() * 1000,
     cli_daemon_status: () => getCliDaemonStatus(),
     write_attachment_base64: (args, context) =>

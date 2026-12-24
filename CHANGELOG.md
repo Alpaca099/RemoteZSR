@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.61 - 2026-12-24
+
+### Added
+
+- Diagnostics export: the App diagnostic sheet now has a Save button that writes the (redacted) report to the Downloads folder on desktop (new `save_diagnostics_report` desktop command) or downloads it as a file on web; a toast shows the saved path/file name.
+- In-app feedback: Help menu → **Send feedback** opens a sheet where testers describe the issue, add optional contact info, optionally attach the full app diagnostic report, and copy the composed feedback (description + contact + version + diagnostics) to the clipboard for pasting into the beta group/support.
+- Shared `collectAppDiagnosticReport` collector used by both the diagnostic sheet and the feedback sheet; new strings localized for all 9 app locales (en + zh-CN translated, others English fallback).
+
 ## 0.23.60 - 2026-12-24
 
 ### Fixed

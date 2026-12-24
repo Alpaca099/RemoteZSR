@@ -2,6 +2,7 @@ import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import Copy from "lucide-react-native/icons/copy";
+import Download from "lucide-react-native/icons/download";
 import RotateCw from "lucide-react-native/icons/rotate-cw";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
@@ -14,17 +15,9 @@ import {
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { ScrollableCodeSurface, SurfaceCard } from "@/components/ui/scrollable-code-surface";
 import { useToast } from "@/contexts/toast-context";
-import {
-  formatAppDiagnosticHeader,
-  formatDiagnosticSection,
-  formatHostRuntimeSection,
-  formatServerInfoSection,
-  redactAppDiagnosticReport,
-} from "@/diagnostics/app-diagnostic-report";
-import { collectDesktopDiagnosticSections } from "@/diagnostics/desktop-diagnostic-report";
-import { getHostRuntimeStore, useHosts, type HostRuntimeSnapshot } from "@/runtime/host-runtime";
+import { useHosts } from "@/runtime/host-runtime";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
-import type { HostProfile } from "@/types/host-connection";
+import { collectAppDiagnosticReport, saveDiagnosticReport } from "@/diagnostics/collect-app-diagnostics";
 
 interface AppDiagnosticSheetProps {
   visible: boolean;
@@ -41,10 +34,6 @@ interface ProgressRow {
   status: ProgressStatus;
 }
 
-interface DiagnosticCollectionResult {
-  sections: string[];
-  status: ProgressStatus;
-}
 
 const SNAP_POINTS = ["55%", "88%"];
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
@@ -63,6 +52,7 @@ export function AppDiagnosticSheet({
   const hosts = useHosts();
   const [diagnostic, setDiagnostic] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState<ProgressRow[]>([]);
   const runIdRef = useRef(0);
 
@@ -81,53 +71,28 @@ export function AppDiagnosticSheet({
     runIdRef.current = runId;
     const isCurrentRun = () => runIdRef.current === runId;
     const updateRunProgress = (id: string, label: string, status: ProgressStatus) => {
-      if (isCurrentRun()) {
-        updateProgress(id, label, status);
-      }
+      if (isCurrentRun()) updateProgress(id, label, status);
     };
 
     setLoading(true);
     setDiagnostic(null);
     setProgress([]);
 
-    const sections: string[] = [];
     try {
-      updateRunProgress("client", t("settings.diagnostics.app.progress.client"), "running");
-      sections.push(
-        formatAppDiagnosticHeader({
-          appVersion,
-          platform: Platform.OS,
-          isDesktopApp,
-          hostCount: hosts.length,
-        }),
-      );
-      updateRunProgress("client", t("settings.diagnostics.app.progress.client"), "done");
-
-      if (isDesktopApp) {
-        const desktopLabel = t("settings.diagnostics.app.progress.desktop");
-        updateRunProgress("desktop", desktopLabel, "running");
-        const desktopResult = await collectDesktopDiagnosticSections();
-        sections.push(...desktopResult.sections);
-        updateRunProgress("desktop", desktopLabel, desktopResult.status);
-      }
-
-      const store = getHostRuntimeStore();
-      for (const host of hosts) {
-        const hostProgressId = `host:${host.serverId}`;
-        updateRunProgress(hostProgressId, host.label, "running");
-        const snapshot = store.getSnapshot(host.serverId);
-        const hostResult = await collectHostDiagnosticSections(host, snapshot);
-        sections.push(...hostResult.sections);
-        updateRunProgress(hostProgressId, host.label, hostResult.status);
-      }
-
-      if (isCurrentRun()) {
-        setDiagnostic(redactAppDiagnosticReport(sections.join("\n\n"), hosts));
-      }
+      const report = await collectAppDiagnosticReport({
+        appVersion,
+        isDesktopApp,
+        hosts,
+        labels: {
+          client: t("settings.diagnostics.app.progress.client"),
+          desktop: t("settings.diagnostics.app.progress.desktop"),
+        },
+        onProgress: updateRunProgress,
+        isCurrent: isCurrentRun,
+      });
+      if (isCurrentRun()) setDiagnostic(report);
     } finally {
-      if (isCurrentRun()) {
-        setLoading(false);
-      }
+      if (isCurrentRun()) setLoading(false);
     }
   }, [appVersion, hosts, isDesktopApp, t, updateProgress]);
 
@@ -153,6 +118,23 @@ export function AppDiagnosticSheet({
       .catch(() => toast.error(t("settings.diagnostics.app.copyFailed")));
   }, [diagnostic, t, toast]);
 
+  const handleSavePress = useCallback(async () => {
+    if (!diagnostic) return;
+    setSaving(true);
+    try {
+      const result = await saveDiagnosticReport(diagnostic, appVersion);
+      if (result.path) {
+        toast.show(t("settings.diagnostics.app.exportSuccess", { path: result.path }));
+      } else {
+        toast.show(t("settings.diagnostics.app.exportSuccessDownload", { fileName: result.fileName ?? "" }));
+      }
+    } catch {
+      toast.error(t("settings.diagnostics.app.exportFailed"));
+    } finally {
+      setSaving(false);
+    }
+  }, [appVersion, diagnostic, t, toast]);
+
   const header = useMemo<SheetHeader>(
     () => ({
       title: t("settings.diagnostics.app.title"),
@@ -163,6 +145,13 @@ export function AppDiagnosticSheet({
             label={t("settings.diagnostics.app.copyAccessibility")}
             onPress={handleCopyPress}
             disabled={!diagnostic}
+          />
+          <SheetHeaderIconButton
+            icon={Download}
+            label={t("settings.diagnostics.app.exportAccessibility")}
+            onPress={handleSavePress}
+            disabled={!diagnostic || saving}
+            busy={saving}
           />
           <SheetHeaderIconButton
             icon={RotateCw}
@@ -177,7 +166,7 @@ export function AppDiagnosticSheet({
         </>
       ),
     }),
-    [diagnostic, handleCopyPress, handleRefreshPress, loading, t],
+    [diagnostic, handleCopyPress, handleRefreshPress, handleSavePress, loading, saving, t],
   );
 
   return (
@@ -228,57 +217,6 @@ export function AppDiagnosticSheet({
   );
 }
 
-async function collectHostDiagnosticSections(
-  host: HostProfile,
-  snapshot: HostRuntimeSnapshot | null,
-): Promise<DiagnosticCollectionResult> {
-  const sections = [formatHostRuntimeSection({ host, snapshot })];
-  const client = snapshot?.client ?? null;
-  if (snapshot?.connectionStatus !== "online" || !client) {
-    sections.push(
-      formatDiagnosticSection(`Host diagnostics: ${host.label}`, [
-        { label: "Status", value: "host is not connected" },
-      ]),
-    );
-    return { sections, status: "done" };
-  }
-
-  try {
-    const serverInfo = client.getLastServerInfoMessage();
-    sections.push(formatServerInfoSection(serverInfo));
-
-    const rttMs = await client.measureLatency({ timeoutMs: 5000 });
-    sections.push(
-      formatDiagnosticSection(`Host latency: ${host.label}`, [
-        { label: "Active RTT", value: `${Math.round(rttMs)}ms` },
-      ]),
-    );
-
-    if (serverInfo?.features?.daemonDiagnostics === true) {
-      const result = await client.collectDiagnostics();
-      sections.push(result.diagnostic);
-    } else {
-      sections.push(
-        formatDiagnosticSection(`Daemon diagnostics: ${host.label}`, [
-          { label: "Status", value: "unsupported by this daemon" },
-        ]),
-      );
-    }
-
-    return { sections, status: "done" };
-  } catch (error) {
-    sections.push(
-      formatDiagnosticSection(`Host diagnostics: ${host.label}`, [
-        { label: "Error", value: toMessage(error) },
-      ]),
-    );
-    return { sections, status: "failed" };
-  }
-}
-
-function toMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function formatProgressStatus(status: ProgressStatus): string {
   switch (status) {

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SidebarFooterMenuTrigger } from "./sidebar-footer-menu-trigger";
 import { useAppDiagnosticStore } from "@/diagnostics/store";
+import { useAppFeedbackStore } from "@/diagnostics/feedback-store";
 import { useHardwareKeyboardPresent } from "@/keyboard";
 import { useHostRuntimeIsConnected, useHosts } from "@/runtime/host-runtime";
 import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
@@ -81,6 +82,7 @@ export function SidebarHelpMenuItems() {
   const { t } = useTranslation();
   const shortcutsAvailable = useHardwareKeyboardPresent();
   const openAppDiagnostic = useAppDiagnosticStore((state) => state.open);
+  const openFeedback = useAppFeedbackStore((state) => state.open);
   const setShortcutsDialogOpen = useKeyboardShortcutsStore((state) => state.setShortcutsDialogOpen);
   const version = formatVersionWithPrefix(resolveAppVersion());
   const hosts = useHosts();
@@ -105,6 +107,13 @@ export function SidebarHelpMenuItems() {
           {t("sidebar.help.shortcuts")}
         </DropdownMenuItem>
       ) : null}
+      <DropdownMenuItem
+        testID="sidebar-help-feedback"
+        leading={diagnosticLeadingIcon}
+        onSelect={openFeedback}
+      >
+        {t("sidebar.help.feedback")}
+      </DropdownMenuItem>
       <DropdownMenuItem
         testID="sidebar-help-diagnostics"
         leading={diagnosticLeadingIcon}
