@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.53 - 2026-12-24
+
+### Improved
+
+- Markdown tables now use a tighter 1.45x line height instead of inheriting the 1.65x paragraph rhythm, so dense comparison tables read more compactly.
+
 ## 0.23.52 - 2026-12-24
 
 ### Improved
