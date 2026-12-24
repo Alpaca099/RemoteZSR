@@ -500,11 +500,11 @@ export function EnginesScreen({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            style={styles.primaryBtn}
+            style={styles.secondaryBtn}
             onPress={() => openScreen({ screenId: "routes" })}
           >
-            <Icon name="Route" size={14} color={theme.colors.accentForeground} />
-            <Text style={styles.primaryBtnText}>管理 API 与模型路由</Text>
+            <Icon name="Route" size={14} color={theme.colors.foreground} />
+            <Text style={styles.secondaryBtnText}>管理 API 与模型路由</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -983,6 +983,15 @@ function EngineCard({
                 <Text style={styles.warningBadgeText}>未登录官方账号</Text>
               </View>
             ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${engine.name} 官方说明`}
+              style={styles.docLink}
+              onPress={onOpenDocs}
+            >
+              <Icon name="BookOpen" size={13} color={theme.colors.foregroundMuted} />
+              <Text style={styles.docLinkText}>官方说明</Text>
+            </Pressable>
           </View>
           <Text style={styles.mutedSmall}>{engine.tagline}</Text>
           {engine.authSummary ? (
@@ -1050,14 +1059,10 @@ function EngineCard({
             onPress={onToggleEnable}
           >
             <Text style={styles.secondaryBtnText}>
-              {engine.paseoEnabled ? "已启用（点击停用）" : "在 LMP 中启用"}
+              {engine.paseoEnabled ? "停用" : "在 LMP 中启用"}
             </Text>
           </Pressable>
         ) : null}
-
-        <Pressable accessibilityRole="button" style={styles.secondaryBtn} onPress={onOpenDocs}>
-          <Text style={styles.secondaryBtnText}>官方说明</Text>
-        </Pressable>
       </View>
     </View>
   );

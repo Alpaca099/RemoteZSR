@@ -115,7 +115,7 @@ function formatTime(ts: number): string {
  * collapsible Advanced controls (multi-model list, Opus/Sonnet/Haiku & wildcard model mapping,
  * custom headers, timeout, circuit breaker), live request logs, and Global MCP & System Prompt.
  */
-export function RoutesScreen({ theme, layout, host, openScreen }: PluginScreenProps) {
+export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [subTab, setSubTab] = useState<RouteSubTab>("routes");
@@ -407,14 +407,6 @@ export function RoutesScreen({ theme, layout, host, openScreen }: PluginScreenPr
           </Text>
         </View>
         <View style={styles.rowInline}>
-          <Pressable
-            accessibilityRole="button"
-            style={styles.secondaryBtn}
-            onPress={() => openScreen({ screenId: "engines" })}
-          >
-            <Icon name="Cpu" size={14} color={theme.colors.foreground} />
-            <Text style={styles.secondaryBtnText}>CLI 引擎中心</Text>
-          </Pressable>
           <Pressable
             accessibilityRole="button"
             style={styles.secondaryBtn}

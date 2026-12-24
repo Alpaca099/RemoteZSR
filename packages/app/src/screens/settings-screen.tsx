@@ -398,14 +398,14 @@ function CloseToTrayRow() {
   if (!isElectronRuntime()) return null;
   return (
     <SettingsRow
-      label={t("settings.general.enabled.label")}
-      hint={t("settings.general.enabled.hint")}
+      label={t("settings.general.closeToTray.label")}
+      hint={t("settings.general.closeToTray.hint")}
     >
       <Switch
         value={settings.tray.enabled}
         onValueChange={handleChange}
         disabled={isSaving}
-        accessibilityLabel={t("settings.general.enabled.label")}
+        accessibilityLabel={t("settings.general.closeToTray.label")}
         testID="settings-close-to-tray-switch"
       />
     </SettingsRow>

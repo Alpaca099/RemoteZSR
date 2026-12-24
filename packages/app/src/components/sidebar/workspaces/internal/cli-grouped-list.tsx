@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Text, View } from "react-native";
 import { router, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
@@ -44,6 +45,7 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 
 const WORKSPACE_PREVIEW_LIMIT = 6;
+const COLLAPSED_WORKSPACES_STORAGE_KEY = "lmp.cliGrouped.collapsedWorkspaces.v1";
 
 interface WorkspaceSessionGroup {
   key: string;
@@ -259,11 +261,33 @@ export function CliGroupedWorkspaceList() {
     });
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void AsyncStorage.getItem(COLLAPSED_WORKSPACES_STORAGE_KEY)
+      .then((raw) => {
+        if (cancelled || !raw) return;
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setCollapsedWorkspaces(
+            new Set(parsed.filter((value): value is string => typeof value === "string")),
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const toggleWorkspace = useCallback((key: string) => {
     setCollapsedWorkspaces((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
       else next.add(key);
+      void AsyncStorage.setItem(
+        COLLAPSED_WORKSPACES_STORAGE_KEY,
+        JSON.stringify([...next]),
+      ).catch(() => {});
       return next;
     });
   }, []);
