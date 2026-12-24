@@ -72,5 +72,8 @@
     "@types/node": "20.19.37",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
+  },
+  "browser": {
+    "./dist/daemon-outbound-validator.js": "./dist/daemon-outbound-validator.web.js"
   }
 }

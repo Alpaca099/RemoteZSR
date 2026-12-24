@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.58 - 2026-12-24
+
+### Improved
+
+- Renderer bundle size: the web/Electron client now validates outbound WebSocket messages with the existing Zod `WSOutboundMessageSchema` instead of bundling the generated 13 MB AOT validator; native/server code keeps the AOT path. The main renderer chunk drops from **18.56 MB to 13.09 MB** (`index-*.js`), packaged x64 installer is about 1.07 MB smaller.
+- Added a web-validator parity test against the AOT validator for representative messages (valid, unknown variant, malformed).
+
 ## 0.23.57 - 2026-12-24
 
 ### Fixed
