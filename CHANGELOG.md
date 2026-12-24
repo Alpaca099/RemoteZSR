@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.23.52 - 2026-12-24
+
+### Improved
+
+- New-agent draft context row now uses the same pill styling as the new-workspace setup fields (folder icon, compact badge, theme-aware surface).
+- Tray menu now includes **New Window** and **Check for Updates…** (localized, using the app updater check and a native result dialog).
+- Added `scripts/release-lmp-windows.ps1`: automates version bump, server/web/desktop build, x64 + arm64 installer SHA-256, upload through the ops unix socket, trusted-release pinning, publishRelease (rollout/mandatory) and latest.yml feed verification.
+- Added root script `npm run release:lmp-windows`.
+
 ## 0.23.51 - 2026-12-24
 
 ### Improved

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.23.52 - 2026-12-24
+
+### 改进
+
+- 新建 Agent 草稿的上下文栏改为与新建 workspace 字段一致的胶囊样式（文件夹图标、紧凑徽章、跟随主题底色）。
+- 托盘菜单新增「新建窗口」与「检查更新…」（本地化，调用应用更新检查并弹出原生结果提示）。
+- 新增 `scripts/release-lmp-windows.ps1`：自动化版本号升级、服务端/Web/桌面构建、x64 + arm64 安装包 SHA-256、经 ops unix socket 上传、trusted-releases 固定哈希、publishRelease（rollout/mandatory）以及 latest.yml 更新源校验。
+- 根目录新增 `npm run release:lmp-windows` 脚本入口。
+
 ## 0.23.51 - 2026-12-24
 
 ### 改进

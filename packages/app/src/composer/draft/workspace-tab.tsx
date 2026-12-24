@@ -2,8 +2,10 @@ import type { ComposerOptionControls } from "@/agent-controls/option-controls";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import { Keyboard, StyleSheet as RNStyleSheet, Text, View } from "react-native";
+import Folder from "lucide-react-native/icons/folder";
 import { useTranslation } from "react-i18next";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
+import { CONTROL_HEIGHTS } from "@/components/ui/control-geometry";
 import { CHAT_COLUMN_RAIL_DATASET } from "@/chat-rail";
 import { useContainerWidthBelow } from "@/hooks/use-container-width";
 import invariant from "tiny-invariant";
@@ -563,13 +565,7 @@ export function WorkspaceDraftComposer({
           dataSet={CHAT_COLUMN_RAIL_DATASET}
         >
           <View style={styles.importPillContent}>
-            <Text
-              style={styles.workspaceContext}
-              numberOfLines={1}
-              accessibilityLabel={`工作区 ${workspaceDisplayName}`}
-            >
-              {workspaceDisplayName}
-            </Text>
+            <WorkspaceContextPill name={workspaceDisplayName} />
           </View>
         </View>
       ) : null}
@@ -634,9 +630,33 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
   },
+  workspacePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    height: CONTROL_HEIGHTS.sm,
+    maxWidth: 320,
+    overflow: "hidden",
+    paddingHorizontal: theme.spacing[2],
+    borderRadius: theme.borderRadius["2xl"],
+    backgroundColor: theme.colors.surface1,
+    gap: theme.spacing[1],
+  },
   workspaceContext: {
     flexShrink: 1,
     color: theme.colors.foregroundMuted,
     fontSize: 12,
   },
 }));
+
+function WorkspaceContextPill({ name }: { name: string }) {
+  const { theme } = useUnistyles();
+  return (
+    <View style={styles.workspacePill}>
+      <Folder size={13} color={theme.colors.foregroundMuted} strokeWidth={1.75} />
+      <Text style={styles.workspaceContext} numberOfLines={1} accessibilityLabel={name}>
+        {name}
+      </Text>
+    </View>
+  );
+}

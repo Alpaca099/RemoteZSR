@@ -24,6 +24,7 @@ import {
   BrowserWindow,
   ClipboardItem,
   clipboard,
+  dialog,
   Menu,
   Tray,
   ipcMain,
@@ -130,6 +131,7 @@ import { registerBrowserAutomationIpc } from "./features/browser-automation/ipc.
 import { BrowserKeyboard } from "./features/browser-keyboard/index.js";
 import {
   type AppReleaseChannel,
+  checkForAppUpdate,
   installAppUpdateOnQuit,
   startAppUpdatePacing,
 } from "./features/auto-updater.js";
@@ -904,6 +906,51 @@ async function ensureAppTray(): Promise<void> {
   appTray.setContextMenu(
     Menu.buildFromTemplate([
       { label: chineseLocale ? "显示 LMP" : "Show LMP", click: showAppFromTray },
+      {
+        label: chineseLocale ? "新建窗口" : "New Window",
+        click: () => {
+          void desktopWindowOwner.openAdditional().catch((error) => {
+            log.error("[tray] failed to open a new window", error);
+          });
+        },
+      },
+      {
+        label: chineseLocale ? "检查更新…" : "Check for Updates…",
+        click: () => {
+          void (async () => {
+            const title = chineseLocale ? "检查更新" : "Check for Updates";
+            try {
+              const result = await checkForAppUpdate({
+                currentVersion: app.getVersion(),
+                releaseChannel: "stable",
+                intent: "manual",
+              });
+              const message = result.errorMessage
+                ? chineseLocale
+                  ? `检查更新失败：${result.errorMessage}`
+                  : `Update check failed: ${result.errorMessage}`
+                : result.hasUpdate
+                  ? chineseLocale
+                    ? `发现新版本 ${result.latestVersion}（当前 ${result.currentVersion}），请在应用内更新。`
+                    : `New version ${result.latestVersion} is available (current ${result.currentVersion}). Update from the app.`
+                  : chineseLocale
+                    ? `当前已是最新版本（${result.currentVersion}）`
+                    : `You are up to date (${result.currentVersion}).`;
+              await dialog.showMessageBox({
+                type: result.errorMessage ? "error" : "info",
+                title,
+                message,
+              });
+            } catch (error) {
+              await dialog.showMessageBox({
+                type: "error",
+                title,
+                message: error instanceof Error ? error.message : String(error),
+              });
+            }
+          })();
+        },
+      },
       { type: "separator" },
       {
         label: chineseLocale ? "退出" : "Quit",
