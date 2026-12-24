@@ -3270,6 +3270,11 @@ export const ptBR: TranslationResources = {
         codeSize: "Tamanho do código",
         codeSizeHint: "Usado em código, diffs e saída do terminal",
         codeSizeAccessibility: "Tamanho da fonte de código",
+        presetTitle: "Typography preset",
+        presetHint: "One click sets the interface, content and code sizes",
+        presetCompact: "Compact",
+        presetStandard: "Standard",
+        presetComfortable: "Comfortable",
       },
       layout: {
         title: "Layout",

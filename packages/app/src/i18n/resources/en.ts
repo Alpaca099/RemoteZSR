@@ -3382,6 +3382,11 @@ export const en = {
         codeSize: "Code size",
         codeSizeHint: "Used for code, diffs, and terminal output",
         codeSizeAccessibility: "Code font size",
+        presetTitle: "Typography preset",
+        presetHint: "One click sets the interface, content and code sizes",
+        presetCompact: "Compact",
+        presetStandard: "Standard",
+        presetComfortable: "Comfortable",
       },
       layout: {
         title: "Layout",

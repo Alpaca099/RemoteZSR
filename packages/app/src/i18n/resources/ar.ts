@@ -3280,6 +3280,11 @@ export const ar: TranslationResources = {
         codeSize: "حجم الكود",
         codeSizeHint: "يُستخدم للكود والفروقات ومخرجات الطرفية",
         codeSizeAccessibility: "حجم خط الكود",
+        presetTitle: "Typography preset",
+        presetHint: "One click sets the interface, content and code sizes",
+        presetCompact: "Compact",
+        presetStandard: "Standard",
+        presetComfortable: "Comfortable",
       },
       layout: {
         title: "التخطيط",

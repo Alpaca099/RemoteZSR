@@ -3290,6 +3290,11 @@ export const es: TranslationResources = {
         codeSize: "Tamaño del código",
         codeSizeHint: "Se usa en código, diferencias y la salida del terminal",
         codeSizeAccessibility: "Tamaño de fuente del código",
+        presetTitle: "Typography preset",
+        presetHint: "One click sets the interface, content and code sizes",
+        presetCompact: "Compact",
+        presetStandard: "Standard",
+        presetComfortable: "Comfortable",
       },
       layout: {
         title: "Diseño",

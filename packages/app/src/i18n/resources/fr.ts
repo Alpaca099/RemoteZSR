@@ -3293,6 +3293,11 @@ export const fr: TranslationResources = {
         codeSize: "Taille du code",
         codeSizeHint: "Utilisée pour le code, les diffs et la sortie du terminal",
         codeSizeAccessibility: "Taille de police du code",
+        presetTitle: "Typography preset",
+        presetHint: "One click sets the interface, content and code sizes",
+        presetCompact: "Compact",
+        presetStandard: "Standard",
+        presetComfortable: "Comfortable",
       },
       layout: {
         title: "Mise en page",

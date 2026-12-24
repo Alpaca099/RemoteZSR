@@ -3236,6 +3236,11 @@ export const zhCN: TranslationResources = {
         codeSize: "代码字号",
         codeSizeHint: "用于代码、差异和终端输出",
         codeSizeAccessibility: "代码字号",
+        presetTitle: "字体预设",
+        presetHint: "一键设置界面、内容与代码字号",
+        presetCompact: "紧凑",
+        presetStandard: "标准",
+        presetComfortable: "舒适",
       },
       layout: {
         title: "布局",

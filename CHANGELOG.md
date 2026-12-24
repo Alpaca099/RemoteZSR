@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.55 - 2026-12-24
+
+### Improved
+
+- Settings → Appearance → Typography now has one-click **Typography preset** options (Compact / Standard / Comfortable) that set interface, content and code sizes together; individual size fields remain editable afterwards and show no preset when custom values are used.
+
 ## 0.23.54 - 2026-12-24
 
 ### Fixed

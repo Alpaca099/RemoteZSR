@@ -190,6 +190,65 @@ function ContentWidthRow({
   );
 }
 
+
+// ---------------------------------------------------------------------------
+// Font size presets (interface / content / code sizes in one click)
+// ---------------------------------------------------------------------------
+type FontPresetId = "compact" | "standard" | "comfortable";
+const FONT_PRESETS: Record<
+  FontPresetId,
+  { uiBaseFontSize: number; contentFontSize: number; codeFontSize: number }
+> = {
+  compact: { uiBaseFontSize: 13, contentFontSize: 15, codeFontSize: 11 },
+  standard: { uiBaseFontSize: 14, contentFontSize: 16, codeFontSize: 12 },
+  comfortable: { uiBaseFontSize: 15, contentFontSize: 17, codeFontSize: 13 },
+};
+
+function resolveFontPreset(settings: AppSettings): FontPresetId | null {
+  for (const id of ["compact", "standard", "comfortable"] as const) {
+    const preset = FONT_PRESETS[id];
+    if (
+      settings.uiBaseFontSize === preset.uiBaseFontSize &&
+      settings.contentFontSize === preset.contentFontSize &&
+      settings.codeFontSize === preset.codeFontSize
+    ) {
+      return id;
+    }
+  }
+  return null;
+}
+
+function FontPresetRow({
+  value,
+  onChange,
+}: {
+  value: FontPresetId | null;
+  onChange: (value: FontPresetId) => void;
+}) {
+  const { t } = useTranslation();
+  const options = useMemo(
+    () => [
+      { value: "compact" as const, label: t("settings.appearance.fonts.presetCompact") },
+      { value: "standard" as const, label: t("settings.appearance.fonts.presetStandard") },
+      { value: "comfortable" as const, label: t("settings.appearance.fonts.presetComfortable") },
+    ],
+    [t],
+  );
+  return (
+    <SettingsRow
+      label={t("settings.appearance.fonts.presetTitle")}
+      hint={t("settings.appearance.fonts.presetHint")}
+    >
+      <SegmentedControl<FontPresetId>
+        testID="font-preset-options"
+        value={value}
+        onValueChange={onChange}
+        options={options}
+      />
+    </SettingsRow>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Syntax highlight theme picker (commits immediately)
 // ---------------------------------------------------------------------------
@@ -377,6 +436,23 @@ export function AppearanceSection() {
     return String(next);
   }, [contentSizeDraft, settings.contentFontSize, updateSettings]);
 
+  const handleFontPresetChange = useCallback(
+    (preset: FontPresetId) => {
+      const sizes = FONT_PRESETS[preset];
+      setUiBaseSizeDraft(String(sizes.uiBaseFontSize));
+      setContentSizeDraft(String(sizes.contentFontSize));
+      setCodeSizeDraft(String(sizes.codeFontSize));
+      void updateSettings({
+        uiBaseFontSize: sizes.uiBaseFontSize,
+        contentFontSize: sizes.contentFontSize,
+        codeFontSize: sizes.codeFontSize,
+      });
+    },
+    [updateSettings],
+  );
+
+  const activeFontPreset = resolveFontPreset(settings);
+
   // Live-while-typing: the in-progress drafts drive the preview without
   // committing to the global theme. Empty/invalid fields fall back to the
   // theme value inside the preview.
@@ -398,6 +474,7 @@ export function AppearanceSection() {
       </SettingsSection>
       <SettingsSection title={t("settings.appearance.fonts.title")}>
         <SettingsCard>
+          <FontPresetRow value={activeFontPreset} onChange={handleFontPresetChange} />
           {showInterfaceFontFamilyRow ? (
             <FontFamilyRow
               title={t("settings.appearance.fonts.interfaceFont")}
