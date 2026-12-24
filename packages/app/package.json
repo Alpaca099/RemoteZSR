@@ -46,7 +46,7 @@
     "test:android": "expo prebuild --platform android --no-install && cd android && ./gradlew :paseo-compression:testReleaseUnitTest :paseo-native-trace:testReleaseUnitTest :paseo-hardware-keyboard:testReleaseUnitTest :paseo-window-layout:testReleaseUnitTest :expo-modules-core:testReleaseUnitTest --tests expo.modules.kotlin.activityresult.AppContextActivityResultRegistryRecreationTest :react-native-gesture-handler:testReleaseUnitTest --tests '*InterceptedTouchCancelTest' :react-native-enriched-markdown:testReleaseUnitTest --tests '*InlineCodeFormattingTest' --tests '*ListRenderingTest' --tests '*TaskListInteractionTest' --tests '*ListBlockquoteMeasurementTest' --tests '*BlockquoteCopyTest' --tests '*CodeBlockCopyButtonConstructionTest' --tests '*LongPressSelectionInterceptTest' --tests '*MathRenderingFallbackTest' --tests '*ImageSpanMeasureOnlyTest' --no-daemon --max-workers=2 -Dorg.gradle.parallel=false"
   },
   "dependencies": {
-    "@codemirror/commands": "6.10.4",
+    "@codemirror/commands": "6.11.2",
     "@codemirror/language": "6.12.4",
     "@codemirror/search": "6.7.1",
     "@codemirror/state": "6.7.1",
