@@ -1,7 +1,7 @@
 import type { ComposerOptionControls } from "@/agent-controls/option-controls";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
-import { Keyboard, StyleSheet as RNStyleSheet, View } from "react-native";
+import { Keyboard, StyleSheet as RNStyleSheet, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
 import { CHAT_COLUMN_RAIL_DATASET } from "@/chat-rail";
@@ -321,8 +321,12 @@ export function WorkspaceDraftComposer({
   const workspaceFields = useWorkspaceFields(serverId, workspaceId, (w) => ({
     workspaceDirectory: w.workspaceDirectory,
     id: w.id,
+    name: w.name,
+    title: w.title,
   }));
   const workspaceDirectory = workspaceFields?.workspaceDirectory || null;
+  const workspaceDisplayName =
+    workspaceFields?.title?.trim() || workspaceFields?.name?.trim() || "";
   const draftSetup = initialSetup ?? null;
   const draftWorkingDirectory = resolveDraftWorkingDirectory({
     workspaceDirectory,
@@ -562,7 +566,7 @@ export function WorkspaceDraftComposer({
   );
   return (
     <View style={animatedStaticStyles.inputAreaWrapper} onLayout={onInputAreaLayout}>
-      {importPillPress && !isComposerFullscreen ? (
+      {!isComposerFullscreen && (workspaceDisplayName || importPillPress) ? (
         <View
           style={[
             styles.importPillRow,
@@ -571,7 +575,20 @@ export function WorkspaceDraftComposer({
           dataSet={CHAT_COLUMN_RAIL_DATASET}
         >
           <View style={styles.importPillContent}>
-            <ComposerImportPill onPress={importPillPress} />
+            {workspaceDisplayName ? (
+              <Text
+                style={styles.workspaceContext}
+                numberOfLines={1}
+                accessibilityLabel={`工作区 ${workspaceDisplayName}`}
+              >
+                {workspaceDisplayName}
+              </Text>
+            ) : null}
+            {importPillPress ? (
+              <View style={styles.importPillSpacer}>
+                <ComposerImportPill onPress={importPillPress} />
+              </View>
+            ) : null}
           </View>
         </View>
       ) : null}
@@ -633,5 +650,15 @@ const styles = StyleSheet.create((theme) => ({
     width: "100%",
     maxWidth: theme.contentMaxWidth,
     flexDirection: "row",
+    alignItems: "center",
+  },
+  workspaceContext: {
+    flexShrink: 1,
+    color: theme.colors.foregroundMuted,
+    fontSize: 12,
+  },
+  importPillSpacer: {
+    flexDirection: "row",
+    marginLeft: "auto",
   },
 }));

@@ -111,6 +111,10 @@ win:
   extraResources:
     - from: bin/paseo.cmd
       to: bin/paseo.cmd
+    - from: assets/icon.ico
+      to: icon.ico
+    - from: assets/icon.png
+      to: icon.png
   target:
     - target: nsis
       arch:

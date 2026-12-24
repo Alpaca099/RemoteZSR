@@ -887,8 +887,15 @@ function showAppFromTray(): void {
 async function ensureAppTray(): Promise<void> {
   if (appTray) return;
   const iconPath = await getEffectiveAppIconPath();
-  const icon = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
-  if (icon.isEmpty()) return;
+  let icon = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
+  if (icon.isEmpty()) {
+    // Packaged Windows builds can extract the bundled executable icon as a last resort.
+    icon = nativeImage.createFromPath(process.execPath);
+  }
+  if (icon.isEmpty()) {
+    log.error("[tray] no usable app icon; the tray icon was not created");
+    return;
+  }
   appTray = new Tray(icon.resize({ width: 16, height: 16 }));
   appTray.setToolTip(APP_NAME);
   appTray.setContextMenu(
@@ -993,8 +1000,15 @@ async function createWindow(
   mainWindow.on("close", (event) => {
     if (!enabledEnabled || appQuitting) return;
     event.preventDefault();
-    mainWindow.hide();
-    void ensureAppTray();
+    void ensureAppTray().then(() => {
+      if (mainWindow.isDestroyed()) return;
+      if (!appTray) {
+        // Without a tray icon there would be no way back, so keep the window visible.
+        if (!mainWindow.isVisible()) mainWindow.show();
+        return;
+      }
+      mainWindow.hide();
+    });
   });
   mainWindow.on("closed", () => {
     options.onClosed?.(webContentsId);
