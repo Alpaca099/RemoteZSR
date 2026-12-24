@@ -38,6 +38,6 @@
   "peerDependencies": {
     "expo": "*",
     "react": "*",
-    "react-native": "*"
+    "react-native": "0.89.1"
   }
 }
