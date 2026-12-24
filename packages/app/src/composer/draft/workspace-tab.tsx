@@ -9,7 +9,6 @@ import { useContainerWidthBelow } from "@/hooks/use-container-width";
 import invariant from "tiny-invariant";
 import { Composer } from "@/composer";
 import { type ComposerEditingSession, useComposerFullscreen } from "@/composer/editing-session";
-import { ComposerImportPill } from "@/composer/draft/import-pill";
 import { COMPOSER_PILL_CLEARANCE } from "@/composer/pill-styles";
 import { composerWorkspaceAttachment } from "@/composer/attachments/workspace";
 import { useAgentInputDraft } from "@/composer/draft/input-draft";
@@ -290,16 +289,6 @@ interface WorkspaceDraftComposerProps {
   onOpenImportSheet?: () => void;
 }
 
-function resolveImportPillPress(
-  onOpenImportSheet: (() => void) | undefined,
-  isSubmitting: boolean,
-): (() => void) | null {
-  if (isSubmitting) {
-    return null;
-  }
-  return onOpenImportSheet ?? null;
-}
-
 /**
  * Creates the agent from the draft's first prompt. The conversation panel shows that prompt in
  * the timeline from the create-flow store while the agent is created.
@@ -555,7 +544,6 @@ export function WorkspaceDraftComposer({
   const handleDropdownCloseFocus = useCallback(() => {
     focusInputRef.current?.();
   }, []);
-  const importPillPress = resolveImportPillPress(onOpenImportSheet, isSubmitting);
   const composerAgentControls = useMemo(
     () => ({
       ...composerState.agentControls,
@@ -566,7 +554,7 @@ export function WorkspaceDraftComposer({
   );
   return (
     <View style={animatedStaticStyles.inputAreaWrapper} onLayout={onInputAreaLayout}>
-      {!isComposerFullscreen && (workspaceDisplayName || importPillPress) ? (
+      {!isComposerFullscreen && workspaceDisplayName ? (
         <View
           style={[
             styles.importPillRow,
@@ -575,20 +563,13 @@ export function WorkspaceDraftComposer({
           dataSet={CHAT_COLUMN_RAIL_DATASET}
         >
           <View style={styles.importPillContent}>
-            {workspaceDisplayName ? (
-              <Text
-                style={styles.workspaceContext}
-                numberOfLines={1}
-                accessibilityLabel={`工作区 ${workspaceDisplayName}`}
-              >
-                {workspaceDisplayName}
-              </Text>
-            ) : null}
-            {importPillPress ? (
-              <View style={styles.importPillSpacer}>
-                <ComposerImportPill onPress={importPillPress} />
-              </View>
-            ) : null}
+            <Text
+              style={styles.workspaceContext}
+              numberOfLines={1}
+              accessibilityLabel={`工作区 ${workspaceDisplayName}`}
+            >
+              {workspaceDisplayName}
+            </Text>
           </View>
         </View>
       ) : null}
@@ -606,6 +587,7 @@ export function WorkspaceDraftComposer({
         attachments={draftInput.attachments}
         attachmentScopeKeys={attachmentScopeKeys}
         onOpenWorkspaceAttachment={handleOpenWorkspaceAttachment}
+        onOpenImportSession={onOpenImportSheet}
         onChangeAttachments={draftInput.setAttachments}
         cwd={composerState.workingDir}
         getDraftRevision={draftInput.getRevision}
@@ -656,9 +638,5 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 1,
     color: theme.colors.foregroundMuted,
     fontSize: 12,
-  },
-  importPillSpacer: {
-    flexDirection: "row",
-    marginLeft: "auto",
   },
 }));

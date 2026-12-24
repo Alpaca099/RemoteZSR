@@ -163,6 +163,11 @@ const styles = StyleSheet.create((theme) => ({
     marginVertical: HEADER_BUTTON_HANG,
     marginRight: HEADER_BUTTON_HANG,
   },
+  headerActionsDivider: {
+    width: 1,
+    height: 18,
+    backgroundColor: theme.colors.border,
+  },
   // Without a header the close button floats over the card's top-right corner.
   floatingClose: {
     position: "absolute",
@@ -503,6 +508,7 @@ export function SheetHeaderView({
           </View>
           <View style={styles.headerTrailing}>
             {header.actions}
+            {header.actions && showCloseButton ? <View style={styles.headerActionsDivider} /> : null}
             {showCloseButton ? (
               <SheetHeaderIconButton
                 icon={X}

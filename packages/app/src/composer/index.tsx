@@ -76,6 +76,7 @@ import AudioLines from "lucide-react-native/icons/audio-lines";
 import ImageIcon from "lucide-react-native/icons/image";
 import ClipboardPaste from "lucide-react-native/icons/clipboard-paste";
 import Paperclip from "lucide-react-native/icons/paperclip";
+import ImportIcon from "lucide-react-native/icons/import";
 import * as Clipboard from "expo-clipboard";
 import { FOOTER_HEIGHT } from "@/constants/layout";
 import {
@@ -582,6 +583,8 @@ interface ComposerProps {
   attachments: UserComposerAttachment[];
   attachmentScopeKeys?: readonly string[];
   onOpenWorkspaceAttachment?: (attachment: WorkspaceComposerAttachment) => void;
+  /** Shows an "导入会话" entry in the attachment (+) menu, for draft tabs that can import sessions. */
+  onOpenImportSession?: () => void;
   onChangeAttachments: (updater: AttachmentListUpdater) => void;
   onForgeChangeRequestDetected?: () => void;
   onForgeChangeRequestAutoAttach?: (item: ForgeSearchItem) => void;
@@ -915,6 +918,7 @@ function ComposerContentImpl({
   attachments,
   attachmentScopeKeys = EMPTY_ATTACHMENT_SCOPE_KEYS,
   onOpenWorkspaceAttachment,
+  onOpenImportSession,
   onChangeAttachments,
   onForgeChangeRequestDetected,
   onForgeChangeRequestAutoAttach,
@@ -2026,12 +2030,21 @@ function ComposerContentImpl({
         },
       },
     );
+    if (onOpenImportSession) {
+      items.push({
+        id: "import-session",
+        label: t("importSession.title"),
+        icon: <ThemedImportIcon size={ICON_SIZE.md} uniProps={iconForegroundMutedMapping} />,
+        onSelect: onOpenImportSession,
+      });
+    }
     return items;
   }, [
     forgePresentation,
     handlePasteImage,
     handlePickFile,
     handlePickImage,
+    onOpenImportSession,
     pluginAttachments.menuItems,
     t,
   ]);
@@ -2575,6 +2588,7 @@ const ThemedAttachmentSpinner = withUnistyles(LoadingSpinner);
 const ThemedArrowRightLeft = withUnistyles(ArrowRightLeft);
 const ThemedAudioLines = withUnistyles(AudioLines);
 const ThemedPaperclip = withUnistyles(Paperclip);
+const ThemedImportIcon = withUnistyles(ImportIcon);
 const ThemedImageIcon = withUnistyles(ImageIcon);
 const ThemedClipboardPaste = withUnistyles(ClipboardPaste);
 const iconForegroundMapping = (theme: Theme) => ({ color: theme.colors.foreground });
