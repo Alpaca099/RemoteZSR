@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { statfsSync } from "node:fs";
 import path from "node:path";
+import * as electron from "electron";
 import { app, autoUpdater as electronAutoUpdater, BrowserWindow } from "electron";
 import { UUID } from "builder-util-runtime";
 import log from "electron-log/main";
@@ -20,7 +21,7 @@ import {
   type RuntimeUpdateCheckResult,
   type RuntimeUpdateInfo,
 } from "./app-update-service.js";
-import { configureAppUpdateFeed } from "./app-update-feed.js";
+import { configureAppUpdateFeed, selectWorkingAppUpdateFeed } from "./app-update-feed.js";
 import { createAppUpdatePacing } from "./app-update-pacing.js";
 import {
   rolloutBucket,
@@ -281,6 +282,18 @@ export function runElectronQuitAndInstall({
   });
 }
 
+let cachedNetFetch: ((input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>) | null | undefined;
+function getElectronNetFetch(): ((input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>) | null {
+  if (cachedNetFetch !== undefined) return cachedNetFetch;
+  try {
+    const electronNet = (electron as unknown as { net?: { fetch?: (input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response> } }).net;
+    cachedNetFetch = electronNet?.fetch ? (input, init) => electronNet.fetch!(input, init) : null;
+  } catch {
+    cachedNetFetch = null;
+  }
+  return cachedNetFetch;
+}
+
 class ElectronAppUpdateRuntime implements AppUpdateRuntime {
   private configured = false;
   private configuration: AppUpdateRuntimeConfiguration | null = null;
@@ -343,6 +356,20 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
   }
 
   async checkForUpdates(): Promise<RuntimeUpdateCheckResult | null> {
+    const netFetch = getElectronNetFetch();
+    if (this.configuration?.releaseChannel !== "nightly" && netFetch) {
+      try {
+        await selectWorkingAppUpdateFeed(autoUpdater, {
+          releaseChannel: this.configuration?.releaseChannel ?? "stable",
+          platform: process.platform,
+          arch: process.arch,
+          audience: updateAudience(),
+          fetchImpl: netFetch,
+        });
+      } catch (error) {
+        log.warn("[auto-updater] feed probe failed, keeping the configured feed", error);
+      }
+    }
     try {
       const result = await autoUpdater.checkForUpdates();
       if (!result) return null;
@@ -356,7 +383,7 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
     }
   }
 
-  downloadUpdate(targetVersion: string): Promise<unknown> {
+  async downloadUpdate(targetVersion: string): Promise<unknown> {
     updateLifecycleLog.downloadRequested(targetVersion);
     if (process.platform === "win32") {
       for (const dir of [
@@ -370,7 +397,18 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
         }
       }
     }
-    return autoUpdater.downloadUpdate();
+    let lastError: unknown = null;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        return await autoUpdater.downloadUpdate();
+      } catch (error) {
+        lastError = error;
+        if (attempt === 3) break;
+        log.warn("[auto-updater] download attempt failed, retrying", { attempt, error });
+        await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+      }
+    }
+    throw lastError;
   }
 
   quitAndInstall({

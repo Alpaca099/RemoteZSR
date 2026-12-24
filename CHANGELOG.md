@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.23.63 - 2026-12-24
+
+### Improved
+
+- Update feed resilience (Windows stable): candidates are now `https://updates.letmeplay.cn/updates/{platform}/` (443, preferred) and the legacy `https://api.letmeplay.cn:8446/updates/{platform}/`. Both are probed in parallel with a 4 s timeout (carrying `X-Lmp-Audience`); the updater switches to the first healthy candidate by priority, so blocking port 8446 or provisioning the 443 host needs no client update.
+- Download retry: `downloadUpdate` now retries up to 3 times with 1.5 s / 3 s backoff before reporting failure; the Windows disk-space check skips unreadable/undefined paths defensively.
+- Startup: the first automatic update check is delayed 4 s after mount (was immediate and ran twice from both the hook and the callout source; the duplicate hook-level check was removed).
+
+### Tests
+
+- Added feed candidate/fallback tests (10 tests in `app-update-feed.test.ts`, all passing). Auto-updater/app-update-service suites keep the same 2 pre-existing Windows-only failures seen on the baseline; the other 10 pass. App and desktop typecheck pass.
+
 ## 0.23.62 - 2026-12-24
 
 ### Added

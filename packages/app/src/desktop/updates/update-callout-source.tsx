@@ -79,13 +79,16 @@ export function UpdateCalloutSource() {
   useEffect(() => {
     if (!isDesktopApp || isLoadingSettings || updateMode === "off") return;
 
-    void checkForUpdates({ intent: "automatic", silent: true });
-
-    intervalRef.current = setInterval(() => {
+    // Let the window finish its first paint before touching the network.
+    const initialTimer = setTimeout(() => {
       void checkForUpdates({ intent: "automatic", silent: true });
-    }, CHECK_INTERVAL_MS);
+      intervalRef.current = setInterval(() => {
+        void checkForUpdates({ intent: "automatic", silent: true });
+      }, CHECK_INTERVAL_MS);
+    }, 4000);
 
     return () => {
+      clearTimeout(initialTimer);
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
       }

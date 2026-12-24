@@ -148,13 +148,6 @@ export function useDesktopAppUpdater(): UseDesktopAppUpdaterReturn {
   }, [isDesktopApp, updater]);
 
   useEffect(() => {
-    if (!isDesktopApp || isLoadingSettings || updateMode === "off") {
-      return;
-    }
-    void checkForUpdates({ intent: "automatic", silent: true });
-  }, [checkForUpdates, isDesktopApp, isLoadingSettings, updateMode]);
-
-  useEffect(() => {
     const version = snapshot.availableUpdate?.latestVersion;
     if (
       !isDesktopApp ||

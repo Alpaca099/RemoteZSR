@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.23.63 - 2026-12-24
+
+### 改进
+
+- 更新源容灾（Windows 稳定版）：候选源改为 `https://updates.letmeplay.cn/updates/{platform}/`（443，优先）与旧的 `https://api.letmeplay.cn:8446/updates/{platform}/`；两者并行探测（4 秒超时，带 `X-Lmp-Audience`），按优先级切到第一个可用源，因此 8446 被拦或 443 域名上线都无需再发客户端。
+- 下载重试：`downloadUpdate` 失败后按 1.5s / 3s 退避最多重试 3 次；Windows 磁盘空间检查会跳过不可读/空路径。
+- 启动体验：首次自动更新检查延后到挂载后 4 秒（原来启动即检查且 hook 与 callout 各触发一次，已移除 hook 里的重复检查）。
+
+### 测试
+
+- 新增更新源候选与回退测试（`app-update-feed.test.ts` 共 10 个全部通过）；auto-updater / app-update-service 套件与基线一致，仅剩 2 个本机 Windows 环境固有的失败，其余 10 个通过。app 与 desktop 类型检查通过。
+
 ## 0.23.62 - 2026-12-24
 
 ### 新增

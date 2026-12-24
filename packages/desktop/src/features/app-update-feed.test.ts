@@ -11,7 +11,11 @@ import { HttpError } from "builder-util-runtime";
 import { AppUpdater } from "electron-updater";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { configureAppUpdateFeed } from "./app-update-feed";
+import {
+  configureAppUpdateFeed,
+  resolveAppUpdateFeedCandidates,
+  selectWorkingAppUpdateFeed,
+} from "./app-update-feed";
 import type { AppReleaseChannel } from "./app-update-rollout";
 
 const RELEASES_PATH = "/Alpaca099/RemoteZSR/releases";
@@ -319,4 +323,94 @@ it("uses the Nightly release feed for Windows instead of the stable feed", () =>
   });
   expect(updater.channel).toBe("nightly");
   expect(updater.allowDowngrade).toBe(false);
+});
+
+function makeCaptureUpdater() {
+  const calls: unknown[] = [];
+  return {
+    calls,
+    updater: {
+      allowPrerelease: true,
+      allowDowngrade: true,
+      channel: null as string | null,
+      setFeedURL: (value: unknown) => {
+        calls.push(value);
+      },
+    },
+  };
+}
+
+it("orders the 443 feed before the legacy 8446 origin for Windows", () => {
+  expect(
+    resolveAppUpdateFeedCandidates("stable", "win32", "x64").map((candidate) =>
+      candidate.provider.provider === "generic" ? candidate.provider.url : "",
+    ),
+  ).toEqual([
+    "https://updates.letmeplay.cn/updates/windows/",
+    "https://api.letmeplay.cn:8446/updates/windows/",
+  ]);
+  expect(
+    resolveAppUpdateFeedCandidates("stable", "win32", "arm64").map((candidate) =>
+      candidate.provider.provider === "generic" ? candidate.provider.url : "",
+    ),
+  ).toEqual([
+    "https://updates.letmeplay.cn/updates/windows-arm64/",
+    "https://api.letmeplay.cn:8446/updates/windows-arm64/",
+  ]);
+});
+
+it("prefers the 443 feed when both candidates are healthy", async () => {
+  const { updater, calls } = makeCaptureUpdater();
+  const seen: string[] = [];
+  const chosen = await selectWorkingAppUpdateFeed(updater, {
+    releaseChannel: "stable",
+    platform: "win32",
+    arch: "x64",
+    audience: "aud-1",
+    fetchImpl: (async (input: RequestInfo | URL) => {
+      seen.push(String(input));
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch,
+  });
+  expect(chosen?.provider).toEqual({
+    provider: "generic",
+    url: "https://updates.letmeplay.cn/updates/windows/",
+  });
+  expect(calls.at(-1)).toEqual(chosen?.provider);
+  expect(seen.sort()).toEqual([
+    "https://api.letmeplay.cn:8446/updates/windows/latest.yml",
+    "https://updates.letmeplay.cn/updates/windows/latest.yml",
+  ]);
+});
+
+it("falls back to the legacy origin when the 443 host is unreachable", async () => {
+  const { updater, calls } = makeCaptureUpdater();
+  const chosen = await selectWorkingAppUpdateFeed(updater, {
+    releaseChannel: "stable",
+    platform: "win32",
+    arch: "x64",
+    fetchImpl: (async (input: RequestInfo | URL) => {
+      if (String(input).startsWith("https://updates.letmeplay.cn/")) throw new Error("blocked");
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch,
+  });
+  expect(chosen?.provider).toEqual({
+    provider: "generic",
+    url: "https://api.letmeplay.cn:8446/updates/windows/",
+  });
+  expect(calls.at(-1)).toEqual(chosen?.provider);
+});
+
+it("returns null and keeps the default feed when no candidate responds", async () => {
+  const { updater, calls } = makeCaptureUpdater();
+  const chosen = await selectWorkingAppUpdateFeed(updater, {
+    releaseChannel: "stable",
+    platform: "win32",
+    arch: "x64",
+    fetchImpl: (async () => {
+      throw new Error("offline");
+    }) as typeof fetch,
+  });
+  expect(chosen).toBeNull();
+  expect(calls).toEqual([]);
 });

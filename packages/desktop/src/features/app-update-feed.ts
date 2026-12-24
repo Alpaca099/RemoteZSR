@@ -56,6 +56,28 @@ function resolveAppUpdateFeed(
  * Applies properties in the required order: setting `channel` enables
  * downgrades inside electron-updater, so `allowDowngrade = false` must follow.
  */
+export function applyAppUpdateFeed(
+  updater: {
+    setFeedURL(
+      options:
+        | { provider: "github"; owner: string; repo: string }
+        | { provider: "generic"; url: string },
+    ): void;
+    allowPrerelease: boolean;
+    channel: string | null;
+    allowDowngrade: boolean;
+  },
+  feed: AppUpdateFeed,
+): void {
+  updater.setFeedURL(feed.provider);
+  // A Nightly build counts as a prerelease, which would make the GitHub reader
+  // pick prereleases. Stable reads only the latest release.
+  updater.allowPrerelease = false;
+  // Setting the channel enables downgrades inside electron-updater, so turn them off afterwards.
+  updater.channel = feed.channel;
+  updater.allowDowngrade = false;
+}
+
 export function configureAppUpdateFeed(
   updater: {
     setFeedURL(
@@ -71,12 +93,92 @@ export function configureAppUpdateFeed(
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch,
 ): void {
-  const feed = resolveAppUpdateFeed(releaseChannel, platform, arch);
-  updater.setFeedURL(feed.provider);
-  // A Nightly build counts as a prerelease, which would make the GitHub reader
-  // pick prereleases. Stable reads only the latest release.
-  updater.allowPrerelease = false;
-  // Setting the channel allows downgrades, so turn them off afterwards.
-  updater.channel = feed.channel;
-  updater.allowDowngrade = false;
+  applyAppUpdateFeed(updater, resolveAppUpdateFeed(releaseChannel, platform, arch));
+}
+
+/**
+ * Ordered feed candidates for the stable Windows channel: the 443 host is preferred once it is
+ * reachable, while the legacy :8446 origin stays as a fallback for networks that block it or
+ * before the 443 host is provisioned.
+ */
+export function resolveAppUpdateFeedCandidates(
+  releaseChannel: AppReleaseChannel,
+  platform: NodeJS.Platform,
+  arch: string,
+): AppUpdateFeed[] {
+  if (releaseChannel !== "nightly" && platform === "win32") {
+    const windowsFeed = arch === "arm64" ? "windows-arm64" : "windows";
+    return [
+      {
+        provider: { provider: "generic", url: `https://updates.letmeplay.cn/updates/${windowsFeed}/` },
+        channel: "latest",
+      },
+      {
+        provider: { provider: "generic", url: `https://api.letmeplay.cn:8446/updates/${windowsFeed}/` },
+        channel: "latest",
+      },
+    ];
+  }
+  return [resolveAppUpdateFeed(releaseChannel, platform, arch)];
+}
+
+export interface SelectWorkingAppUpdateFeedInput {
+  releaseChannel: AppReleaseChannel;
+  platform?: NodeJS.Platform;
+  arch?: string;
+  audience?: string;
+  fetchImpl: (
+    input: string,
+    init?: { headers?: Record<string, string>; signal?: AbortSignal },
+  ) => Promise<{ ok: boolean }>;
+  timeoutMs?: number;
+}
+
+/**
+ * Probes every candidate in parallel and configures the updater with the first healthy one,
+ * preserving candidate priority (443 host before the legacy origin). Returns the chosen feed,
+ * or null when the updater already uses the only candidate or no candidate responded.
+ */
+export async function selectWorkingAppUpdateFeed(
+  updater: {
+    setFeedURL(
+      options:
+        | { provider: "github"; owner: string; repo: string }
+        | { provider: "generic"; url: string },
+    ): void;
+    allowPrerelease: boolean;
+    channel: string | null;
+    allowDowngrade: boolean;
+  },
+  input: SelectWorkingAppUpdateFeedInput,
+): Promise<AppUpdateFeed | null> {
+  const platform = input.platform ?? process.platform;
+  const arch = input.arch ?? process.arch;
+  const candidates = resolveAppUpdateFeedCandidates(input.releaseChannel, platform, arch);
+  if (candidates.length <= 1) return null;
+  const timeoutMs = input.timeoutMs ?? 4000;
+  const probes = candidates.map(async (candidate) => {
+    if (candidate.provider.provider !== "generic") return false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await input.fetchImpl(`${candidate.provider.url}latest.yml`, {
+        headers: input.audience ? { "X-Lmp-Audience": input.audience } : undefined,
+        signal: controller.signal,
+      });
+      return response.ok;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+  for (let index = 0; index < candidates.length; index += 1) {
+    // eslint-disable-next-line no-await-in-loop -- priority order matters, not fastest response
+    if (await probes[index]) {
+      applyAppUpdateFeed(updater, candidates[index]);
+      return candidates[index];
+    }
+  }
+  return null;
 }
