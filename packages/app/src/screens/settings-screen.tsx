@@ -10,6 +10,7 @@ import {
   Alert,
   Pressable,
   ScrollView,
+  TextInput,
   View,
   type PressableStateCallbackType,
   type ViewStyle,
@@ -1115,6 +1116,24 @@ function SettingsSidebar({
   const items = SIDEBAR_SECTION_ITEMS.filter((item) =>
     isSectionAvailable(item, isDesktopApp, hardwareKeyboardPresent),
   );
+  const [searchQuery, setSearchQuery] = useState("");
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const matchesItem = useCallback(
+    (id: string, labelKey: string) => {
+      if (normalizedQuery.length === 0) return true;
+      const haystack = `${t(labelKey)} ${SETTINGS_SEARCH_ALIASES[id] ?? ""}`.toLowerCase();
+      return normalizedQuery.split(/\s+/).every((part) => haystack.includes(part));
+    },
+    [normalizedQuery, t],
+  );
+  const visibleItems = useMemo(
+    () => items.filter((item) => matchesItem(item.id, item.labelKey)),
+    [items, matchesItem],
+  );
+  const visibleHostItems = useMemo(
+    () => hostItems.filter((item) => matchesItem(item.id, item.labelKey)),
+    [hostItems, matchesItem],
+  );
   const insets = useSafeAreaInsets();
   const isCompact = useIsCompactFormFactor();
   const isDesktop = layout === "desktop";
@@ -1149,39 +1168,65 @@ function SettingsSidebar({
 
   const sidebarBody = (
     <>
-      <SidebarGroup label={t("settings.groups.app")}>
-        {items.map((item) => (
-          <SidebarSectionButton
-            key={item.id}
-            itemId={item.id}
-            label={t(item.labelKey)}
-            icon={item.icon}
-            isSelected={selectedSectionId === item.id}
-            onSelect={onSelectSection}
-          />
-        ))}
-      </SidebarGroup>
-      {hasHosts ? (
-        <SidebarGroup label={t("settings.groups.host")}>
-          <HostPicker
-            activeServerId={activeHostServerId}
-            sortedHosts={sortedHosts}
-            onSelectHost={onSelectHost}
-            onAddHost={onAddHost}
-            enableBuiltInDaemonOption={enableBuiltInDaemonOption}
-            layout={layout}
-          />
-          {hostItems.map((item) => (
-            <SidebarHostSectionButton
+      <View style={sidebarStyles.searchWrap}>
+        <TextInput
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          onKeyPress={(event) => {
+            if (event.nativeEvent.key === "Escape") setSearchQuery("");
+          }}
+          placeholder={t("common.actions.search")}
+          placeholderTextColor={theme.colors.foregroundExtraMuted}
+          style={sidebarStyles.searchInput}
+          accessibilityLabel={t("common.actions.search")}
+          testID="settings-search"
+        />
+      </View>
+      {normalizedQuery.length > 0 ? (
+        <Text style={sidebarStyles.searchCount}>
+          {t("paneFind.total", { total: visibleItems.length + visibleHostItems.length })}
+        </Text>
+      ) : null}
+      {normalizedQuery.length > 0 && visibleItems.length === 0 && visibleHostItems.length === 0 ? (
+        <Text style={sidebarStyles.searchEmpty}>{t("shell.commandCenter.noMatches")}</Text>
+      ) : null}
+      {normalizedQuery.length === 0 || visibleItems.length > 0 ? (
+        <SidebarGroup label={t("settings.groups.app")}>
+          {visibleItems.map((item) => (
+            <SidebarSectionButton
               key={item.id}
               itemId={item.id}
               label={t(item.labelKey)}
               icon={item.icon}
-              isSelected={selectedHostSection === item.id}
-              onSelect={onSelectHostSection}
+              isSelected={selectedSectionId === item.id}
+              onSelect={onSelectSection}
             />
           ))}
         </SidebarGroup>
+      ) : null}
+      {hasHosts ? (
+        normalizedQuery.length === 0 || visibleHostItems.length > 0 ? (
+          <SidebarGroup label={t("settings.groups.host")}>
+            <HostPicker
+              activeServerId={activeHostServerId}
+              sortedHosts={sortedHosts}
+              onSelectHost={onSelectHost}
+              onAddHost={onAddHost}
+              enableBuiltInDaemonOption={enableBuiltInDaemonOption}
+              layout={layout}
+            />
+            {visibleHostItems.map((item) => (
+              <SidebarHostSectionButton
+                key={item.id}
+                itemId={item.id}
+                label={t(item.labelKey)}
+                icon={item.icon}
+                isSelected={selectedHostSection === item.id}
+                onSelect={onSelectHostSection}
+              />
+            ))}
+          </SidebarGroup>
+        ) : null
       ) : (
         <SidebarGroup>
           <Pressable
@@ -1897,7 +1942,57 @@ const desktopStyles = StyleSheet.create({
   },
 });
 
+const SETTINGS_SEARCH_ALIASES: Record<string, string> = {
+  general: "general tray 托盘 关闭窗口 语言 language 账号 account 启动 launch",
+  appearance: "appearance theme 主题 外观 深色 浅色 字体 font",
+  sidebar: "sidebar 侧边栏 工作区 workspace 显示 display",
+  chat: "chat panes 聊天 面板 composer 输入框",
+  shortcuts: "shortcuts keyboard 快捷键 按键 hotkey",
+  notifications: "notifications 通知 提醒 alert",
+  about: "about 关于 版本 version 更新 update",
+  providers: "providers 提供商 api 模型 model 密钥 key",
+  "agent-profiles": "agent profiles 智能体 配置文件 profile 模型 model",
+  tools: "tools prompts skills 工具 提示词 技能",
+  projects: "projects 项目 project",
+  workspaces: "workspaces 工作区 workspace",
+  voice: "voice 语音 麦克风 mic 听写 dictation",
+  usage: "usage 使用情况 用量 配额 quota 订阅 subscription",
+  terminals: "terminals terminal 终端",
+  plugins: "plugins 插件 plugin 扩展",
+  devices: "devices 设备 设备连接 远程 remote relay 账号 account",
+  "mcp-server": "mcp server 服务器 模型上下文",
+  daemon: "daemon 守护进程 后台 background",
+  hosts: "hosts 主机 设备 hosts 连接 connection",
+};
+
 const sidebarStyles = StyleSheet.create((theme) => ({
+  searchWrap: {
+    paddingHorizontal: theme.spacing[2],
+    paddingTop: theme.spacing[2],
+    paddingBottom: theme.spacing[1],
+  },
+  searchInput: {
+    height: 32,
+    paddingHorizontal: theme.spacing[2],
+    borderRadius: theme.borderRadius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface1,
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.sm,
+  },
+  searchEmpty: {
+    paddingHorizontal: theme.spacing[3],
+    paddingVertical: theme.spacing[3],
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+  },
+  searchCount: {
+    paddingHorizontal: theme.spacing[3],
+    paddingBottom: theme.spacing[1],
+    color: theme.colors.foregroundMuted,
+    fontSize: 11,
+  },
   desktopContainer: {
     width: SETTINGS_DESKTOP_SIDEBAR_WIDTH,
     flexShrink: 1,

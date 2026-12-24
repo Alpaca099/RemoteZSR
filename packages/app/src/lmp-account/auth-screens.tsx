@@ -1,17 +1,16 @@
 import { useCallback } from "react";
 import {
-  ActivityIndicator,
-  ScrollView,
-  StyleSheet,
-  Text,
+  ActivityIndicator,  ScrollView,  Text,
   useWindowDimensions,
   View,
 } from "react-native";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { PaseoLogo } from "@/components/icons/paseo-logo";
 import { FormTextInput } from "@/components/ui/form-field";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import type { Device } from "./api";
 import { SciFiBackdrop, StatusPill, TechCard } from "./sci-fi-backdrop";
+
 
 export function AccountActionButton({
   label,
@@ -56,14 +55,15 @@ export function AccountActionButton({
 }
 
 export function SciFiLoadingScreen({ label = "正在验证本地登录状态…" }: { label?: string }) {
+  const { theme } = useUnistyles();
   return (
     <View style={s.fullScreen}>
       <SciFiBackdrop />
       <View style={s.loadingCenter}>
         <View style={s.logoBadge}>
-          <PaseoLogo size={36} color="#F7F2ED" />
+          <PaseoLogo size={36} color={theme.colors.foreground} />
         </View>
-        <ActivityIndicator color="#D97757" />
+        <ActivityIndicator color={theme.colors.accent} />
         <Text style={s.loadingLabel}>{label}</Text>
       </View>
     </View>
@@ -115,6 +115,7 @@ function LoginFormPane({
   onSendCode: () => void;
   onLogin: () => void;
 }) {
+  const { theme } = useUnistyles();
   return (
     <View style={[s.formPane, isWide && s.formPaneWide]}>
       <View style={s.formHeader}>
@@ -125,7 +126,7 @@ function LoginFormPane({
       <View style={s.fieldGroup}>
         <Text style={s.fieldLabel}>邮箱地址</Text>
         <FormTextInput
-          placeholderTextColor="#756C65"
+          placeholderTextColor={theme.colors.foregroundExtraMuted}
           placeholder="name@qq.com"
           accessibilityLabel="邮箱地址"
           style={s.input}
@@ -143,7 +144,7 @@ function LoginFormPane({
         <View style={s.otpRow}>
           <View style={s.otpInputWrap}>
             <FormTextInput
-              placeholderTextColor="#756C65"
+              placeholderTextColor={theme.colors.foregroundExtraMuted}
               placeholder="6 位数字"
               accessibilityLabel="验证码"
               style={s.input}
@@ -225,6 +226,7 @@ export function SciFiLoginScreen({
   onSendCode: () => void;
   onLogin: () => void;
 }) {
+  const { theme } = useUnistyles();
   const { width } = useWindowDimensions();
   const isWide = width >= 780;
   const isDesktop = platformMode === "desktop";
@@ -243,7 +245,7 @@ export function SciFiLoginScreen({
           <View style={[s.brandPane, isWide && s.brandPaneWide]}>
             <View style={s.brandTop}>
               <View style={s.logoBadge}>
-                <PaseoLogo size={38} color="#F7F2ED" />
+                <PaseoLogo size={38} color={theme.colors.foreground} />
               </View>
               <View style={s.brandTitleGroup}>
                 <Text style={s.brandName}>Let Me Play</Text>
@@ -348,6 +350,7 @@ export function SciFiSlotReplaceScreen({
   onRetryBind: () => void;
   onLogout: () => void;
 }) {
+  const { theme } = useUnistyles();
   const conflicting = devices.filter((d) => d.kind === targetKind);
   const slotName = targetKind === "desktop" ? "电脑端" : "网页 / 手机控制端";
 
@@ -383,7 +386,7 @@ export function SciFiSlotReplaceScreen({
                     style={s.input}
                     initialValue=""
                     placeholder="6 位解绑验证码"
-                    placeholderTextColor="#756C65"
+                    placeholderTextColor={theme.colors.foregroundExtraMuted}
                     keyboardType="number-pad"
                     maxLength={6}
                     onChangeText={onChangePin}
@@ -425,10 +428,10 @@ export function SciFiSlotReplaceScreen({
   );
 }
 
-const s = StyleSheet.create({
+const s = StyleSheet.create((theme) => ({
   fullScreen: {
     flex: 1,
-    backgroundColor: "#141211",
+    backgroundColor: theme.colors.surface0,
   },
   scrollContainer: {
     flexGrow: 1,
@@ -444,7 +447,7 @@ const s = StyleSheet.create({
     gap: 16,
   },
   loadingLabel: {
-    color: "#ADA39D",
+    color: theme.colors.foregroundMuted,
     fontSize: 13.5,
     letterSpacing: 0.4,
   },
@@ -463,7 +466,7 @@ const s = StyleSheet.create({
     padding: 32,
     gap: 20,
     justifyContent: "space-between",
-    backgroundColor: "#181513",
+    backgroundColor: theme.colors.surface1,
   },
   brandPaneWide: {
     width: "44%",
@@ -477,7 +480,7 @@ const s = StyleSheet.create({
     width: 58,
     height: 58,
     borderRadius: 14,
-    backgroundColor: "#231D1A",
+    backgroundColor: theme.colors.surface2,
     borderWidth: 1,
     borderColor: "rgba(217, 119, 87, 0.45)",
     justifyContent: "center",
@@ -487,13 +490,13 @@ const s = StyleSheet.create({
     gap: 2,
   },
   brandName: {
-    color: "#F7F2ED",
+    color: theme.colors.foreground,
     fontSize: 22,
     fontWeight: "700",
     letterSpacing: -0.3,
   },
   brandKicker: {
-    color: "#D97757",
+    color: theme.colors.accent,
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 1.8,
@@ -515,10 +518,10 @@ const s = StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: 999,
-    backgroundColor: "#D97757",
+    backgroundColor: theme.colors.accent,
   },
   capabilityText: {
-    color: "#C4B9B0",
+    color: theme.colors.foregroundMuted,
     fontSize: 13.5,
     lineHeight: 20,
     flex: 1,
@@ -528,11 +531,11 @@ const s = StyleSheet.create({
   },
   verticalDivider: {
     width: 1,
-    backgroundColor: "#2E2824",
+    backgroundColor: theme.colors.surface2,
   },
   horizontalDivider: {
     height: 1,
-    backgroundColor: "#2E2824",
+    backgroundColor: theme.colors.surface2,
   },
   formPane: {
     padding: 32,
@@ -546,12 +549,12 @@ const s = StyleSheet.create({
     gap: 6,
   },
   formTitle: {
-    color: "#F7F2ED",
+    color: theme.colors.foreground,
     fontSize: 24,
     fontWeight: "700",
   },
   formSubtitle: {
-    color: "#9E948C",
+    color: theme.colors.foregroundMuted,
     fontSize: 13.5,
     lineHeight: 20,
   },
@@ -559,16 +562,16 @@ const s = StyleSheet.create({
     gap: 7,
   },
   fieldLabel: {
-    color: "#CFC5BD",
+    color: theme.colors.foregroundMuted,
     fontSize: 12.5,
     fontWeight: "600",
     letterSpacing: 0.3,
   },
   input: {
-    backgroundColor: "#12100F",
-    color: "#F7F2ED",
+    backgroundColor: theme.colors.surface1,
+    color: theme.colors.foreground,
     borderRadius: 10,
-    borderColor: "#362F2B",
+    borderColor: theme.colors.border,
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 12,
@@ -593,23 +596,23 @@ const s = StyleSheet.create({
     height: 18,
     borderRadius: 5,
     borderWidth: 1.5,
-    borderColor: "#5A4E46",
-    backgroundColor: "#141211",
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface0,
     justifyContent: "center",
     alignItems: "center",
   },
   checkboxChecked: {
-    borderColor: "#D97757",
+    borderColor: theme.colors.accent,
     backgroundColor: "rgba(217, 119, 87, 0.18)",
   },
   checkboxDot: {
     width: 8,
     height: 8,
     borderRadius: 2,
-    backgroundColor: "#D97757",
+    backgroundColor: theme.colors.accent,
   },
   toggleLabel: {
-    color: "#C4B9B0",
+    color: theme.colors.foregroundMuted,
     fontSize: 13,
     flex: 1,
   },
@@ -622,12 +625,12 @@ const s = StyleSheet.create({
     paddingVertical: 9,
   },
   feedbackText: {
-    color: "#F2A586",
+    color: theme.colors.accentBright,
     fontSize: 13,
     lineHeight: 19,
   },
   button: {
-    backgroundColor: "#D97757",
+    backgroundColor: theme.colors.accent,
     borderRadius: 10,
     paddingVertical: 13,
     paddingHorizontal: 16,
@@ -640,14 +643,14 @@ const s = StyleSheet.create({
     minWidth: 108,
   },
   buttonSecondary: {
-    backgroundColor: "#27221F",
+    backgroundColor: theme.colors.surface2,
     borderWidth: 1,
-    borderColor: "#3D3530",
+    borderColor: theme.colors.border,
   },
   buttonGhost: {
     backgroundColor: "transparent",
     borderWidth: 1,
-    borderColor: "#302A26",
+    borderColor: theme.colors.border,
   },
   buttonDanger: {
     backgroundColor: "rgba(217, 90, 74, 0.14)",
@@ -658,7 +661,7 @@ const s = StyleSheet.create({
     opacity: 0.45,
   },
   actionText: {
-    color: "#1F130C",
+    color: theme.colors.accentForeground,
     fontWeight: "700",
     fontSize: 14.5,
   },
@@ -666,15 +669,15 @@ const s = StyleSheet.create({
     fontSize: 13.5,
   },
   actionSecondary: {
-    color: "#EFE8E2",
+    color: theme.colors.foreground,
     fontWeight: "600",
   },
   actionGhost: {
-    color: "#A79D96",
+    color: theme.colors.foregroundMuted,
     fontWeight: "500",
   },
   actionDanger: {
-    color: "#F29487",
+    color: theme.colors.statusDanger,
     fontWeight: "600",
   },
   replaceCard: {
@@ -693,27 +696,27 @@ const s = StyleSheet.create({
     gap: 12,
     padding: 14,
     borderRadius: 12,
-    backgroundColor: "#141211",
+    backgroundColor: theme.colors.surface0,
     borderWidth: 1,
-    borderColor: "#2F2925",
+    borderColor: theme.colors.border,
   },
   slotMeta: {
     flex: 1,
     gap: 3,
   },
   slotTitle: {
-    color: "#F4EFEA",
+    color: theme.colors.foreground,
     fontSize: 14.5,
     fontWeight: "600",
   },
   slotSub: {
-    color: "#948A82",
+    color: theme.colors.foregroundMuted,
     fontSize: 12.5,
   },
   unbindPanel: {
     padding: 14,
     borderRadius: 12,
-    backgroundColor: "#141211",
+    backgroundColor: theme.colors.surface0,
     borderWidth: 1,
     borderColor: "rgba(217, 119, 87, 0.42)",
     gap: 10,
@@ -722,4 +725,4 @@ const s = StyleSheet.create({
     gap: 10,
     paddingTop: 4,
   },
-});
+}));

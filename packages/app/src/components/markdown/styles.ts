@@ -19,15 +19,15 @@ export function createMarkdownStyles(
   const paragraph = {
     fontSize,
     fontFamily: theme.fontFamily.ui,
-    lineHeight: Math.round(fontSize * 1.4),
+    lineHeight: Math.round(fontSize * 1.65),
     color: muted ? theme.colors.foregroundMuted : theme.colors.foreground,
     ...block,
   };
   const heading = (scale: number) => ({
     ...paragraph,
     fontSize: Math.round(fontSize * scale),
-    lineHeight: Math.round(fontSize * scale * 1.3),
-    fontWeight: "bold",
+    lineHeight: Math.round(fontSize * scale * 1.28),
+    fontWeight: "600",
   });
   return {
     containerStyle: isWeb ? WEB_CONTAINER : undefined,
@@ -44,8 +44,8 @@ export function createMarkdownStyles(
         ...paragraph,
         bulletColor: theme.colors.foregroundMuted,
         markerColor: theme.colors.foregroundMuted,
-        gapWidth: 7,
-        itemSpacing: 4,
+        gapWidth: 8,
+        itemSpacing: 6,
         marginLeft: 20,
       },
       blockquote: {
@@ -81,6 +81,7 @@ export function createMarkdownStyles(
         ...paragraph,
         fontFamily: theme.fontFamily.mono === "ui-monospace" && !isWeb ? "" : theme.fontFamily.mono,
         fontSize: theme.fontSize.code,
+        lineHeight: Math.round(theme.fontSize.code * 1.55),
         backgroundColor: theme.colors.surface2,
         borderColor: theme.colors.border,
         borderRadius: 8,

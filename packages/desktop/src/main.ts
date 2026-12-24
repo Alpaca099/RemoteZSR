@@ -878,10 +878,12 @@ function showAppFromTray(): void {
     });
     return;
   }
-  const win = windows.find((candidate) => candidate.isVisible()) ?? windows[0];
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
+  // Every window hidden via the tray close handler comes back together; focus the last one.
+  for (const win of windows) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+  }
+  (windows[windows.length - 1] ?? windows[0]).focus();
 }
 
 async function ensureAppTray(): Promise<void> {
@@ -898,12 +900,13 @@ async function ensureAppTray(): Promise<void> {
   }
   appTray = new Tray(icon.resize({ width: 16, height: 16 }));
   appTray.setToolTip(APP_NAME);
+  const chineseLocale = app.getLocale().toLowerCase().startsWith("zh");
   appTray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: "显示 LMP", click: showAppFromTray },
+      { label: chineseLocale ? "显示 LMP" : "Show LMP", click: showAppFromTray },
       { type: "separator" },
       {
-        label: "退出",
+        label: chineseLocale ? "退出" : "Quit",
         click: () => {
           app.quit();
         },

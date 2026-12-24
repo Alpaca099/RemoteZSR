@@ -656,7 +656,7 @@ function DesktopSidebarTopChrome({
             onPress={handleNewWorkspace}
             testID="sidebar-global-new-workspace"
             label={newWorkspaceLabel}
-            icon={builtinSidebarNavIcon("new-workspace")}
+            icon={FolderPlus}
             shortcutKeys={newWorkspaceKeys}
           />
         </View>

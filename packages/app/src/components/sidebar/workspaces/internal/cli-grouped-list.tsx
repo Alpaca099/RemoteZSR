@@ -6,9 +6,13 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
+import Ellipsis from "lucide-react-native/icons/ellipsis";
 import Folder from "lucide-react-native/icons/folder";
 import Terminal from "lucide-react-native/icons/terminal";
+import * as Clipboard from "expo-clipboard";
 import { AgentStatusDot } from "@/components/agent-status-dot";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { PressRow } from "@/components/ui/press-row";
 import { buildHostAgentDetailRoute } from "@/utils/host-routes";
 import { useSessionStore, type Agent } from "@/stores/session-store";
@@ -21,6 +25,9 @@ const ThemedChevronRight = withUnistyles(ChevronRight, (theme) => ({
 }));
 const ThemedFolder = withUnistyles(Folder, (theme) => ({ color: theme.colors.foregroundMuted }));
 const ThemedTerminal = withUnistyles(Terminal, (theme) => ({
+  color: theme.colors.foregroundMuted,
+}));
+const ThemedEllipsis = withUnistyles(Ellipsis, (theme) => ({
   color: theme.colors.foregroundMuted,
 }));
 
@@ -46,6 +53,7 @@ const PROVIDER_LABELS: Record<string, string> = {
 
 const WORKSPACE_PREVIEW_LIMIT = 6;
 const COLLAPSED_WORKSPACES_STORAGE_KEY = "lmp.cliGrouped.collapsedWorkspaces.v1";
+const COLLAPSED_PROVIDERS_STORAGE_KEY = "lmp.cliGrouped.collapsedProviders.v1";
 
 interface WorkspaceSessionGroup {
   key: string;
@@ -219,15 +227,54 @@ function CliShowMoreRow({
 
 function CliSessionRow({ agent, onOpen }: { agent: Agent; onOpen: (agent: Agent) => void }) {
   const { t } = useTranslation();
+  const [hovered, setHovered] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const fullTitle = agent.title?.trim() || t("agentList.fallbackTitle");
   const handlePress = useCallback(() => onOpen(agent), [onOpen, agent]);
+  const handleCopyId = useCallback(() => {
+    void Clipboard.setStringAsync(agent.id);
+  }, [agent.id]);
+  const showActions = hovered || menuOpen;
   return (
-    <PressRow
+    <View style={styles.sessionWrap}>
+      {hovered ? (
+        <View pointerEvents="none" style={styles.titleTooltip}>
+          <Text style={styles.titleTooltipText}>{fullTitle}</Text>
+        </View>
+      ) : null}
+      <PressRow
       accessibilityRole="button"
-      accessibilityLabel={agent.title ?? t("agentList.fallbackTitle")}
+      accessibilityLabel={fullTitle}
       onPress={handlePress}
       style={styles.sessionRow}
       highlightStyle={styles.rowPressed}
       pressTestID={`cli-session-${agent.id}`}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      actions={
+        showActions ? (
+          <DropdownMenu onOpenChange={setMenuOpen}>
+            <ToolbarButton
+              kind="menu"
+              label={t("workspace.tabs.menu.openFor", { label: fullTitle })}
+              testID={`cli-session-menu-${agent.id}`}
+            >
+              <ThemedEllipsis size={14} />
+            </ToolbarButton>
+            <DropdownMenuContent
+              side="bottom"
+              align="end"
+              offset={4}
+              width={180}
+              testID={`cli-session-menu-content-${agent.id}`}
+            >
+              <DropdownMenuItem onSelect={handleCopyId}>
+                {t("workspace.tabs.menu.copyAgentId")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : undefined
+      }
     >
       <AgentStatusDot
         status={agent.status}
@@ -236,10 +283,11 @@ function CliSessionRow({ agent, onOpen }: { agent: Agent; onOpen: (agent: Agent)
         pendingPermissionCount={agent.pendingPermissions?.length ?? 0}
       />
       <Text numberOfLines={1} style={styles.sessionTitle}>
-        {agent.title?.trim() || t("agentList.fallbackTitle")}
+        {fullTitle}
       </Text>
       <Text style={styles.time}>{formatRelativeTime(agent.lastActivityAt)}</Text>
-    </PressRow>
+      </PressRow>
+    </View>
   );
 }
 
@@ -257,8 +305,30 @@ export function CliGroupedWorkspaceList() {
       const next = new Set(current);
       if (next.has(provider)) next.delete(provider);
       else next.add(provider);
+      void AsyncStorage.setItem(
+        COLLAPSED_PROVIDERS_STORAGE_KEY,
+        JSON.stringify([...next]),
+      ).catch(() => {});
       return next;
     });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void AsyncStorage.getItem(COLLAPSED_PROVIDERS_STORAGE_KEY)
+      .then((raw) => {
+        if (cancelled || !raw) return;
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setCollapsedProviders(
+            new Set(parsed.filter((value): value is string => typeof value === "string")),
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -364,6 +434,30 @@ const styles = StyleSheet.create((theme) => ({
   root: {
     paddingTop: theme.spacing[1],
     paddingBottom: theme.spacing[3],
+  },
+  sessionWrap: {
+    position: "relative",
+  },
+  titleTooltip: {
+    position: "absolute",
+    bottom: "100%",
+    left: 24,
+    zIndex: 60,
+    maxWidth: 260,
+    paddingHorizontal: theme.spacing[2],
+    paddingVertical: theme.spacing[1],
+    borderRadius: theme.borderRadius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface3,
+    shadowColor: "#000000",
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  titleTooltipText: {
+    color: theme.colors.foreground,
+    fontSize: 12,
   },
   providerBlock: {
     paddingTop: theme.spacing[2],

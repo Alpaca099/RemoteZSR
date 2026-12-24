@@ -1663,6 +1663,7 @@ export function NewWorkspaceScreen({
       onChangeAttachments={chatDraft.setAttachments}
       onForgeChangeRequestDetected={handleForgeChangeRequestDetected}
       onForgeChangeRequestAutoAttach={handleForgeChangeRequestAutoAttach}
+      onOpenImportSession={importSession.open}
       cwd={workingDirectory ?? ""}
       getDraftRevision={chatDraft.getRevision}
       clearDraft={handleClearDraft}
@@ -1828,10 +1829,7 @@ function NewWorkspaceLayout({
         <TitlebarDragRegion />
         <ComposerDock centered={!isCompact} fullscreen={fullscreen}>
           {setupFields}
-          <>
-            {children}
-            {isCompact || fullscreen ? null : importSessionButton}
-          </>
+          {children}
         </ComposerDock>
       </View>
     </>

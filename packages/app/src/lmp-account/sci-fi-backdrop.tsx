@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import Svg, { Circle, Defs, Line, Pattern, RadialGradient, Rect, Stop } from "react-native-svg";
 
 export type SciFiBackdropVariant = "auth" | "devices" | "chat";
@@ -44,6 +45,7 @@ const VARIANT_PRESETS: Record<
 };
 
 export function SciFiBackdrop({ subtle = false, variant }: SciFiBackdropProps) {
+  const { theme } = useUnistyles();
   const resolved: SciFiBackdropVariant = variant ?? (subtle ? "devices" : "auth");
   const preset = VARIANT_PRESETS[resolved];
 
@@ -52,25 +54,25 @@ export function SciFiBackdrop({ subtle = false, variant }: SciFiBackdropProps) {
       pointerEvents="none"
       style={[
         styles.backdropFill,
-        preset.baseFill ? { backgroundColor: preset.baseFill } : styles.backdropTransparent,
+        preset.baseFill ? { backgroundColor: theme.colors.surface0 } : styles.backdropTransparent,
       ]}
     >
       <Svg width="100%" height="100%" style={styles.backdropSvg}>
         <Defs>
           <Pattern id={`lmpDots-${resolved}`} width="28" height="28" patternUnits="userSpaceOnUse">
-            <Circle cx="14" cy="14" r="1.15" fill="#D97757" fillOpacity={preset.dotOpacity} />
+            <Circle cx="14" cy="14" r="1.15" fill={theme.colors.accent} fillOpacity={preset.dotOpacity} />
           </Pattern>
           <RadialGradient id={`lmpTopGlow-${resolved}`} cx="18%" cy="14%" r="52%">
-            <Stop offset="0%" stopColor="#D97757" stopOpacity={preset.glowOpacity} />
-            <Stop offset="100%" stopColor="#D97757" stopOpacity="0" />
+            <Stop offset="0%" stopColor={theme.colors.accent} stopOpacity={preset.glowOpacity} />
+            <Stop offset="100%" stopColor={theme.colors.accent} stopOpacity="0" />
           </RadialGradient>
           <RadialGradient id={`lmpBottomGlow-${resolved}`} cx="84%" cy="88%" r="48%">
-            <Stop offset="0%" stopColor="#C86A48" stopOpacity={preset.glowOpacity * 0.75} />
-            <Stop offset="100%" stopColor="#C86A48" stopOpacity="0" />
+            <Stop offset="0%" stopColor={theme.colors.accentBright} stopOpacity={preset.glowOpacity * 0.75} />
+            <Stop offset="100%" stopColor={theme.colors.accentBright} stopOpacity="0" />
           </RadialGradient>
         </Defs>
         {preset.baseFill ? (
-          <Rect x="0" y="0" width="100%" height="100%" fill={preset.baseFill} />
+          <Rect x="0" y="0" width="100%" height="100%" fill={theme.colors.surface0} />
         ) : null}
         <Rect x="0" y="0" width="100%" height="100%" fill={`url(#lmpTopGlow-${resolved})`} />
         <Rect x="0" y="0" width="100%" height="100%" fill={`url(#lmpBottomGlow-${resolved})`} />
@@ -82,7 +84,7 @@ export function SciFiBackdrop({ subtle = false, variant }: SciFiBackdropProps) {
               y1="44"
               x2="100%"
               y2="44"
-              stroke="#D97757"
+              stroke={theme.colors.accent}
               strokeOpacity={preset.lineOpacity}
               strokeWidth="1"
             />
@@ -91,7 +93,7 @@ export function SciFiBackdrop({ subtle = false, variant }: SciFiBackdropProps) {
               y1="96%"
               x2="100%"
               y2="96%"
-              stroke="#D97757"
+              stroke={theme.colors.accent}
               strokeOpacity={preset.lineOpacity * 0.7}
               strokeWidth="1"
             />
@@ -127,7 +129,12 @@ export function StatusPill({
   label: string;
   tone?: "online" | "accent" | "neutral";
 }) {
-  const toneStyles = PILL_TONES[tone];
+  const toneStyles =
+    tone === "online"
+      ? { dot: styles.dotOnline, text: styles.pillTextOnline }
+      : tone === "accent"
+        ? { dot: styles.dotAccent, text: styles.pillTextAccent }
+        : { dot: styles.dotNeutral, text: styles.pillTextNeutral };
 
   return (
     <View style={styles.pill}>
@@ -139,7 +146,7 @@ export function StatusPill({
 
 const CORNER_SIZE = 10;
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create((theme) => ({
   backdropFill: {
     position: "absolute",
     top: 0,
@@ -160,9 +167,9 @@ const styles = StyleSheet.create({
   },
   techCard: {
     position: "relative",
-    backgroundColor: "#1C1917",
+    backgroundColor: theme.colors.surface1,
     borderWidth: 1,
-    borderColor: "#2F2925",
+    borderColor: theme.colors.border,
     borderRadius: 18,
     overflow: "hidden",
   },
@@ -170,7 +177,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     width: CORNER_SIZE,
     height: CORNER_SIZE,
-    borderColor: "#D97757",
+    borderColor: theme.colors.accent,
     zIndex: 2,
   },
   cornerTL: {
@@ -209,9 +216,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: "#241F1C",
+    backgroundColor: theme.colors.surface2,
     borderWidth: 1,
-    borderColor: "#362E29",
+    borderColor: theme.colors.border,
   },
   dot: {
     width: 7,
@@ -219,13 +226,13 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   dotOnline: {
-    backgroundColor: "#63C789",
+    backgroundColor: theme.colors.statusSuccess,
   },
   dotAccent: {
-    backgroundColor: "#D97757",
+    backgroundColor: theme.colors.accent,
   },
   dotNeutral: {
-    backgroundColor: "#7E746C",
+    backgroundColor: theme.colors.foregroundExtraMuted,
   },
   pillText: {
     fontSize: 12,
@@ -233,18 +240,12 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   pillTextOnline: {
-    color: "#9DE2B7",
+    color: theme.colors.statusSuccess,
   },
   pillTextAccent: {
-    color: "#EC9C7B",
+    color: theme.colors.accentBright,
   },
   pillTextNeutral: {
-    color: "#ADA39D",
+    color: theme.colors.foregroundMuted,
   },
-});
-
-const PILL_TONES = {
-  online: { dot: styles.dotOnline, text: styles.pillTextOnline },
-  accent: { dot: styles.dotAccent, text: styles.pillTextAccent },
-  neutral: { dot: styles.dotNeutral, text: styles.pillTextNeutral },
-} as const;
+}));

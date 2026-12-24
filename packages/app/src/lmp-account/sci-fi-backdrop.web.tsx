@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { useUnistyles } from "react-native-unistyles";
 
 export type SciFiBackdropVariant = "auth" | "devices" | "chat";
 
@@ -59,6 +60,24 @@ interface PreparedRipple {
   reachSq: number;
 }
 
+function hexToRgbTriplet(hex: string): string {
+  const clean = hex.replace("#", "");
+  const full =
+    clean.length === 3
+      ? clean
+          .split("")
+          .map((channel) => channel + channel)
+          .join("")
+      : clean;
+  const r = Number.parseInt(full.slice(0, 2), 16);
+  const g = Number.parseInt(full.slice(2, 4), 16);
+  const b = Number.parseInt(full.slice(4, 6), 16);
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
+    return "217, 119, 87";
+  }
+  return `${r}, ${g}, ${b}`;
+}
+
 const GRID_STEP = 28;
 const GRID_OFFSET = 14;
 const BASE_DOT_RADIUS = 1.15;
@@ -69,7 +88,7 @@ const MAX_CONCURRENT_RIPPLES = 8;
 
 const WEB_PRESETS: Record<SciFiBackdropVariant, WebBackdropPreset> = {
   auth: {
-    baseColor: "#141211",
+    baseColor: "var(--colors-surface0)",
     dotAlpha: 0.19,
     glowTopAlpha: 0.16,
     glowBottomAlpha: 0.11,
@@ -82,7 +101,7 @@ const WEB_PRESETS: Record<SciFiBackdropVariant, WebBackdropPreset> = {
     dotBoostAlpha: 0.8,
   },
   devices: {
-    baseColor: "#141211",
+    baseColor: "var(--colors-surface0)",
     dotAlpha: 0.15,
     glowTopAlpha: 0.11,
     glowBottomAlpha: 0.08,
@@ -296,6 +315,8 @@ function drawFusedDotMatrix(
 
 export function SciFiBackdrop({ subtle = false, variant, interactive = true }: SciFiBackdropProps) {
   const resolved: SciFiBackdropVariant = variant ?? (subtle ? "devices" : "auth");
+  const { theme } = useUnistyles();
+  const accentRgb = useMemo(() => hexToRgbTriplet(theme.colors.accent), [theme.colors.accent]);
   const preset = WEB_PRESETS[resolved];
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -470,14 +491,14 @@ export function SciFiBackdrop({ subtle = false, variant, interactive = true }: S
         pointerEvents: "none",
         backgroundColor: preset.baseColor,
         backgroundImage: [
-          `radial-gradient(circle at 18% 14%, rgba(217, 119, 87, ${preset.glowTopAlpha}), transparent 52%)`,
-          `radial-gradient(circle at 84% 88%, rgba(200, 106, 72, ${preset.glowBottomAlpha}), transparent 48%)`,
-          `radial-gradient(circle, rgba(217, 119, 87, ${preset.dotAlpha}) ${BASE_DOT_RADIUS}px, transparent ${BASE_DOT_RADIUS}px)`,
+          `radial-gradient(circle at 18% 14%, rgba(${accentRgb}, ${preset.glowTopAlpha}), transparent 52%)`,
+          `radial-gradient(circle at 84% 88%, rgba(${accentRgb}, ${preset.glowBottomAlpha}), transparent 48%)`,
+          `radial-gradient(circle, rgba(${accentRgb}, ${preset.dotAlpha}) ${BASE_DOT_RADIUS}px, transparent ${BASE_DOT_RADIUS}px)`,
         ].join(", "),
         backgroundSize: `100% 100%, 100% 100%, ${GRID_STEP}px ${GRID_STEP}px`,
         backgroundPosition: "0 0, 0 0, 0 0",
       }) as const,
-    [preset],
+    [accentRgb, preset],
   );
 
   const topLineStyle = useMemo(
@@ -488,10 +509,10 @@ export function SciFiBackdrop({ subtle = false, variant, interactive = true }: S
         left: 0,
         right: 0,
         height: 1,
-        backgroundColor: `rgba(217, 119, 87, ${preset.lineAlpha})`,
+        backgroundColor: `rgba(${accentRgb}, ${preset.lineAlpha})`,
         pointerEvents: "none",
       }) as const,
-    [preset.lineAlpha],
+    [accentRgb, preset.lineAlpha],
   );
 
   const bottomLineStyle = useMemo(
@@ -502,10 +523,10 @@ export function SciFiBackdrop({ subtle = false, variant, interactive = true }: S
         left: 0,
         right: 0,
         height: 1,
-        backgroundColor: `rgba(217, 119, 87, ${(preset.lineAlpha * 0.7).toFixed(3)})`,
+        backgroundColor: `rgba(${accentRgb}, ${(preset.lineAlpha * 0.7).toFixed(3)})`,
         pointerEvents: "none",
       }) as const,
-    [preset.lineAlpha],
+    [accentRgb, preset.lineAlpha],
   );
 
   return (
@@ -579,9 +600,9 @@ const CORNER_SIZE = 10;
 const styles = StyleSheet.create({
   techCard: {
     position: "relative",
-    backgroundColor: "#1C1917",
+    backgroundColor: "var(--colors-surface1)",
     borderWidth: 1,
-    borderColor: "#2F2925",
+    borderColor: "var(--colors-border)",
     borderRadius: 18,
     overflow: "hidden",
   },
@@ -589,7 +610,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     width: CORNER_SIZE,
     height: CORNER_SIZE,
-    borderColor: "#D97757",
+    borderColor: "var(--colors-accent)",
     zIndex: 2,
   },
   cornerTL: {
@@ -628,9 +649,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: "#241F1C",
+    backgroundColor: "var(--colors-surface2)",
     borderWidth: 1,
-    borderColor: "#362E29",
+    borderColor: "var(--colors-border)",
   },
   dot: {
     width: 7,
@@ -638,13 +659,13 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   dotOnline: {
-    backgroundColor: "#63C789",
+    backgroundColor: "var(--colors-status-success)",
   },
   dotAccent: {
-    backgroundColor: "#D97757",
+    backgroundColor: "var(--colors-accent)",
   },
   dotNeutral: {
-    backgroundColor: "#7E746C",
+    backgroundColor: "var(--colors-foreground-extra-muted)",
   },
   pillText: {
     fontSize: 12,
@@ -652,13 +673,13 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   pillTextOnline: {
-    color: "#9DE2B7",
+    color: "var(--colors-status-success)",
   },
   pillTextAccent: {
-    color: "#EC9C7B",
+    color: "var(--colors-accent-bright)",
   },
   pillTextNeutral: {
-    color: "#ADA39D",
+    color: "var(--colors-foreground-muted)",
   },
 });
 

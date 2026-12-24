@@ -170,6 +170,10 @@ const styles = StyleSheet.create((theme) => ({
     right: 0,
     zIndex: 3000,
     flexDirection: "row",
+    paddingLeft: 8,
+    marginLeft: 4,
+    borderLeftWidth: 1,
+    borderLeftColor: theme.colors.border,
   },
   control: {
     height: "100%",

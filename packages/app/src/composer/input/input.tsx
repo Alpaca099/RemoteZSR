@@ -941,7 +941,12 @@ function SendButtonTooltip({
         testID={submitButtonTestID}
         style={sendButtonCombinedStyle}
       >
-        <View style={submitLabel ? styles.sendButtonDiscLabeled : styles.sendButtonDisc}>
+        <View
+          style={[
+            submitLabel ? styles.sendButtonDiscLabeled : styles.sendButtonDisc,
+            isSendButtonDisabled && styles.sendButtonDiscDisabled,
+          ]}
+        >
           <SendButtonContent
             isSubmitLoading={isSubmitLoading}
             submitIcon={submitIcon}
@@ -2750,6 +2755,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
     backgroundColor: theme.colors.accent,
     alignItems: "center",
     justifyContent: "center",
+  },
+  sendButtonDiscDisabled: {
+    opacity: 0.4,
   },
   sendButtonDiscLabeled: {
     minWidth: TOOLBAR_DISC_SIZE,

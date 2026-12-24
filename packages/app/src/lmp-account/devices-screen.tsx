@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useRouter } from "expo-router";
 import { FormTextInput } from "@/components/ui/form-field";
 import { PressHighlight } from "@/components/ui/press-highlight";
@@ -9,6 +10,7 @@ import type { Computer, Device } from "./api";
 import { AccountActionButton } from "./auth-screens";
 import { useLmpAccount, type LmpAccountContextValue } from "./context";
 import { SciFiBackdrop, StatusPill, TechCard } from "./sci-fi-backdrop";
+
 
 function formatDeviceKind(kind?: string): string {
   if (kind === "desktop") return "电脑端";
@@ -113,6 +115,7 @@ function BoundDeviceCard({
   onConfirmRemove: () => void;
   onCancelRemove: () => void;
 }) {
+  const { theme } = useUnistyles();
   const handleRemove = useCallback(() => onStartRemove(device), [device, onStartRemove]);
 
   return (
@@ -149,7 +152,7 @@ function BoundDeviceCard({
                 style={s.input}
                 initialValue=""
                 placeholder="6 位验证码"
-                placeholderTextColor="#756C65"
+                placeholderTextColor={theme.colors.foregroundExtraMuted}
                 keyboardType="number-pad"
                 maxLength={6}
                 onChangeText={onChangePin}
@@ -400,13 +403,6 @@ function DevicesHeroCard({
             variant="secondary"
             compact
           />
-          <AccountActionButton
-            label="退出登录"
-            disabled={account.pending}
-            onPress={account.logout}
-            variant="ghost"
-            compact
-          />
         </View>
       </View>
       {!!account.error && (
@@ -552,16 +548,26 @@ export function DevicesScreen() {
               </View>
             ) : null}
           </TechCard>
+
+          <View style={s.logoutRow}>
+            <AccountActionButton
+              label="退出登录"
+              disabled={account.pending}
+              onPress={account.logout}
+              variant="ghost"
+              compact
+            />
+          </View>
         </View>
       </ScrollView>
     </View>
   );
 }
 
-const s = StyleSheet.create({
+const s = StyleSheet.create((theme) => ({
   screen: {
     flex: 1,
-    backgroundColor: "#141211",
+    backgroundColor: theme.colors.surface0,
   },
   scroll: {
     flexGrow: 1,
@@ -593,7 +599,7 @@ const s = StyleSheet.create({
     flex: 1,
   },
   heroTitle: {
-    color: "#F7F2ED",
+    color: theme.colors.foreground,
     fontSize: 24,
     fontWeight: "700",
   },
@@ -606,6 +612,10 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+  },
+  logoutRow: {
+    alignItems: "center",
+    paddingTop: 4,
   },
   sectionCard: {
     padding: 24,
@@ -622,18 +632,18 @@ const s = StyleSheet.create({
     gap: 5,
   },
   sectionKicker: {
-    color: "#D97757",
+    color: theme.colors.accent,
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 1.8,
   },
   sectionTitle: {
-    color: "#F4EFEA",
+    color: theme.colors.foreground,
     fontSize: 17,
     fontWeight: "700",
   },
   sectionDesc: {
-    color: "#9E948C",
+    color: theme.colors.foregroundMuted,
     fontSize: 13.5,
     lineHeight: 20,
   },
@@ -645,25 +655,25 @@ const s = StyleSheet.create({
     width: 52,
     height: 30,
     borderRadius: 999,
-    backgroundColor: "#2C2623",
+    backgroundColor: theme.colors.surface2,
     borderWidth: 1,
-    borderColor: "#433A34",
+    borderColor: theme.colors.border,
     padding: 3,
     justifyContent: "center",
   },
   switchTrackOn: {
     backgroundColor: "rgba(217, 119, 87, 0.28)",
-    borderColor: "#D97757",
+    borderColor: theme.colors.accent,
   },
   switchThumb: {
     width: 22,
     height: 22,
     borderRadius: 999,
-    backgroundColor: "#8A8078",
+    backgroundColor: theme.colors.foregroundExtraMuted,
     alignSelf: "flex-start",
   },
   switchThumbOn: {
-    backgroundColor: "#D97757",
+    backgroundColor: theme.colors.accent,
     alignSelf: "flex-end",
   },
   dim: {
@@ -679,22 +689,22 @@ const s = StyleSheet.create({
     minWidth: 180,
     padding: 14,
     borderRadius: 12,
-    backgroundColor: "#141211",
+    backgroundColor: theme.colors.surface0,
     borderWidth: 1,
-    borderColor: "#2D2723",
+    borderColor: theme.colors.border,
     gap: 4,
   },
   telemetryLabel: {
-    color: "#877E76",
+    color: theme.colors.foregroundMuted,
     fontSize: 12,
   },
   telemetryValue: {
-    color: "#EFE8E2",
+    color: theme.colors.foreground,
     fontSize: 14,
     fontWeight: "600",
   },
   telemetryAccent: {
-    color: "#9DE2B7",
+    color: theme.colors.statusSuccess,
   },
   itemList: {
     gap: 10,
@@ -702,9 +712,9 @@ const s = StyleSheet.create({
   itemCard: {
     padding: 15,
     borderRadius: 12,
-    backgroundColor: "#141211",
+    backgroundColor: theme.colors.surface0,
     borderWidth: 1,
-    borderColor: "#2D2723",
+    borderColor: theme.colors.border,
     gap: 12,
   },
   itemCardActive: {
@@ -734,19 +744,19 @@ const s = StyleSheet.create({
     borderRadius: 999,
   },
   dotOnline: {
-    backgroundColor: "#63C789",
+    backgroundColor: theme.colors.statusSuccess,
   },
   dotOffline: {
-    backgroundColor: "#6A625B",
+    backgroundColor: theme.colors.foregroundExtraMuted,
   },
   itemTitle: {
-    color: "#F4EFEA",
+    color: theme.colors.foreground,
     fontSize: 14.5,
     fontWeight: "600",
     flexShrink: 1,
   },
   itemSub: {
-    color: "#8F857D",
+    color: theme.colors.foregroundMuted,
     fontSize: 12.5,
   },
   itemActions: {
@@ -756,11 +766,11 @@ const s = StyleSheet.create({
   unbindInline: {
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: "#2A2420",
+    borderTopColor: theme.colors.border,
     gap: 8,
   },
   unbindHint: {
-    color: "#D9B9A8",
+    color: theme.colors.foregroundMuted,
     fontSize: 12.5,
   },
   otpRow: {
@@ -772,10 +782,10 @@ const s = StyleSheet.create({
     flex: 1,
   },
   input: {
-    backgroundColor: "#1C1917",
-    color: "#F7F2ED",
+    backgroundColor: theme.colors.surface1,
+    color: theme.colors.foreground,
     borderRadius: 9,
-    borderColor: "#3B3430",
+    borderColor: theme.colors.border,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -784,27 +794,27 @@ const s = StyleSheet.create({
   emptyBox: {
     padding: 20,
     borderRadius: 12,
-    backgroundColor: "#141211",
+    backgroundColor: theme.colors.surface0,
     borderWidth: 1,
-    borderColor: "#2C2622",
+    borderColor: theme.colors.border,
     gap: 6,
   },
   emptyTitle: {
-    color: "#E8DFD8",
+    color: theme.colors.foreground,
     fontSize: 14.5,
     fontWeight: "600",
   },
   emptySub: {
-    color: "#948A82",
+    color: theme.colors.foregroundMuted,
     fontSize: 13,
     lineHeight: 19,
   },
   subtleMeta: {
-    color: "#948A82",
+    color: theme.colors.foregroundMuted,
     fontSize: 13,
   },
   healthLine: {
-    color: "#9DE2B7",
+    color: theme.colors.statusSuccess,
     fontSize: 13,
     fontWeight: "500",
   },
@@ -817,7 +827,7 @@ const s = StyleSheet.create({
     paddingVertical: 8,
   },
   errorText: {
-    color: "#F2A586",
+    color: theme.colors.accentBright,
     fontSize: 13,
   },
   extraRow: {
@@ -830,7 +840,7 @@ const s = StyleSheet.create({
     gap: 10,
     paddingTop: 14,
     borderTopWidth: 1,
-    borderTopColor: "#2A2420",
+    borderTopColor: theme.colors.border,
   },
   updateHead: {
     flexDirection: "row",
@@ -843,24 +853,24 @@ const s = StyleSheet.create({
     gap: 3,
   },
   updateTitle: {
-    color: "#F4EFEA",
+    color: theme.colors.foreground,
     fontSize: 14.5,
     fontWeight: "600",
   },
   updateMeta: {
-    color: "#9E948C",
+    color: theme.colors.foregroundMuted,
     fontSize: 12.5,
   },
   updateProgressTrack: {
     height: 6,
     borderRadius: 999,
-    backgroundColor: "#2D2723",
+    backgroundColor: theme.colors.border,
     overflow: "hidden",
   },
   updateProgressFill: {
     height: 6,
     borderRadius: 999,
-    backgroundColor: "#D97757",
+    backgroundColor: theme.colors.accent,
   },
   updateSettingRow: {
     flexDirection: "row",
@@ -870,7 +880,7 @@ const s = StyleSheet.create({
     paddingVertical: 3,
   },
   updateSettingLabel: {
-    color: "#E5DCD4",
+    color: theme.colors.foreground,
     fontSize: 13.5,
   },
-});
+}));

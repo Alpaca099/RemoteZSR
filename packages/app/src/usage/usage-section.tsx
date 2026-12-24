@@ -1,11 +1,13 @@
 import { useTranslation } from "react-i18next";
 import { useCallback, useMemo, useState } from "react";
 import { Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import Gauge from "lucide-react-native/icons/gauge";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { settingsStyles } from "@/styles/settings";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
+import type { Theme } from "@/styles/theme";
 import type { UsageDisplay } from "./display";
 import { useUsageSetting } from "./setting";
 import { UsageControls } from "./controls";
@@ -112,7 +114,7 @@ export function UsageBody({
 
   let content: React.ReactNode;
   if (view.reports.length === 0) {
-    content = <UsageMessage text={t("providerUsage.empty")} />;
+    content = <UsageMessage text={t("providerUsage.empty")} showIcon />;
   } else if (visibleReports.length === 0) {
     content = (
       <View style={[settingsStyles.card, styles.emptyCard]} testID="usage-all-hidden">
@@ -138,19 +140,25 @@ export function UsageBody({
   );
 }
 
-export function UsageMessage({ text }: { text: string }) {
+export function UsageMessage({ text, showIcon = false }: { text: string; showIcon?: boolean }) {
   return (
     <View style={[settingsStyles.card, styles.emptyCard]}>
+      {showIcon ? <ThemedGauge size={22} uniProps={mutedIconColorMapping} /> : null}
       <Text style={styles.emptyText}>{text}</Text>
     </View>
   );
 }
 
+const ThemedGauge = withUnistyles(Gauge);
+const mutedIconColorMapping = (theme: Theme) => ({
+  color: theme.colors.foregroundExtraMuted,
+});
+
 const styles = StyleSheet.create((theme) => ({
   reports: { gap: theme.spacing[3] },
   emptyCard: {
     padding: theme.spacing[4],
-    gap: theme.spacing[3],
+    gap: theme.spacing[2],
     alignItems: "center",
   },
   emptyText: {

@@ -673,7 +673,9 @@ const styles = StyleSheet.create((theme) => ({
   },
   desktopRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
+    rowGap: theme.spacing[2],
     minHeight: FIELD_BADGE_HEIGHT,
     // Matches the gap between the composer and the Import session pill below it.
     marginBottom: theme.spacing[4],
