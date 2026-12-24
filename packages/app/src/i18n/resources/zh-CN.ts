@@ -3123,6 +3123,7 @@ export const zhCN: TranslationResources = {
         feedbackCopied: "反馈内容已复制，请粘贴到内测群或发给客服",
         feedbackCopyFailed: "生成反馈内容失败",
         feedbackEmptyDescription: "请先填写问题描述",
+        crashNotice: "LMP 上次异常退出，崩溃记录已保存。可在「帮助 → 运行诊断」中导出并反馈给我们。",
         refreshAccessibility: "刷新诊断",
         refreshingAccessibility: "正在刷新诊断",
         progress: {

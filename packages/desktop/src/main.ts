@@ -127,6 +127,11 @@ import {
   stopDesktopManagedDaemonOnQuitIfNeeded,
 } from "./daemon/quit-lifecycle.js";
 import { runDesktopStartup } from "./desktop-startup.js";
+import {
+  initializeCrashCapture,
+  markCleanQuit,
+  recordCrash,
+} from "./diagnostics/crash-reports.js";
 import { registerBrowserAutomationIpc } from "./features/browser-automation/ipc.js";
 import { BrowserKeyboard } from "./features/browser-keyboard/index.js";
 import {
@@ -1333,7 +1338,22 @@ async function bootstrap(): Promise<void> {
     return;
   }
 
+  initializeCrashCapture();
   await app.whenReady();
+  app.on("child-process-gone", (_event, details) => {
+    recordCrash("child-process-gone", {
+      message: `${details.type}: ${details.reason}`,
+      detail: `exitCode=${details.exitCode}`,
+    });
+  });
+  app.on("web-contents-created", (_event, contents) => {
+    contents.on("render-process-gone", (_goneEvent, details) => {
+      recordCrash("render-process-gone", {
+        message: details.reason,
+        detail: `exitCode=${details.exitCode}`,
+      });
+    });
+  });
   observeDesktopSettings((settings) => applyTraySettings(settings.tray.enabled));
   applyTraySettings((await getDesktopSettingsStore().get()).tray.enabled);
   if (process.platform === "win32" && app.isPackaged) {
@@ -1546,6 +1566,7 @@ electronAutoUpdater.on("before-quit-for-update", () => {
 });
 app.on("before-quit", () => {
   appQuitting = true;
+  markCleanQuit();
   destroyAppTray();
 });
 app.on("before-quit", quitLifecycle.handleBeforeQuit);

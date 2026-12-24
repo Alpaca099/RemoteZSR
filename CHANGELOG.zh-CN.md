@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.23.62 - 2026-12-24
+
+### 新增
+
+- 崩溃自动捕获（仅本地）：开启 Electron `crashReporter` 写入原生 Crashpad dump（不上传）；主进程未捕获异常/未处理 Promise、渲染进程错误（经 `report_renderer_crash`）、`render-process-gone`/`child-process-gone` 事件都会记录到 `%APPDATA%/Let Me Play/crash-reports.jsonl`，带去重与 100 条上限。
+- 异常退出检测：用 `running.lock` 记录运行会话；上次未走到 `before-quit` 时，启动会记录一条 `previous-abnormal-exit` 崩溃并弹一次提示（“LMP 上次异常退出…”）。
+- 诊断报告新增 **崩溃记录** 区块（dump 目录、记录数、最近崩溃与短堆栈），导出的诊断包与反馈内容会自动带上崩溃信息。
+
+### 验证
+
+- 强制结束进程实测：杀掉正在运行的 LMP 后重启，确认 `crash-reports.jsonl` 记录了带上次 pid/时间的 `previous-abnormal-exit`；桌面诊断报告测试通过；app 与 desktop 类型检查通过。
+
 ## 0.23.61 - 2026-12-24
 
 ### 新增

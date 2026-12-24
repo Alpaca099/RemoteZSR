@@ -11,6 +11,7 @@ import {
   type DesktopUpdaterDiagnosticFile,
   type DesktopUpdaterDiagnostics,
 } from "@/desktop/daemon/desktop-daemon";
+import { invokeDesktopCommand } from "@/desktop/electron/invoke";
 import { formatDiagnosticSection } from "./app-diagnostic-report";
 
 type DesktopDiagnosticStatus = "done" | "failed";
@@ -20,12 +21,25 @@ export interface DesktopDiagnosticCollectionResult {
   status: DesktopDiagnosticStatus;
 }
 
+export interface DesktopCrashDiagnostics {
+  crashDumpsPath?: string;
+  records?: Array<{
+    at: string;
+    kind: string;
+    process: string;
+    message?: string;
+    stack?: string;
+    detail?: string;
+  }>;
+}
+
 export interface DesktopDiagnosticSources {
   getSandboxDiagnostics: () => Promise<DesktopSandboxDiagnostics>;
   getStatus: () => Promise<DesktopDaemonStatus>;
   getDaemonLogs: () => Promise<DesktopDaemonLogs>;
   getAppLogs: () => Promise<DesktopAppLogs>;
   getUpdaterDiagnostics: () => Promise<DesktopUpdaterDiagnostics>;
+  getCrashDiagnostics?: () => Promise<DesktopCrashDiagnostics>;
 }
 
 const DEFAULT_DESKTOP_DIAGNOSTIC_SOURCES: DesktopDiagnosticSources = {
@@ -34,6 +48,7 @@ const DEFAULT_DESKTOP_DIAGNOSTIC_SOURCES: DesktopDiagnosticSources = {
   getDaemonLogs: getDesktopDaemonLogs,
   getAppLogs: getDesktopAppLogs,
   getUpdaterDiagnostics: getDesktopUpdaterDiagnostics,
+  getCrashDiagnostics: () => invokeDesktopCommand<DesktopCrashDiagnostics>("desktop_crash_reports"),
 };
 
 export async function collectDesktopDiagnosticSections(
@@ -42,11 +57,12 @@ export async function collectDesktopDiagnosticSections(
   const sections: string[] = [];
   let failed = false;
 
-  const [daemonResult, appLogsResult, updaterResult, sandboxResult] = await Promise.allSettled([
+  const [daemonResult, appLogsResult, updaterResult, sandboxResult, crashResult] = await Promise.allSettled([
     Promise.all([sources.getStatus(), sources.getDaemonLogs()]),
     sources.getAppLogs(),
     sources.getUpdaterDiagnostics(),
     sources.getSandboxDiagnostics(),
+    sources.getCrashDiagnostics ? sources.getCrashDiagnostics() : Promise.resolve(null),
   ]);
 
   if (sandboxResult.status === "fulfilled") {
@@ -104,10 +120,37 @@ export async function collectDesktopDiagnosticSections(
     );
   }
 
+  if (crashResult.status === "fulfilled") {
+    if (crashResult.value) sections.push(formatCrashSection(crashResult.value));
+  } else {
+    sections.push(
+      formatDiagnosticSection("Crash reports", [
+        { label: "Error", value: toMessage(crashResult.reason) },
+      ]),
+    );
+  }
+
   return {
     status: failed ? "failed" : "done",
     sections,
   };
+}
+
+function formatCrashSection(diagnostics: DesktopCrashDiagnostics): string {
+  const records = diagnostics.records ?? [];
+  const lines = [
+    "Crash reports",
+    `  Crash dumps: ${diagnostics.crashDumpsPath || "unknown"}`,
+    `  Records: ${records.length}`,
+  ];
+  for (const record of records.slice(-10)) {
+    const detail = [record.message, record.detail].filter(Boolean).join(" | ");
+    lines.push(`  ${record.at} [${record.kind}] (${record.process}) ${detail}`);
+    if (record.stack) {
+      for (const line of record.stack.split("\n").slice(0, 6)) lines.push(`    ${line}`);
+    }
+  }
+  return lines.join("\n");
 }
 
 function formatDesktopUpdaterSections(diagnostics: DesktopUpdaterDiagnostics): string[] {

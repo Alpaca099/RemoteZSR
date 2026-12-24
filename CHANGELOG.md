@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.23.62 - 2026-12-24
+
+### Added
+
+- Automatic crash capture (local only): Electron `crashReporter` writes native Crashpad dumps without uploading; main-process uncaught exceptions/unhandled rejections, renderer errors/rejections (via `report_renderer_crash`), and `render-process-gone`/`child-process-gone` events are recorded to `%APPDATA%/Let Me Play/crash-reports.jsonl` with deduplication and a 100-record cap.
+- Abnormal-exit detection: a `running.lock` file tracks the live session; if the previous session never reached `before-quit`, startup records a `previous-abnormal-exit` crash and shows a one-time notice (“LMP exited unexpectedly last time…”).
+- Diagnostics now include a **Crash reports** section (dump folder, record count, latest records with short stacks), so exported diagnostic bundles and feedback include crash details.
+
+### Verified
+
+- Forced-termination test: killed the running app, relaunched, confirmed `previous-abnormal-exit` with the previous pid/timestamps in `crash-reports.jsonl`; desktop diagnostic report tests pass; app and desktop typecheck pass.
+
 ## 0.23.61 - 2026-12-24
 
 ### Added

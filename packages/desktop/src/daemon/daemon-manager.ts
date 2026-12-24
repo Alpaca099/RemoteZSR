@@ -45,6 +45,11 @@ import { describeSandbox } from "../diagnostics/sandbox.js";
 import { getDesktopAppLogs } from "../diagnostics/app-logs.js";
 import { getDesktopUpdaterDiagnostics } from "../diagnostics/updater.js";
 import {
+  getCrashDiagnostics,
+  reportRendererCrash,
+  takeStartupCrashNotice,
+} from "../diagnostics/crash-reports.js";
+import {
   deleteLegacySkillSelection,
   readLegacySkillSelection,
 } from "../integrations/legacy-skill-selection.js";
@@ -530,6 +535,9 @@ export function createDaemonCommandHandlers(options?: {
         launcherReason: process.env.PASEO_DESKTOP_SANDBOX_REASON,
       }),
     desktop_app_logs: () => getDesktopAppLogs(),
+    desktop_crash_reports: () => getCrashDiagnostics(),
+    desktop_take_crash_notice: () => takeStartupCrashNotice(),
+    report_renderer_crash: (args) => reportRendererCrash(args),
     desktop_update_diagnostics: () => getDesktopUpdaterDiagnostics(),
     save_diagnostics_report: (args) => {
       const contents = typeof args?.contents === "string" ? args.contents : "";

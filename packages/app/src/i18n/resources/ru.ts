@@ -3169,6 +3169,7 @@ export const ru: TranslationResources = {
         feedbackCopied: "Feedback copied — paste it into the beta group or send it to support",
         feedbackCopyFailed: "Failed to compose feedback",
         feedbackEmptyDescription: "Describe the issue first",
+        crashNotice: "LMP exited unexpectedly last time. The crash record was saved — run diagnostics from the Help menu to export it for feedback.",
         refreshAccessibility: "Обновить результаты диагностики",
         refreshingAccessibility: "Диагностика обновляется",
         progress: {
