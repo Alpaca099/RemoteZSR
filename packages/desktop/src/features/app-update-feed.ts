@@ -5,7 +5,7 @@ const REPOSITORY = { owner: "Alpaca099", repo: "RemoteZSR" } as const;
 
 type AppUpdateFeedProvider =
   | { provider: "github"; owner: string; repo: string }
-  | { provider: "generic"; url: string };
+  | { provider: "generic"; url: string; useMultipleRangeRequest?: boolean };
 
 /** Where an installed app looks for its next update. */
 interface AppUpdateFeed {
@@ -41,6 +41,8 @@ function resolveAppUpdateFeed(
       provider: {
         provider: "generic",
         url: `https://api.letmeplay.cn:8446/updates/${windowsFeed}/`,
+        // Some domestic networks/CDNs stall electron-updater multi-range requests.
+        useMultipleRangeRequest: false,
       },
       channel: "latest",
     };
@@ -61,7 +63,7 @@ export function applyAppUpdateFeed(
     setFeedURL(
       options:
         | { provider: "github"; owner: string; repo: string }
-        | { provider: "generic"; url: string },
+        | { provider: "generic"; url: string; useMultipleRangeRequest?: boolean },
     ): void;
     allowPrerelease: boolean;
     channel: string | null;
@@ -83,7 +85,7 @@ export function configureAppUpdateFeed(
     setFeedURL(
       options:
         | { provider: "github"; owner: string; repo: string }
-        | { provider: "generic"; url: string },
+        | { provider: "generic"; url: string; useMultipleRangeRequest?: boolean },
     ): void;
     allowPrerelease: boolean;
     channel: string | null;
@@ -110,11 +112,19 @@ export function resolveAppUpdateFeedCandidates(
     const windowsFeed = arch === "arm64" ? "windows-arm64" : "windows";
     return [
       {
-        provider: { provider: "generic", url: `https://updates.letmeplay.cn/updates/${windowsFeed}/` },
+        provider: {
+          provider: "generic",
+          url: `https://dl.letmeplay.cn/updates/${windowsFeed}/`,
+          useMultipleRangeRequest: false,
+        },
         channel: "latest",
       },
       {
-        provider: { provider: "generic", url: `https://api.letmeplay.cn:8446/updates/${windowsFeed}/` },
+        provider: {
+          provider: "generic",
+          url: `https://api.letmeplay.cn:8446/updates/${windowsFeed}/`,
+          useMultipleRangeRequest: false,
+        },
         channel: "latest",
       },
     ];
@@ -144,7 +154,7 @@ export async function selectWorkingAppUpdateFeed(
     setFeedURL(
       options:
         | { provider: "github"; owner: string; repo: string }
-        | { provider: "generic"; url: string },
+        | { provider: "generic"; url: string; useMultipleRangeRequest?: boolean },
     ): void;
     allowPrerelease: boolean;
     channel: string | null;

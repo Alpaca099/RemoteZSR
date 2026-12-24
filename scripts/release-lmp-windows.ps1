@@ -26,7 +26,7 @@ function Set-JsonVersion([string]$FilePath, [string]$NewVersion) {
   if (-not (Test-Path $FilePath)) { return }
   $text = Get-Content -Raw -Encoding UTF8 $FilePath
   $updated = [regex]::Replace($text, '"version"\s*:\s*"[^"]+"', ('"version": "' + $NewVersion + '"'), 1)
-  if ($updated -ne $text) { Set-Content -Path $FilePath -Value $updated -Encoding UTF8 -NoNewline }
+  if ($updated -ne $text) { [System.IO.File]::WriteAllText($FilePath, $updated, (New-Object System.Text.UTF8Encoding($false))) }
 }
 
 function Invoke-Step([string]$Name, [scriptblock]$Action) {
@@ -41,6 +41,17 @@ foreach ($root in @($SourceRoot, $BuildRoot)) {
     Set-JsonVersion (Join-Path $root $rel) $Version
   }
 }
+
+foreach ($root in @($SourceRoot, $BuildRoot)) {
+  Set-JsonVersion (Join-Path $root "package.json") $Version
+  Push-Location $root
+  try { node scripts/sync-workspace-versions.mjs | Out-Host } finally { Pop-Location }
+}
+Push-Location $BuildRoot
+ try {
+   npm install --package-lock-only --ignore-scripts --offline --no-audit --no-fund | Out-Host
+   Copy-Item (Join-Path $BuildRoot "package-lock.json") (Join-Path $SourceRoot "package-lock.json") -Force
+ } finally { Pop-Location }
 
 if (-not $SkipBuild) {
   Invoke-Step "Build server" { Push-Location $BuildRoot; try { npm run build:clean --workspace=@getpaseo/server } finally { Pop-Location } }
@@ -74,29 +85,56 @@ function Invoke-Remote([string]$Command) {
   if ($LASTEXITCODE -ne 0) { throw "Remote command failed: $Command" }
 }
 
+function Get-RemoteSha([string]$RemotePath) {
+  try {
+    $line = & ssh @sshArgs $SshHost "sha256sum '$RemotePath' 2>/dev/null" 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $line) { return "" }
+    return ($line.Trim() -split '\s+')[0].ToLowerInvariant()
+  } catch { return "" }
+}
+function Send-RemoteFile([string]$LocalPath, [string]$RemoteName, [string]$ExpectedSha) {
+  $remotePath = "$RemoteTemp/$RemoteName"
+  if ((Get-RemoteSha $remotePath) -eq $ExpectedSha) {
+    Write-Host "$RemoteName already uploaded (sha matches)"
+    return
+  }
+  for ($attempt = 1; $attempt -le 4; $attempt++) {
+    Write-Host "Uploading $RemoteName (attempt $attempt)"
+    Invoke-Remote "rm -f '$remotePath'"
+    & scp @sshArgs $LocalPath "${SshHost}:$remotePath"
+    if ($LASTEXITCODE -eq 0 -and (Get-RemoteSha $remotePath) -eq $ExpectedSha) {
+      Write-Host "$RemoteName uploaded and verified"
+      return
+    }
+    Write-Host "Upload of $RemoteName failed or checksum mismatched, retrying..." -ForegroundColor Yellow
+    Start-Sleep -Seconds 5
+  }
+  throw "Failed to upload $RemoteName after retries"
+}
+
 Write-Host "== Uploading installers to ${SshHost}:${RemoteTemp} ==" -ForegroundColor Cyan
 Invoke-Remote "mkdir -p '$RemoteTemp'"
-& scp @sshArgs $x64Path "${SshHost}:${RemoteTemp}/$x64Name"
-if ($LASTEXITCODE -ne 0) { throw "scp failed for $x64Name" }
-& scp @sshArgs $armPath "${SshHost}:${RemoteTemp}/$armName"
-if ($LASTEXITCODE -ne 0) { throw "scp failed for $armName" }
+Send-RemoteFile $x64Path $x64Name $x64Sha
+Send-RemoteFile $armPath $armName $armSha
 
 Write-Host "== Pinning trusted releases ==" -ForegroundColor Cyan
 $pinScript = @'
-const fs = require("node:fs");
-const [file, ...pairs] = process.argv.slice(2);
-const pins = JSON.parse(fs.readFileSync(file, "utf8"));
-for (const entry of pairs) {
-  const idx = entry.indexOf("=");
-  pins[entry.slice(0, idx)] = entry.slice(idx + 1);
-}
-fs.writeFileSync(file, JSON.stringify(pins, null, 2) + "\n");
+import json, sys
+path = sys.argv[1]
+with open(path) as fh:
+    pins = json.load(fh)
+for entry in sys.argv[2:]:
+    name, _, sha = entry.partition("=")
+    pins[name] = sha
+with open(path, "w") as fh:
+    json.dump(pins, fh, indent=2)
+    fh.write("\n")
 '@
-$pinLocal = Join-Path $env:TEMP "lmp-pin-trusted-$Version.cjs"
-Set-Content -Path $pinLocal -Value $pinScript -Encoding UTF8
-& scp @sshArgs $pinLocal "${SshHost}:${RemoteTemp}/pin-trusted.cjs"
-if ($LASTEXITCODE -ne 0) { throw "scp failed for pin-trusted.cjs" }
-Invoke-Remote "node '${RemoteTemp}/pin-trusted.cjs' '$TrustedReleasesPath' '$x64Name=$x64Sha' '$armName=$armSha'"
+$pinLocal = Join-Path $env:TEMP "lmp-pin-trusted-$Version.py"
+[System.IO.File]::WriteAllText($pinLocal, $pinScript, (New-Object System.Text.UTF8Encoding($false)))
+& scp @sshArgs $pinLocal "${SshHost}:${RemoteTemp}/pin-trusted.py"
+if ($LASTEXITCODE -ne 0) { throw "scp failed for pin-trusted.py" }
+Invoke-Remote "python3 '${RemoteTemp}/pin-trusted.py' '$TrustedReleasesPath' '$x64Name=$x64Sha' '$armName=$armSha'"
 
 $opsBase = "http://127.0.0.1:13114"
 
@@ -151,9 +189,15 @@ if (-not $SkipFeedCheck) {
   foreach ($feed in @("windows", "windows-arm64")) {
     $uri = "https://api.letmeplay.cn:8446/updates/$feed/latest.yml"
     $body = (Invoke-WebRequest -Uri $uri -UseBasicParsing -TimeoutSec 20).Content
-    $match = [regex]::Match($body, '(?m)^version:\s*(\S+)\s*$')
-    if (-not $match.Success -or $match.Groups[1].Value.Trim('"', "'") -ne $Version) {
-      throw "Feed $uri does not report version $Version`n$body"
+    $publishedVersion = $null
+    try {
+      $publishedVersion = ($body | ConvertFrom-Json).version
+    } catch {
+      $match = [regex]::Match($body, '(?m)^version:\s*(\S+)\s*$')
+      if ($match.Success) { $publishedVersion = $match.Groups[1].Value.Trim('"', "'") }
+    }
+    if ($publishedVersion -ne $Version) {
+      throw "Feed $uri does not report version $Version\n$body"
     }
     Write-Host "Feed $feed -> $Version"
   }

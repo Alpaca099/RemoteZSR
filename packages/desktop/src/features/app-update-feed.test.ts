@@ -284,6 +284,7 @@ it("uses LMP distribution for Windows", () => {
   expect(feed).toEqual({
     provider: "generic",
     url: "https://api.letmeplay.cn:8446/updates/windows/",
+    useMultipleRangeRequest: false,
   });
   expect(updater.allowDowngrade).toBe(false);
 });
@@ -302,6 +303,7 @@ it("uses the Windows ARM64 LMP distribution for arm64", () => {
   expect(feed).toEqual({
     provider: "generic",
     url: "https://api.letmeplay.cn:8446/updates/windows-arm64/",
+    useMultipleRangeRequest: false,
   });
   expect(updater.allowDowngrade).toBe(false);
 });
@@ -340,13 +342,13 @@ function makeCaptureUpdater() {
   };
 }
 
-it("orders the 443 feed before the legacy 8446 origin for Windows", () => {
+it("orders the 443 dl.letmeplay.cn feed before the legacy 8446 origin for Windows", () => {
   expect(
     resolveAppUpdateFeedCandidates("stable", "win32", "x64").map((candidate) =>
       candidate.provider.provider === "generic" ? candidate.provider.url : "",
     ),
   ).toEqual([
-    "https://updates.letmeplay.cn/updates/windows/",
+    "https://dl.letmeplay.cn/updates/windows/",
     "https://api.letmeplay.cn:8446/updates/windows/",
   ]);
   expect(
@@ -354,7 +356,7 @@ it("orders the 443 feed before the legacy 8446 origin for Windows", () => {
       candidate.provider.provider === "generic" ? candidate.provider.url : "",
     ),
   ).toEqual([
-    "https://updates.letmeplay.cn/updates/windows-arm64/",
+    "https://dl.letmeplay.cn/updates/windows-arm64/",
     "https://api.letmeplay.cn:8446/updates/windows-arm64/",
   ]);
 });
@@ -374,12 +376,13 @@ it("prefers the 443 feed when both candidates are healthy", async () => {
   });
   expect(chosen?.provider).toEqual({
     provider: "generic",
-    url: "https://updates.letmeplay.cn/updates/windows/",
+    url: "https://dl.letmeplay.cn/updates/windows/",
+    useMultipleRangeRequest: false,
   });
   expect(calls.at(-1)).toEqual(chosen?.provider);
   expect(seen.sort()).toEqual([
     "https://api.letmeplay.cn:8446/updates/windows/latest.yml",
-    "https://updates.letmeplay.cn/updates/windows/latest.yml",
+    "https://dl.letmeplay.cn/updates/windows/latest.yml",
   ]);
 });
 
@@ -390,13 +393,14 @@ it("falls back to the legacy origin when the 443 host is unreachable", async () 
     platform: "win32",
     arch: "x64",
     fetchImpl: (async (input: RequestInfo | URL) => {
-      if (String(input).startsWith("https://updates.letmeplay.cn/")) throw new Error("blocked");
+      if (String(input).startsWith("https://dl.letmeplay.cn/")) throw new Error("blocked");
       return new Response("{}", { status: 200 });
     }) as typeof fetch,
   });
   expect(chosen?.provider).toEqual({
     provider: "generic",
     url: "https://api.letmeplay.cn:8446/updates/windows/",
+    useMultipleRangeRequest: false,
   });
   expect(calls.at(-1)).toEqual(chosen?.provider);
 });

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.67 - 2026-12-25 (unreleased source)
+
+### Improved
+
+- Windows update downloads now set `useMultipleRangeRequest: false` on both generic feed candidates, avoiding stalls seen when a CDN/proxy mishandles electron-updater's parallel range requests; downloads still honour Range/retry.
+- Release script now writes version JSON without BOM, syncs all workspace versions, retries/verifies installer uploads by SHA-256, pins trusted releases with python3 (no node on the server), and verifies the JSON feed format.
+
 ## 0.23.63 - 2026-12-24
 
 ### Improved

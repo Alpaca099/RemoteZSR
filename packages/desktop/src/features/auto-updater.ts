@@ -3,9 +3,8 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { statfsSync } from "node:fs";
 import path from "node:path";
-import * as electron from "electron";
-import { app, autoUpdater as electronAutoUpdater, BrowserWindow } from "electron";
-import { UUID } from "builder-util-runtime";
+import { app, autoUpdater as electronAutoUpdater, BrowserWindow, net } from "electron";
+import { CancellationToken, UUID } from "builder-util-runtime";
 import log from "electron-log/main";
 import { autoUpdater } from "electron-updater";
 import {
@@ -282,21 +281,18 @@ export function runElectronQuitAndInstall({
   });
 }
 
-let cachedNetFetch: ((input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>) | null | undefined;
-function getElectronNetFetch(): ((input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>) | null {
-  if (cachedNetFetch !== undefined) return cachedNetFetch;
+function getElectronNetFetch(): typeof fetch | null {
   try {
-    const electronNet = (electron as unknown as { net?: { fetch?: (input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response> } }).net;
-    cachedNetFetch = electronNet?.fetch ? (input, init) => electronNet.fetch!(input, init) : null;
+    return (net as unknown as { fetch?: typeof fetch } | undefined)?.fetch ?? null;
   } catch {
-    cachedNetFetch = null;
+    return null;
   }
-  return cachedNetFetch;
 }
 
 class ElectronAppUpdateRuntime implements AppUpdateRuntime {
   private configured = false;
   private configuration: AppUpdateRuntimeConfiguration | null = null;
+  private lastDownloadProgressAt = 0;
 
   configure(input: AppUpdateRuntimeConfiguration): void {
     this.configuration = input;
@@ -338,6 +334,7 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
       this.configuration?.onUpdateAvailable(updateInfo);
     });
     autoUpdater.on("download-progress", (progress) => {
+      this.lastDownloadProgressAt = Date.now();
       this.configuration?.onDownloadProgress(progress as RuntimeDownloadProgressInfo);
     });
     autoUpdater.on("update-downloaded", (info) => {
@@ -359,13 +356,16 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
     const netFetch = getElectronNetFetch();
     if (this.configuration?.releaseChannel !== "nightly" && netFetch) {
       try {
-        await selectWorkingAppUpdateFeed(autoUpdater, {
+        const chosenFeed = await selectWorkingAppUpdateFeed(autoUpdater, {
           releaseChannel: this.configuration?.releaseChannel ?? "stable",
           platform: process.platform,
           arch: process.arch,
           audience: updateAudience(),
           fetchImpl: netFetch,
         });
+        if (chosenFeed?.provider.provider === "generic") {
+          log.info("[auto-updater] using update feed", { url: chosenFeed.provider.url });
+        }
       } catch (error) {
         log.warn("[auto-updater] feed probe failed, keeping the configured feed", error);
       }
@@ -397,15 +397,29 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
         }
       }
     }
+    const stallTimeoutMs = 60_000;
     let lastError: unknown = null;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
+      this.lastDownloadProgressAt = Date.now();
+      const token = new CancellationToken();
+      let stalled = false;
+      const watchdog = setInterval(() => {
+        if (Date.now() - this.lastDownloadProgressAt > stallTimeoutMs) {
+          stalled = true;
+          token.cancel();
+        }
+      }, 5000);
       try {
-        return await autoUpdater.downloadUpdate();
+        return await autoUpdater.downloadUpdate(token);
       } catch (error) {
-        lastError = error;
+        lastError = stalled
+          ? new Error("Update download stalled for 60s; retrying.")
+          : error;
         if (attempt === 3) break;
-        log.warn("[auto-updater] download attempt failed, retrying", { attempt, error });
+        log.warn("[auto-updater] download attempt failed, retrying", { attempt, stalled, error });
         await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+      } finally {
+        clearInterval(watchdog);
       }
     }
     throw lastError;

@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.23.67 - 2026-12-25（源码未发版）
+
+### 改进
+
+- Windows 更新下载对两个 generic 候选源都设置 `useMultipleRangeRequest: false`，避免 CDN/代理对 electron-updater 并发 Range 请求处理不佳导致的下载停滞；仍保留 Range 与重试。
+- 发布脚本：写入版本 JSON 不带 BOM、同步所有 workspace 版本、安装包上传按 SHA-256 校验并重试、trusted-releases 改用服务器上的 python3 固定哈希、feed 校验兼容 JSON 格式。
+
+## 0.23.66 - 2026-12-25
+
+### Fixed
+
+- Update feed probing now uses a real named `net` import from Electron, so 0.23.65+ actually probes `https://dl.letmeplay.cn/updates/windows/` (443) first and logs `using update feed`; falls back to :8446 when the 443 host is unhealthy.
+
+## 0.23.65 - 2026-12-25
+
+### Added
+
+- Download stall watchdog: if no download progress arrives for 60 s, the token is cancelled and the download is retried (up to 3 attempts with backoff), instead of hanging on a stalled connection.
+- Logs the chosen update feed URL.
+
+## 0.23.64 - 2026-12-25
+
+### Improved
+
+- Published the 0.23.64 release (Windows/ARM64) to the update feed, with the 443 `dl.letmeplay.cn` primary feed added to the candidate list and diagnostics improvements.
+- Release script fixes: BOM-less JSON writes, workspace/version sync, upload SHA-256 verification with retries, python3 trusted-release pinning, JSON feed verification.
+
+## 0.23.64 - 2026-12-25
+
+### 改进
+
+- 发布 0.23.64（Windows / ARM64）到更新源；候选源加入 443 入口 `dl.letmeplay.cn`（优先）与旧 8446 兜底。
+- 发布脚本修复：版本 JSON 无 BOM 写入、同步 workspace 版本、安装包上传 SHA-256 校验与重试、python3 固定 trusted-releases、JSON feed 校验。
+
 ## 0.23.63 - 2026-12-24
 
 ### 改进
