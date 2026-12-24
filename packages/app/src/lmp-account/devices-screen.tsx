@@ -127,6 +127,12 @@ function BoundDeviceCard({
 }) {
   const { theme } = useUnistyles();
   const handleRemove = useCallback(() => onStartRemove(device), [device, onStartRemove]);
+  const subtitleParts = [
+    formatDeviceKind(device.kind),
+    ...(device.current ? [i18n.t("lmpAccount.devices.thisDevice")] : []),
+    device.online ? i18n.t("lmpAccount.devices.online") : i18n.t("lmpAccount.devices.offline"),
+    new Date(device.seen).toLocaleString(),
+  ];
 
   return (
     <View style={[s.itemCard, device.current && s.itemCardCurrent]}>
@@ -138,15 +144,7 @@ function BoundDeviceCard({
               {device.label}
             </Text>
           </View>
-          <Text style={s.itemSub}>
-            {formatDeviceKind(device.kind)}
-            {device.current ? i18n.t("lmpAccount.devices.thisDevice") : ""} ·{" "}
-            {device.online
-              ? i18n.t("lmpAccount.devices.online")
-              : i18n.t("lmpAccount.devices.offline")}{" "}
-            ·{" "}
-            {new Date(device.seen).toLocaleString()}
-          </Text>
+          <Text style={s.itemSub}>{subtitleParts.join(" · ")}</Text>
         </View>
         <AccountActionButton
           label={i18n.t("lmpAccount.devices.unbind")}

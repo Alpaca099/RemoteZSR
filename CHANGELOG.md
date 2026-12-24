@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.59 - 2026-12-24
+
+### Improved
+
+- Device connection page: bound-device cards now build their subtitle from a list and join with a single separator, fixing the missing separator before “This device” and avoiding dangling separators when a device has no extra label.
+
 ## 0.23.58 - 2026-12-24
 
 ### Improved
