@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.23.57 - 2026-12-24
+
+### Fixed
+
+- Duplicate tray icons: `ensureAppTray` could run concurrently while its icon lookup awaited, creating several Tray instances; creation is now single-flight with a shared promise, so only one tray icon is ever created.
+
+### Verified
+
+- Multi-window smoke test: Ctrl+Shift+N opens a second window, closing every window hides them while the app keeps running in the tray, and relaunching restores a window; no plugin load errors.
+
 ## 0.23.56 - 2026-12-24
 
 ### Improved

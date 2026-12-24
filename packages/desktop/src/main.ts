@@ -869,6 +869,7 @@ const desktopOsVersion = resolveDesktopOsVersion();
 const browserHostSessionCode = randomBytes(3).toString("hex").toUpperCase();
 let browserHostWindowNumber = 0;
 let appTray: Tray | null = null;
+let appTrayCreation: Promise<void> | null = null;
 let enabledEnabled = false;
 let appQuitting = false;
 
@@ -890,6 +891,16 @@ function showAppFromTray(): void {
 
 async function ensureAppTray(): Promise<void> {
   if (appTray) return;
+  if (appTrayCreation) return appTrayCreation;
+  appTrayCreation = createAppTray();
+  try {
+    await appTrayCreation;
+  } finally {
+    appTrayCreation = null;
+  }
+}
+
+async function createAppTray(): Promise<void> {
   const iconPath = await getEffectiveAppIconPath();
   let icon = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
   if (icon.isEmpty()) {
@@ -900,6 +911,7 @@ async function ensureAppTray(): Promise<void> {
     log.error("[tray] no usable app icon; the tray icon was not created");
     return;
   }
+  if (appTray) return;
   appTray = new Tray(icon.resize({ width: 16, height: 16 }));
   appTray.setToolTip(APP_NAME);
   const chineseLocale = app.getLocale().toLowerCase().startsWith("zh");
