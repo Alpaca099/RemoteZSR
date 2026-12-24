@@ -246,7 +246,8 @@ export function CliGroupedWorkspaceList() {
   const sessions = useSessionStore((state) => state.sessions);
   const groups = useMemo(() => buildCliGroups(sessions), [sessions]);
   const [collapsedProviders, setCollapsedProviders] = useState<Set<string>>(() => new Set());
-  const [expandedWorkspaces, setExpandedWorkspaces] = useState<Set<string>>(() => new Set());
+  // Workspaces start expanded so their sessions are visible straight away, like the phone sidebar.
+  const [collapsedWorkspaces, setCollapsedWorkspaces] = useState<Set<string>>(() => new Set());
   const [expandedProviders, setExpandedProviders] = useState<Set<string>>(() => new Set());
 
   const toggleProvider = useCallback((provider: string) => {
@@ -259,7 +260,7 @@ export function CliGroupedWorkspaceList() {
   }, []);
 
   const toggleWorkspace = useCallback((key: string) => {
-    setExpandedWorkspaces((current) => {
+    setCollapsedWorkspaces((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -302,7 +303,7 @@ export function CliGroupedWorkspaceList() {
             {!providerCollapsed ? (
               <View style={styles.workspaceTree}>
                 {visibleWorkspaces.map((workspace) => {
-                  const expanded = expandedWorkspaces.has(workspace.key);
+                  const expanded = !collapsedWorkspaces.has(workspace.key);
                   return (
                     <View key={workspace.key} style={styles.workspaceBlock}>
                       <CliWorkspaceRow
@@ -352,7 +353,7 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
-    paddingVertical: theme.spacing[2],
+    paddingVertical: 6,
     paddingHorizontal: theme.spacing[2],
     marginHorizontal: theme.spacing[1],
     borderRadius: theme.borderRadius.md,
@@ -360,7 +361,7 @@ const styles = StyleSheet.create((theme) => ({
   providerLabel: {
     flex: 1,
     color: theme.colors.foreground,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "600",
   },
   workspaceTree: {
@@ -370,13 +371,13 @@ const styles = StyleSheet.create((theme) => ({
     borderLeftColor: theme.colors.border,
   },
   workspaceBlock: {
-    marginTop: 1,
+    marginTop: 2,
   },
   workspaceRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
-    paddingVertical: 5,
+    paddingVertical: 6,
     paddingHorizontal: theme.spacing[2],
     marginRight: theme.spacing[1],
     borderRadius: theme.borderRadius.md,
@@ -384,13 +385,13 @@ const styles = StyleSheet.create((theme) => ({
   workspaceName: {
     flex: 1,
     color: theme.colors.foreground,
-    fontSize: 12,
+    fontSize: 13,
   },
   sessionRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
-    paddingVertical: 4,
+    paddingVertical: 5,
     paddingLeft: theme.spacing[4],
     paddingRight: theme.spacing[2],
     marginRight: theme.spacing[1],
@@ -399,17 +400,17 @@ const styles = StyleSheet.create((theme) => ({
   sessionTitle: {
     flex: 1,
     color: theme.colors.foregroundMuted,
-    fontSize: 12,
+    fontSize: 13,
   },
   countBadge: {
-    minWidth: 18,
+    minWidth: 20,
     textAlign: "center",
     color: theme.colors.foregroundMuted,
     backgroundColor: theme.colors.surfaceSidebarHover,
     borderRadius: theme.borderRadius.full,
-    paddingHorizontal: 5,
+    paddingHorizontal: 6,
     paddingVertical: 1,
-    fontSize: 10,
+    fontSize: 11,
     overflow: "hidden",
   },
   showMoreRow: {
@@ -424,7 +425,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   time: {
     color: theme.colors.foregroundMuted,
-    fontSize: 10,
+    fontSize: 11,
   },
   rowPressed: {
     backgroundColor: theme.colors.surfaceSidebarHover,
