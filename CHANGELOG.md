@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.60 - 2026-12-24
+
+### Fixed
+
+- Daemon version reporting: all workspace packages (server, cli, client, protocol, plugin, relay, highlight, website, app, desktop, built-in plugins) were synced to the root release version via `sync-workspace-versions.mjs`; the daemon no longer reports the stale `0.23.29` in logs/status (verified `0.23.60` in fresh daemon logs).
+- `package-lock.json` regenerated for the synced workspace versions and verified with `npm ci --dry-run`.
+- Stopped leftover standalone global-npm Paseo daemon processes (started earlier today) that were still holding port 6767, removing a second daemon that could be mistaken for the app-managed one.
+
 ## 0.23.59 - 2026-12-24
 
 ### Improved

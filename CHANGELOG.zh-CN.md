@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.60 - 2026-12-24
+
+### 修复
+
+- 守护进程版本号：通过 `sync-workspace-versions.mjs` 将所有工作区包（server、cli、client、protocol、plugin、relay、highlight、website、app、desktop 与内置插件）同步到根发布版本；daemon 不再在日志/状态里显示过期的 `0.23.29`（新启动的 daemon 日志已验证为 `0.23.60`）。
+- 重新生成并校验 `package-lock.json`，`npm ci --dry-run` 通过。
+- 清理了今天早先遗留的全局 npm Paseo 独立守护进程，释放 6767 端口，避免出现第二个容易被误认的 daemon。
+
 ## 0.23.59 - 2026-12-24
 
 ### 改进
