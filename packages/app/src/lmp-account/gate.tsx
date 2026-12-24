@@ -12,6 +12,8 @@ import {
 } from "react-native";
 import { isElectronRuntime } from "@/desktop/host";
 import { useNativeSplashLaunchCommit } from "@/native-splash";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18next";
 import {
   getHostRuntimeStore,
   hasConfiguredLocalDaemonOverride,
@@ -41,7 +43,7 @@ import {
 } from "./storage";
 
 const api = createAccountApi();
-const SYNC_ERROR = "设备状态更新失败，请刷新重试。";
+const SYNC_ERROR_TEXT = () => i18n.t("lmpAccount.gate.syncError");
 const SESSION_KEY = Platform.OS === "android" ? "lmp.android.session" : "lmp.web.session";
 const isAndroid = Platform.OS === "android";
 const isWeb = Platform.OS === "web";
@@ -59,9 +61,9 @@ function shouldActivateWebAccountGate(): boolean {
 }
 
 function formatDiagnosisSummary(hosts: Computer[]): string {
-  if (!hosts.length) return "未收到电脑共享，请在电脑端「设备连接」开启远程控制";
-  if (hosts.some((h) => h.online)) return "电脑在线，点击即可建立加密中继连接";
-  return "电脑当前离线，请检查电脑端网络";
+  if (!hosts.length) return i18n.t("lmpAccount.gate.diagNoHosts");
+  if (hosts.some((h) => h.online)) return i18n.t("lmpAccount.gate.diagHostOnline");
+  return i18n.t("lmpAccount.gate.diagHostOffline");
 }
 
 async function tryAutoBindRemote(user: Session): Promise<{
@@ -151,9 +153,13 @@ function buildDesktopAccountContext(
     bound: s.bound,
     pending: extras.pending,
     error: extras.error,
-    statusText: s.sharing ? "远程共享已开启 · 等待同账号设备连接" : "同账号远程控制已暂停",
+    statusText: s.sharing
+      ? i18n.t("lmpAccount.gate.statusSharing")
+      : i18n.t("lmpAccount.gate.statusPaused"),
     healthText: s.lastPublishedAt
-      ? `中继心跳正常 · ${new Date(s.lastPublishedAt).toLocaleTimeString()}`
+      ? i18n.t("lmpAccount.gate.heartbeat", {
+          time: new Date(s.lastPublishedAt).toLocaleTimeString(),
+        })
       : "",
     diagnosisText: "",
     sharing: s.sharing,
@@ -181,6 +187,7 @@ function buildDesktopAccountContext(
 
 function DesktopAccountGate({ children }: { children: React.ReactNode }) {
   useNativeSplashLaunchCommit();
+  useTranslation();
   const bridge = getDesktopLmpAuthBridge();
   const [state, setState] = useState<DesktopAccountState | null>(null);
   const [email, setEmail] = useState("");
@@ -213,7 +220,7 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
     }
     let mounted = true;
     const timer = setTimeout(() => {
-      if (mounted) setError("账号服务响应超时");
+      if (mounted) setError(i18n.t("lmpAccount.gate.timeout"));
     }, 15000);
     void bridge
       .getState()
@@ -222,7 +229,7 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
         return initial;
       })
       .catch(() => {
-        if (mounted) setError("账号服务暂时不可用");
+        if (mounted) setError(i18n.t("lmpAccount.gate.unavailable"));
       })
       .finally(() => clearTimeout(timer));
     const unsubscribe = bridge.onStateChange((next) => {
@@ -262,13 +269,13 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
           setCodeReset((n) => n + 1);
           setCode("");
           setSeconds(res.retryAfter || 60);
-          setError("验证码已发送至邮箱，5 分钟内有效。");
+          setError(i18n.t("lmpAccount.gate.codeSent"));
         } else {
-          setError(res.error || "验证码发送失败，请稍后重试。");
+          setError(res.error || i18n.t("lmpAccount.gate.codeSendFailed"));
         }
         return;
       })
-      .catch(() => setError("无法连接账号服务，请检查网络后重试。"))
+      .catch(() => setError(i18n.t("lmpAccount.gate.connectFailed")))
       .finally(() => setPending(false));
   }, [bridge, email, pending]);
 
@@ -283,13 +290,13 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
         if (!res.ok && res.error) {
           setError(res.error);
         } else if (res.slotFull) {
-          setError(res.error || "该账号已绑定另一台电脑，请先解绑原电脑。");
+          setError(res.error || i18n.t("lmpAccount.gate.alreadyBoundOther"));
         } else {
           setCode("");
         }
         return;
       })
-      .catch(() => setError("登录失败，请稍后重试。"))
+      .catch(() => setError(i18n.t("lmpAccount.gate.loginFailed")))
       .finally(() => setPending(false));
   }, [bridge, code, email, enableSharing, pending]);
 
@@ -341,10 +348,10 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
     (device: Device) => {
       if (!bridge || pending) return;
       void confirmDialog({
-        title: "解绑设备",
-        message: `解绑「${device.label}」并向邮箱发送 6 位解绑验证码？`,
-        confirmLabel: "发送验证码",
-        cancelLabel: "取消",
+        title: i18n.t("lmpAccount.gate.unbindTitle"),
+        message: i18n.t("lmpAccount.gate.unbindMessage", { label: device.label }),
+        confirmLabel: i18n.t("lmpAccount.gate.sendCode"),
+        cancelLabel: i18n.t("lmpAccount.gate.cancel"),
         destructive: true,
       }).then((confirmed) => {
         if (!confirmed) return;
@@ -357,7 +364,7 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
               setRemoving(device);
               setPin("");
             } else {
-              setError(res.error || "发送解绑验证码失败。");
+              setError(res.error || i18n.t("lmpAccount.gate.sendUnbindFailed"));
             }
             return;
           })
@@ -377,7 +384,7 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
       .then(async (res) => {
         setState(res.state);
         if (!res.ok) {
-          setError(res.error || "解绑失败，请核对验证码。");
+          setError(res.error || i18n.t("lmpAccount.gate.unbindFailed"));
           return;
         }
         setRemoving(null);
@@ -400,10 +407,10 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
   const logout = useCallback(() => {
     if (!bridge || pending) return;
     void confirmDialog({
-      title: "退出登录",
-      message: "退出当前账号并暂停同账号远程控制？",
-      confirmLabel: "退出登录",
-      cancelLabel: "取消",
+      title: i18n.t("lmpAccount.gate.logoutTitle"),
+      message: i18n.t("lmpAccount.gate.logoutMessage"),
+      confirmLabel: i18n.t("lmpAccount.gate.logoutConfirm"),
+      cancelLabel: i18n.t("lmpAccount.gate.cancel"),
       destructive: true,
     }).then((confirmed) => {
       if (!confirmed) return;
@@ -458,10 +465,13 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
     if (error)
       return (
         <View style={errorContainerStyle}>
-          <Button title={error + "，点击重新加载"} onPress={reloadWindow} />
+          <Button
+            title={i18n.t("lmpAccount.gate.errorReload", { error })}
+            onPress={reloadWindow}
+          />
         </View>
       );
-    return <SciFiLoadingScreen label="正在初始化账号环境…" />;
+    return <SciFiLoadingScreen label={i18n.t("lmpAccount.gate.initializing")} />;
   }
 
   if (!state.enabled) {
@@ -513,6 +523,7 @@ function DesktopAccountGate({ children }: { children: React.ReactNode }) {
 
 function RemoteAccountGate({ children }: { children: React.ReactNode }) {
   useNativeSplashLaunchCommit();
+  useTranslation();
   const [session, setSession] = useState<Session | null>(null);
   const current = useRef<Session | null>(null);
   const [pending, setPending] = useState(false);
@@ -608,7 +619,9 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
         ) {
           await clear();
         }
-        setError(e instanceof AccountError ? e.message : "操作未完成，请稍后重试。");
+        setError(
+          e instanceof AccountError ? e.message : i18n.t("lmpAccount.gate.opFailed"),
+        );
       } finally {
         active.current = false;
         setPending(false);
@@ -620,7 +633,8 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async (user: Session) => {
     const request = ++revision.current;
     const valid = () => current.current === user && request === revision.current;
-    if (user.expiresAt <= Date.now()) throw new AccountError(401, "登录已过期");
+    if (user.expiresAt <= Date.now())
+      throw new AccountError(401, i18n.t("lmpAccount.gate.sessionExpired"));
 
     const bindResult = await tryAutoBindRemote(user);
     if (!valid()) return;
@@ -652,10 +666,12 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
 
     if (listing) {
       setComputers(listing.hosts);
-      setStatus(listing.hosts.length ? "" : "请在电脑端「设备连接」中开启「允许同账号远程控制」。");
+      setStatus(
+        listing.hosts.length ? "" : i18n.t("lmpAccount.gate.enableOnDesktop"),
+      );
     } else {
       setComputers([]);
-      setStatus("电脑列表暂不可用，请稍后重试。");
+      setStatus(i18n.t("lmpAccount.gate.computersUnavailable"));
     }
     setDevices(data.devices);
   }, []);
@@ -681,7 +697,7 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
     const watchdog = setTimeout(() => {
       cancelled = true;
       setRestoring(false);
-      setError("登录恢复超时，请重新打开应用或登录。");
+      setError(i18n.t("lmpAccount.gate.restoreTimeout"));
     }, 18000);
     async function restore() {
       try {
@@ -699,7 +715,7 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
         resetSessionState(saved, Boolean(localBindRaw));
         await verifySavedSession(saved);
       } catch {
-        if (!cancelled) setError("读取登录信息失败，请重试或重新登录。");
+        if (!cancelled) setError(i18n.t("lmpAccount.gate.readSessionFailed"));
       } finally {
         clearTimeout(watchdog);
         if (!cancelled) setRestoring(false);
@@ -754,12 +770,12 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
       last = Date.now();
       try {
         await refresh(user);
-        if (live) setError((previous) => (previous === SYNC_ERROR ? "" : previous));
+        if (live) setError((previous) => (previous === SYNC_ERROR_TEXT() ? "" : previous));
       } catch (e) {
         if (!live || active.current || current.current !== user) return;
         if (e instanceof AccountError && e.status === 401) {
           await clear();
-          setError("登录已失效，请重新登录。");
+          setError(i18n.t("lmpAccount.gate.sessionInvalid"));
         }
       } finally {
         checking = false;
@@ -789,33 +805,38 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
         revision.current++;
         let live = true;
         const valid = () => live && current.current === session;
-        let stage = "账号服务";
+        let stage = i18n.t("lmpAccount.gate.accountService");
         let timer: ReturnType<typeof setTimeout> | undefined;
         const deadline = new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             live = false;
-            reject(new AccountError(0, stage + "超时，请刷新电脑列表后重试。"));
+            reject(
+              new AccountError(
+                0,
+                i18n.t("lmpAccount.gate.timeoutStage", { stage }),
+              ),
+            );
           }, 30000);
         });
         try {
-          setStatus("正在请求连接 " + computer.label + "…");
+          setStatus(i18n.t("lmpAccount.gate.connectingComputer", { label: computer.label }));
           const access = await Promise.race([api.select(session.token, computer.id), deadline]);
           if (!valid()) return;
           getHostRuntimeStore().endAccountControl();
-          stage = "电脑自动响应";
-          setStatus("等待电脑端自动握手…");
+          stage = i18n.t("lmpAccount.gate.computerAuto");
+          setStatus(i18n.t("lmpAccount.gate.waitingHandshake"));
           const waitForHost = async () => {
             for (let i = 0; i < 16; i++) {
               await new Promise((resolve) => setTimeout(resolve, 850));
               if (!valid()) return;
               if ((await api.ready(session.token, computer.id)).ok) return;
             }
-            throw new AccountError(0, "电脑未响应，请检查电脑端是否在线并已开启同账号远控。");
+            throw new AccountError(0, i18n.t("lmpAccount.gate.noResponse"));
           };
           await Promise.race([waitForHost(), deadline]);
           if (!valid()) return;
-          stage = "中继连接";
-          setStatus("正在建立端到端加密通道…");
+          stage = i18n.t("lmpAccount.gate.relayConnect");
+          setStatus(i18n.t("lmpAccount.gate.establishing"));
           const connected = await Promise.race([
             getHostRuntimeStore().selectAccountComputer(
               {
@@ -831,9 +852,10 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
             ),
             deadline,
           ]);
-          if (!connected && valid()) throw new AccountError(0, "中继尚未就绪，请检查电脑连接。");
+          if (!connected && valid())
+            throw new AccountError(0, i18n.t("lmpAccount.gate.relayNotReady"));
           if (connected && valid()) {
-            setHealth("加密中继已连接");
+            setHealth(i18n.t("lmpAccount.gate.relayConnected"));
             serverRef.current = access.serverId;
             setConnectedServerId(access.serverId);
             setSelected(computer.id);
@@ -841,11 +863,14 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
           }
         } catch (e) {
           live = false;
-          if (stage !== "账号服务") {
+          if (stage !== i18n.t("lmpAccount.gate.accountService")) {
             await api.release(session.token).catch(() => undefined);
           }
           if (e instanceof AccountError) throw e;
-          throw new AccountError(0, stage + "失败，请刷新电脑列表后重试。");
+          throw new AccountError(
+            0,
+            i18n.t("lmpAccount.gate.stageFailed", { stage }),
+          );
         } finally {
           live = false;
           clearTimeout(timer);
@@ -897,13 +922,15 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
         nextProbe.current = 0;
         const ms = client.getLastLivenessRttMs();
         setHealth(
-          ms == null ? "加密中继已连接 · 采样中" : "加密中继已连接 · " + Math.round(ms) + " ms",
+          ms == null
+            ? i18n.t("lmpAccount.gate.relayConnectedSampling")
+            : i18n.t("lmpAccount.gate.relayConnectedLatency", { ms: Math.round(ms) }),
         );
         return;
       }
       setIsConnected(false);
       if (selected) {
-        if (lostSince.current === null) setHealth("连接中断，正在自动重连…");
+        if (lostSince.current === null) setHealth(i18n.t("lmpAccount.gate.reconnecting"));
         needsSync = true;
         lostSince.current ??= Date.now();
         if (Date.now() - lostSince.current < 4000) return;
@@ -932,12 +959,12 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
           setComputers(hosts);
           const host = hosts.length === 1 ? hosts[0] : undefined;
           if (host?.online && (!selected || selected === host.id)) selectComputer(host);
-          else if (host) setHealth("电脑当前离线，等待上线后自动重连");
-          else setHealth("尚未发现在线电脑，请在电脑端开启同账号远控");
+          else if (host) setHealth(i18n.t("lmpAccount.gate.hostOfflineWait"));
+          else setHealth(i18n.t("lmpAccount.gate.noOnlineHost"));
           return;
         })
         .catch(() => {
-          if (stillDisconnected()) setHealth("账号服务暂时不可达，将自动重试");
+          if (stillDisconnected()) setHealth(i18n.t("lmpAccount.gate.serviceUnreachable"));
         });
     };
 
@@ -975,7 +1002,7 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
     void perform(async () => {
       manualStop.current = true;
       probeEpoch.current++;
-      setHealth("已断开连接，可随时重新选择电脑");
+      setHealth(i18n.t("lmpAccount.gate.disconnected"));
       getHostRuntimeStore().endAccountControl();
       setSelected("");
       setConnectedServerId("");
@@ -998,7 +1025,7 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
         setCodeReset((n) => n + 1);
         setSeconds(result.retryAfter || 60);
         setCode("");
-        setError("验证码已发送至邮箱，5 分钟内有效。");
+        setError(i18n.t("lmpAccount.gate.codeSent"));
       }),
     [perform, email],
   );
@@ -1026,13 +1053,18 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
     if (!session) return;
     void perform(async () => {
       const start = Date.now();
-      setDiagnosis("正在检测账号与电脑连接…");
+      setDiagnosis(i18n.t("lmpAccount.gate.diagnosing"));
       try {
         const { hosts } = await api.computers(session.token);
         setComputers(hosts);
-        setDiagnosis(`账号延迟 ${Date.now() - start} ms · ${formatDiagnosisSummary(hosts)}`);
+        setDiagnosis(
+          i18n.t("lmpAccount.gate.diagnosisSummary", {
+            ms: Date.now() - start,
+            summary: formatDiagnosisSummary(hosts),
+          }),
+        );
       } catch (e) {
-        setDiagnosis("账号服务请求失败");
+        setDiagnosis(i18n.t("lmpAccount.gate.diagnosisFailed"));
         throw e;
       }
     });
@@ -1080,10 +1112,10 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
   const logout = useCallback(() => {
     if (!session) return;
     void confirmDialog({
-      title: "退出登录",
-      message: "确定退出当前账号？",
-      confirmLabel: "退出登录",
-      cancelLabel: "取消",
+      title: i18n.t("lmpAccount.gate.logoutTitle"),
+      message: i18n.t("lmpAccount.gate.logoutSimpleMessage"),
+      confirmLabel: i18n.t("lmpAccount.gate.logoutConfirm"),
+      cancelLabel: i18n.t("lmpAccount.gate.cancel"),
       destructive: true,
     }).then((confirmed) => {
       if (!confirmed) return;
@@ -1102,10 +1134,10 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
     (device: Device) => {
       if (!session) return;
       void confirmDialog({
-        title: "解绑设备",
-        message: `解绑「${device.label}」并向邮箱发送 6 位解绑验证码？`,
-        confirmLabel: "发送验证码",
-        cancelLabel: "取消",
+        title: i18n.t("lmpAccount.gate.unbindTitle"),
+        message: i18n.t("lmpAccount.gate.unbindMessage", { label: device.label }),
+        confirmLabel: i18n.t("lmpAccount.gate.sendCode"),
+        cancelLabel: i18n.t("lmpAccount.gate.cancel"),
         destructive: true,
       }).then((confirmed) => {
         if (!confirmed) return;
@@ -1133,7 +1165,9 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
       healthText: health,
       diagnosisText: diagnosis,
       sharing: false,
-      deviceLabel: isAndroid ? "我的安卓手机" : "LMP 网页浏览器",
+      deviceLabel: isAndroid
+        ? i18n.t("lmpAccount.gate.deviceLabelAndroid")
+        : i18n.t("lmpAccount.gate.deviceLabelWeb"),
       serverId: connectedServerId,
       relayEndpoint: resolveAccountRelayEndpoint(),
       lastPublishedAt: null,
@@ -1202,7 +1236,7 @@ function RemoteAccountGate({ children }: { children: React.ReactNode }) {
   if (restoring) {
     return (
       <>
-        <SciFiLoadingScreen label="正在恢复本地登录状态…" />
+        <SciFiLoadingScreen label={i18n.t("lmpAccount.gate.restoring")} />
         {updateSheet}
       </>
     );

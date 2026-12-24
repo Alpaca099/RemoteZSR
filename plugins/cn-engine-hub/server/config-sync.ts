@@ -1,3 +1,4 @@
+import { serverText } from "./i18n.js";
 import {
   copyFileSync,
   existsSync,
@@ -675,7 +676,7 @@ export function syncNativeConfigs(
             }
             providerMap["cn-hub"] = {
               npm: "@ai-sdk/openai-compatible",
-              name: "CN Engine Hub (本地聚合网关)",
+              name: serverText("cs.gatewayName"),
               options: {
                 baseURL: gwStatus.running
                   ? gwStatus.openaiBaseUrl
@@ -721,7 +722,10 @@ export function syncNativeConfigs(
             target: "opencode",
             path: filePath,
             ok: true,
-            message: `已同步 ${allEnabledRoutes.length} 条渠道全部模型与 ${enabledMcps.length} 个 MCP`,
+            message: serverText("cs.syncedRoutes", {
+              routes: allEnabledRoutes.length,
+              mcps: enabledMcps.length,
+            }),
           });
         } catch (err) {
           results.push({
@@ -764,8 +768,14 @@ export function syncNativeConfigs(
           path: filePath,
           ok: true,
           message: effective
-            ? `已同步 Claude 路由 (${effective.name}${effective.protocol === "openai" ? " · 经网关自动协议转换" : ""})`
-            : "暂无已启用的 API 线路，保持原配置",
+            ? serverText("cs.syncedClaude", {
+                name: effective.name,
+                conversion:
+                  effective.protocol === "openai"
+                    ? serverText("cs.viaGatewayConversion")
+                    : "",
+              })
+            : serverText("cs.noRoutes"),
         });
       } catch (err) {
         results.push({
@@ -799,14 +809,14 @@ export function syncNativeConfigs(
             target: "codex",
             path: filePath,
             ok: true,
-            message: `已同步 Codex 路由片段 (${effective.model})`,
+            message: serverText("cs.syncedCodex", { model: effective.model }),
           });
         } else {
           results.push({
             target: "codex",
             path: filePath,
             ok: true,
-            message: "暂无已启用的 API 线路，跳过写入",
+            message: serverText("cs.noRoutesSkip"),
           });
         }
       } catch (err) {
@@ -844,7 +854,10 @@ export function syncNativeConfigs(
           target: "dsh",
           path: filePath,
           ok: true,
-          message: `已导出 ${allEnabledRoutes.length} 条模型路由与 ${enabledMcps.length} 个 MCP`,
+          message: serverText("cs.exported", {
+            routes: allEnabledRoutes.length,
+            mcps: enabledMcps.length,
+          }),
         });
       } catch (err) {
         results.push({
@@ -858,7 +871,11 @@ export function syncNativeConfigs(
   }
 
   const okCount = results.filter((r) => r.ok).length;
-  const summary = `同步完成：${okCount}/${results.length} 个配置目标成功 (${new Date().toLocaleTimeString()})`;
+  const summary = serverText("cs.syncDone", {
+    ok: okCount,
+    total: results.length,
+    time: new Date().toLocaleTimeString(),
+  });
   store.setLastSyncSummary(summary);
   return {
     ok: okCount === results.length,

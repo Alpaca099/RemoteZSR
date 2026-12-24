@@ -4,6 +4,7 @@ import {
   openExternalUrl,
   useRpc,
   useSubscription,
+  useTranslation,
   useWorkspaces,
   type PluginScreenProps,
 } from "@getpaseo/plugin/client";
@@ -28,6 +29,9 @@ import {
   type EngineStatusView,
 } from "../shared/contracts.js";
 import { useHubStyles } from "./styles.js";
+import { hubMessages } from "./messages.js";
+import { useHubLocale } from "./use-hub-locale.js";
+import { ENGINE_TEXT_KEYS } from "./catalog-i18n.js";
 
 const EMPTY_SUB_INPUT = {};
 
@@ -81,6 +85,8 @@ export function EnginesScreen({
   onOpenWorkspaceTerminal,
 }: EnginesScreenProps) {
   const toast = useToast();
+  const { t, locale } = useTranslation(hubMessages);
+  useHubLocale(locale);
   const queryClient = useQueryClient();
   const workspaces = useWorkspaces();
   const [installLogs, setInstallLogs] = useState<string[]>([]);
@@ -179,7 +185,7 @@ export function EnginesScreen({
     }
     if (completedNow) {
       toast.show(
-        `${getEngineDisplayName(event.engineId)} 官方账号已完成登录！您现在可以关闭浏览器授权页并直接开始对话。`,
+        t("engines.loginCompletedToast", { name: getEngineDisplayName(event.engineId) }),
         {
           variant: "success",
         },
@@ -198,7 +204,7 @@ export function EnginesScreen({
           [engineId]: {
             operation: op,
             stage: "preparing",
-            stageLabel: op === "update" ? "正在启动更新任务…" : "正在启动国内镜像安装…",
+            stageLabel: op === "update" ? t("engines.startingUpdate") : t("engines.startingInstall"),
             percent: 4,
             packagesFetched: 0,
             elapsedMs: 0,
@@ -219,7 +225,7 @@ export function EnginesScreen({
         [engineId]: {
           operation: "install",
           stage: "failed",
-          stageLabel: "安装请求失败",
+          stageLabel: t("engines.installRequestFailed"),
           percent: prev[engineId]?.percent ?? 0,
           packagesFetched: prev[engineId]?.packagesFetched ?? 0,
           elapsedMs: prev[engineId]?.elapsedMs ?? 0,
@@ -288,7 +294,7 @@ export function EnginesScreen({
         return {
           ...prev,
           phase: "failed",
-          logs: [...prev.logs, `请求启动登录失败：${msg}`],
+          logs: [...prev.logs, t("engines.loginStartFailedLog", { message: msg })],
         };
       });
       toast.error(msg);
@@ -313,8 +319,8 @@ export function EnginesScreen({
           ok: false,
           terminalId: null,
           reused: false,
-          title: "高级交互",
-          message: "请先打开或新建一个工作区，再启动应用内高级交互面板",
+          title: t("engines.tuiTitle"),
+          message: t("engines.tuiNeedWorkspace"),
         });
       }
       return openTui({
@@ -348,7 +354,7 @@ export function EnginesScreen({
         sessionId: null,
         phase: "starting",
         authUrl: null,
-        logs: [`正在准备 ${engineName} 官方登录流程，请稍候…`],
+        logs: [t("engines.preparingLoginLog", { name: engineName })],
         codeInput: "",
       });
       triggerStartLogin(engineId);
@@ -392,7 +398,7 @@ export function EnginesScreen({
     }
     try {
       await openExternalUrl(loginState.authUrl);
-      toast.show("已调用系统浏览器打开官方授权页（后台授权服务将保持运行直至登录完成）", {
+      toast.show(t("engines.openedExternalBrowser"), {
         variant: "info",
       });
     } catch (err) {
@@ -413,8 +419,8 @@ export function EnginesScreen({
     });
     toast.show(
       loginState.engineId === "dsh"
-        ? "已在内置浏览器打开 DeepSeek Harness 授权页，登录后将自动同步凭证"
-        : "已在内置浏览器打开授权页（如国外厂商网站无法直连，请开启全局代理或改用默认浏览器打开）",
+        ? t("engines.openedBuiltinDsh")
+        : t("engines.openedBuiltinOther"),
       {
         variant: "info",
       },
@@ -432,7 +438,7 @@ export function EnginesScreen({
     if (!loginState.authUrl) return;
     try {
       await copyText(loginState.authUrl);
-      toast.show("已复制官方登录链接，可粘贴到任意浏览器打开", { variant: "success" });
+      toast.show(t("engines.copiedLoginLink"), { variant: "success" });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     }
@@ -440,12 +446,12 @@ export function EnginesScreen({
 
   const handleSubmitCode = useCallback(() => {
     if (!loginState.sessionId) {
-      toast.show("登录进程尚未就绪或已结束，请先点击「重新获取链接」", { variant: "warning" });
+      toast.show(t("engines.loginNotReady"), { variant: "warning" });
       return;
     }
     const trimmed = loginState.codeInput.trim();
     if (!trimmed) {
-      toast.show("请先粘贴网页上生成的授权码（Code）", { variant: "warning" });
+      toast.show(t("engines.pasteCodeFirst"), { variant: "warning" });
       return;
     }
     loginInputMutation.mutate({ sessionId: loginState.sessionId, text: trimmed });
@@ -468,10 +474,8 @@ export function EnginesScreen({
     <View style={styles.root}>
       <View style={styles.header}>
         <View style={styles.headerTextWrap}>
-          <Text style={styles.title}>CLI 引擎中心</Text>
-          <Text style={styles.subtitle}>
-            保留各厂商官方原版 CLI，隔离一键安装并绑定到 LMP，零命令行操作
-          </Text>
+          <Text style={styles.title}>{t("engines.headerTitle")}</Text>
+          <Text style={styles.subtitle}>{t("engines.headerSubtitle")}</Text>
         </View>
         <View style={styles.rowInline}>
           {updatableCount > 0 ? (
@@ -483,7 +487,9 @@ export function EnginesScreen({
             >
               <Icon name="ArrowUpCircle" size={14} color={theme.colors.accentForeground} />
               <Text style={styles.primaryBtnText}>
-                {updateAllMutation.isPending ? "批量更新中…" : `一键更新 (${updatableCount})`}
+                {updateAllMutation.isPending
+                  ? t("engines.updatingAll")
+                  : t("engines.updateAll", { count: updatableCount })}
               </Text>
             </Pressable>
           ) : null}
@@ -495,7 +501,7 @@ export function EnginesScreen({
           >
             <Icon name="Sparkles" size={14} color={theme.colors.accent} />
             <Text style={styles.secondaryBtnText}>
-              {checkUpdatesMutation.isPending ? "检查中…" : "检查更新"}
+              {checkUpdatesMutation.isPending ? t("engines.checking") : t("engines.checkUpdates")}
             </Text>
           </Pressable>
           <Pressable
@@ -504,7 +510,7 @@ export function EnginesScreen({
             onPress={() => openScreen({ screenId: "routes" })}
           >
             <Icon name="Route" size={14} color={theme.colors.foreground} />
-            <Text style={styles.secondaryBtnText}>管理 API 与模型路由</Text>
+            <Text style={styles.secondaryBtnText}>{t("engines.manageRoutes")}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -512,29 +518,28 @@ export function EnginesScreen({
             onPress={() => void refreshSnapshot(true)}
           >
             <Icon name="RefreshCw" size={14} color={theme.colors.foreground} />
-            <Text style={styles.secondaryBtnText}>刷新检测</Text>
+            <Text style={styles.secondaryBtnText}>{t("engines.refreshCheck")}</Text>
           </Pressable>
         </View>
       </View>
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         {snapshotQuery.isLoading ? (
-          <Text style={styles.mutedText}>正在检测本机已安装的 CLI 引擎…</Text>
+          <Text style={styles.mutedText}>{t("engines.detecting")}</Text>
         ) : snapshotQuery.isError ? (
           <Text style={styles.dangerText}>
-            加载失败：
-            {snapshotQuery.error instanceof Error ? snapshotQuery.error.message : "未知错误"}
+            {t("engines.loadFailed", {
+              error:
+                snapshotQuery.error instanceof Error
+                  ? snapshotQuery.error.message
+                  : t("engines.unknownError"),
+            })}
           </Text>
         ) : data ? (
           <View style={styles.sectionStack}>
             <View style={styles.infoBanner}>
               <Icon name="ShieldCheck" size={16} color={theme.colors.statusSuccess} />
-              <Text style={styles.infoBannerText}>
-                DeepSeek Harness (DSH) 已设为默认预装引擎，首次启动自动通过国内镜像预装并注册原生
-                ACP；所有托管 CLI
-                的安装与更新均支持实时进度条，并在空闲时自动静默升级。各引擎原生插件、Skills 与 MCP
-                均自动兼容继承。
-              </Text>
+              <Text style={styles.infoBannerText}>{t("engines.dshBanner")}</Text>
             </View>
 
             {data.engines.map((engine) => {
@@ -577,9 +582,9 @@ export function EnginesScreen({
             {installLogs.length > 0 ? (
               <View style={styles.card}>
                 <View style={styles.rowBetween}>
-                  <Text style={styles.cardTitle}>安装与绑定实时日志</Text>
+                  <Text style={styles.cardTitle}>{t("engines.installLogsTitle")}</Text>
                   <Pressable onPress={() => setInstallLogs([])}>
-                    <Text style={styles.linkText}>清空</Text>
+                    <Text style={styles.linkText}>{t("engines.clear")}</Text>
                   </Pressable>
                 </View>
                 <View style={styles.logBox}>
@@ -597,7 +602,7 @@ export function EnginesScreen({
 
       {/* In-App Official OAuth Login Modal (Zero external terminal popups) */}
       <Modal
-        title={`${loginState.engineName || "CLI"} 官方账号登录`}
+        title={t("engines.loginModalTitle", { name: loginState.engineName || "CLI" })}
         open={loginState.open}
         onOpenChange={handleLoginModalOpenChange}
       >
@@ -626,23 +631,23 @@ export function EnginesScreen({
               />
               <Text style={styles.infoBannerText}>
                 {loginState.phase === "completed"
-                  ? `✅ ${loginState.engineName} 官方账号已完成登录！登录凭证已自动同步并刷新模型列表，您现在可以关闭浏览器授权页，点下方「完成并关闭」即可直接开聊。`
+                  ? t("engines.loginCompletedBody", { name: loginState.engineName })
                   : loginState.phase === "failed"
-                    ? "登录流程未完成或异常退出。请检查网络代理后点击「重新获取链接」重试。"
+                    ? t("engines.loginFailedBody")
                     : loginState.authUrl
                       ? loginState.engineId === "dsh"
-                        ? "已启动 DeepSeek Harness 本地官方授权页！点击下方按钮在内置或系统浏览器中登录 DeepSeek 官方账号，完成后将自动同步凭证。"
+                        ? t("engines.loginDshBody")
                         : loginState.engineId === "codex"
-                          ? "已捕获 OpenAI 官方授权链接（系统浏览器可能已自动打开；如未打开，请点击下方按钮登录）。"
-                          : "已捕获官方 OAuth 授权链接！请点击下方按钮在浏览器中完成登录。"
-                      : `正在向 ${loginState.engineName} 请求官方授权链接，通常需要 1~3 秒…`}
+                          ? t("engines.loginOpenAiBody")
+                          : t("engines.loginGenericBody")
+                      : t("engines.loginStartingBody", { name: loginState.engineName })}
               </Text>
             </View>
 
             {/* Captured OAuth URL & Browser Action Buttons */}
             {loginState.authUrl ? (
               <View style={styles.urlBox}>
-                <Text style={styles.fieldLabel}>官方授权链接</Text>
+                <Text style={styles.fieldLabel}>{t("engines.authLinkLabel")}</Text>
                 <Text style={styles.urlText} selectable numberOfLines={3}>
                   {loginState.authUrl}
                 </Text>
@@ -653,7 +658,7 @@ export function EnginesScreen({
                     onPress={() => void handleOpenInSystemBrowser()}
                   >
                     <Icon name="ExternalLink" size={14} color={theme.colors.accentForeground} />
-                    <Text style={styles.primaryBtnText}>在系统浏览器打开登录</Text>
+                    <Text style={styles.primaryBtnText}>{t("engines.openInSystemBrowser")}</Text>
                   </Pressable>
 
                   {canUseBuiltinBrowser ? (
@@ -663,7 +668,7 @@ export function EnginesScreen({
                       onPress={handleOpenInBuiltinBrowser}
                     >
                       <Icon name="Globe" size={14} color={theme.colors.accent} />
-                      <Text style={styles.secondaryBtnText}>在内置浏览器打开</Text>
+                      <Text style={styles.secondaryBtnText}>{t("engines.openInBuiltinBrowser")}</Text>
                     </Pressable>
                   ) : null}
 
@@ -673,13 +678,13 @@ export function EnginesScreen({
                     onPress={() => void handleCopyAuthUrl()}
                   >
                     <Icon name="Copy" size={14} color={theme.colors.foreground} />
-                    <Text style={styles.secondaryBtnText}>复制链接</Text>
+                    <Text style={styles.secondaryBtnText}>{t("engines.copyLink")}</Text>
                   </Pressable>
                 </View>
                 <Text style={styles.mutedSmall}>
                   {loginState.engineId === "dsh"
-                    ? "提示：DeepSeek Harness 授权页运行在本机 127.0.0.1，国内直连无需代理；登录完成后关闭本弹窗或等待自动检测即可。"
-                    : "提示：国外厂商网站取决于当前网络环境，可能无法直连；如内置浏览器无法打开，请开启全局代理或改用「在系统浏览器打开登录」。"}
+                    ? t("engines.hintDsh")
+                    : t("engines.hintOther")}
                 </Text>
               </View>
             ) : null}
@@ -687,9 +692,7 @@ export function EnginesScreen({
             {/* Optional Authorization Code / Stdin Input */}
             {loginState.phase !== "completed" && loginState.engineId !== "dsh" ? (
               <View style={styles.formStack}>
-                <Text style={styles.fieldLabel}>
-                  授权码提交（可选：仅当网页授权后提示复制授权码或回调链接时使用）
-                </Text>
+                <Text style={styles.fieldLabel}>{t("engines.codeSubmitLabel")}</Text>
                 <View style={styles.codeInputRow}>
                   <View style={styles.codeInputFlex}>
                     <TextInput
@@ -698,7 +701,7 @@ export function EnginesScreen({
                       onChangeText={(codeInput) =>
                         setLoginState((prev) => ({ ...prev, codeInput }))
                       }
-                      placeholder="粘贴网页返回的授权码或完整回调链接…"
+                      placeholder={t("engines.codePlaceholder")}
                       placeholderTextColor={theme.colors.foregroundMuted}
                       autoCapitalize="none"
                       autoCorrect={false}
@@ -713,7 +716,7 @@ export function EnginesScreen({
                   >
                     <Icon name="Send" size={14} color={theme.colors.accentForeground} />
                     <Text style={styles.primaryBtnText}>
-                      {loginInputMutation.isPending ? "提交中…" : "提交授权码"}
+                      {loginInputMutation.isPending ? t("engines.submitting") : t("engines.submitCode")}
                     </Text>
                   </Pressable>
                 </View>
@@ -722,7 +725,7 @@ export function EnginesScreen({
 
             {/* Live Process Output */}
             <View style={styles.formStack}>
-              <Text style={styles.fieldLabel}>登录实时进度</Text>
+              <Text style={styles.fieldLabel}>{t("engines.liveProgressLabel")}</Text>
               <View style={styles.logBox}>
                 {loginState.logs.map((line, idx) => (
                   <Text key={`${idx}-${line.slice(0, 12)}`} style={styles.logLine} selectable>
@@ -746,7 +749,7 @@ export function EnginesScreen({
                   }}
                 >
                   <Icon name="RefreshCw" size={14} color={theme.colors.foreground} />
-                  <Text style={styles.secondaryBtnText}>重新获取链接</Text>
+                  <Text style={styles.secondaryBtnText}>{t("engines.refreshLink")}</Text>
                 </Pressable>
               ) : null}
               <Pressable
@@ -761,7 +764,7 @@ export function EnginesScreen({
                       : styles.secondaryBtnText
                   }
                 >
-                  {loginState.phase === "completed" ? "完成并关闭" : "取消 / 关闭"}
+                  {loginState.phase === "completed" ? t("engines.doneClose") : t("engines.cancelClose")}
                 </Text>
               </Pressable>
             </View>
@@ -772,15 +775,15 @@ export function EnginesScreen({
   );
 }
 
-const PROGRESS_STEPS: readonly { id: EngineInstallStage; label: string }[] = [
-  { id: "preparing", label: "准备" },
-  { id: "resolving", label: "解析" },
-  { id: "downloading", label: "下载" },
-  { id: "extracting", label: "解压" },
-  { id: "verifying", label: "校验" },
-  { id: "binding", label: "绑定" },
-  { id: "completed", label: "完成" },
-];
+const PROGRESS_STEPS = [
+  { id: "preparing", labelKey: "engines.stagePreparing" },
+  { id: "resolving", labelKey: "engines.stageResolving" },
+  { id: "downloading", labelKey: "engines.stageDownloading" },
+  { id: "extracting", labelKey: "engines.stageExtracting" },
+  { id: "verifying", labelKey: "engines.stageVerifying" },
+  { id: "binding", labelKey: "engines.stageBinding" },
+  { id: "completed", labelKey: "engines.stageCompleted" },
+] as const satisfies readonly { id: EngineInstallStage; labelKey: string }[];
 
 function formatElapsedSec(elapsedMs: number): string {
   const sec = Math.max(0, Math.floor(elapsedMs / 1000));
@@ -788,12 +791,6 @@ function formatElapsedSec(elapsedMs: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${m}m ${s}s`;
-}
-
-function getOperationBadgeLabel(operation: EngineInstallProgress["operation"]): string {
-  if (operation === "update") return "更新中";
-  if (operation === "preinstall") return "默认预装";
-  return "安装中";
 }
 
 function InstallProgressPanel({
@@ -807,8 +804,15 @@ function InstallProgressPanel({
   styles: ReturnType<typeof useHubStyles>;
   onDismiss: () => void;
 }) {
+  const { t } = useTranslation(hubMessages);
   const isCompleted = progress.stage === "completed";
   const isFailed = progress.stage === "failed";
+  const operationLabel =
+    progress.operation === "update"
+      ? t("engines.updating")
+      : progress.operation === "preinstall"
+        ? t("engines.defaultPreinstall")
+        : t("engines.installing");
   const fillColor = isCompleted
     ? theme.colors.statusSuccess
     : isFailed
@@ -827,7 +831,7 @@ function InstallProgressPanel({
             color={fillColor}
           />
           <Text style={styles.progressStageText} numberOfLines={1}>
-            [{getOperationBadgeLabel(progress.operation)}] {progress.stageLabel}
+            [{operationLabel}] {progress.stageLabel}
           </Text>
         </View>
         <View style={styles.rowInline}>
@@ -836,7 +840,7 @@ function InstallProgressPanel({
           </Text>
           {isCompleted || isFailed ? (
             <Pressable onPress={onDismiss}>
-              <Text style={styles.linkText}>收起</Text>
+              <Text style={styles.linkText}>{t("engines.collapse")}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -864,7 +868,7 @@ function InstallProgressPanel({
                   isCurrent || isCompleted ? styles.progressStepTextActive : styles.progressStepText
                 }
               >
-                {step.label}
+                {t(step.labelKey)}
               </Text>
             </View>
           );
@@ -878,27 +882,6 @@ function InstallProgressPanel({
       ) : null}
     </View>
   );
-}
-
-function getPrimaryActionLabel(
-  engine: EngineStatusView,
-  progress: EngineInstallProgress | null,
-): string {
-  if (
-    engine.installing ||
-    (progress && progress.stage !== "completed" && progress.stage !== "failed")
-  ) {
-    const pct = progress ? ` ${progress.percent}%` : "";
-    return `${progress?.operation === "update" ? "更新中" : progress?.operation === "preinstall" ? "预装中" : "安装中"}${pct}…`;
-  }
-  if (engine.installMethod === "manual") {
-    return engine.installed ? "重新检测并绑定" : "检测本机安装";
-  }
-  if (!engine.installed) return "一键国内镜像安装";
-  if (engine.updateAvailable && engine.latestVersion) {
-    return `立即更新至 v${engine.latestVersion}`;
-  }
-  return "更新 / 重新绑定";
 }
 
 function EngineCard({
@@ -928,6 +911,8 @@ function EngineCard({
   onOpenTui: () => void;
   onOpenDocs: () => void;
 }) {
+  const { t } = useTranslation(hubMessages);
+  const catalogMeta = ENGINE_TEXT_KEYS[engine.id];
   const isActivelyRunning =
     engine.installing ||
     Boolean(progress && progress.stage !== "completed" && progress.stage !== "failed");
@@ -936,11 +921,34 @@ function EngineCard({
     : engine.installed
       ? theme.colors.statusSuccess
       : theme.colors.foregroundMuted;
+  const primaryActionLabel = (() => {
+    if (
+      engine.installing ||
+      (progress && progress.stage !== "completed" && progress.stage !== "failed")
+    ) {
+      const pct = progress ? ` ${progress.percent}%` : "";
+      const label =
+        progress?.operation === "update"
+          ? t("engines.updating")
+          : progress?.operation === "preinstall"
+            ? t("engines.preinstalling")
+            : t("engines.installing");
+      return `${label}${pct}…`;
+    }
+    if (engine.installMethod === "manual") {
+      return engine.installed ? t("engines.detectingAction") : t("engines.detectLocalInstall");
+    }
+    if (!engine.installed) return t("engines.installFromMirror");
+    if (engine.updateAvailable && engine.latestVersion) {
+      return t("engines.updateTo", { version: engine.latestVersion });
+    }
+    return t("engines.updateRebind");
+  })();
   const statusLabel = isActivelyRunning
-    ? `${progress?.operation === "update" ? "更新中" : progress?.operation === "preinstall" ? "预装中" : "安装中"} ${progress?.percent ?? 0}%`
+    ? `${progress?.operation === "update" ? t("engines.updating") : progress?.operation === "preinstall" ? t("engines.preinstalling") : t("engines.installing")} ${progress?.percent ?? 0}%`
     : engine.installed
-      ? `${engine.installSource === "managed" ? "已托管安装" : "系统已安装"}${engine.version ? ` v${engine.version}` : ""}`
-      : "未安装";
+      ? `${engine.installSource === "managed" ? t("engines.managedInstalled") : t("engines.systemInstalled")}${engine.version ? ` v${engine.version}` : ""}`
+      : t("engines.notInstalled");
 
   return (
     <View style={styles.card}>
@@ -950,7 +958,7 @@ function EngineCard({
             <Text style={styles.cardTitle}>{engine.name}</Text>
             {engine.defaultPreinstall ? (
               <View style={styles.primaryBadge}>
-                <Text style={styles.primaryBadgeText}>默认预装</Text>
+                <Text style={styles.primaryBadgeText}>{t("engines.defaultPreinstall")}</Text>
               </View>
             ) : null}
             <View style={[styles.statusBadge, { borderColor: statusColor }]}>
@@ -958,50 +966,58 @@ function EngineCard({
             </View>
             <View style={styles.protoBadge}>
               <Text style={styles.protoBadgeText}>
-                {engine.supportsGatewayEnv ? "支持任意 cc-switch 模型" : "官方订阅直连"}
+                {engine.supportsGatewayEnv ? t("engines.protoAnyModel") : t("engines.protoOfficial")}
               </Text>
             </View>
             {engine.updateAvailable && engine.latestVersion ? (
               <View style={styles.warningBadge}>
-                <Text style={styles.warningBadgeText}>可更新至 v{engine.latestVersion}</Text>
+                <Text style={styles.warningBadgeText}>
+                  {t("engines.updateAvailable", { version: engine.latestVersion })}
+                </Text>
               </View>
             ) : null}
             {engine.paseoStatus === "available" ? (
               <View style={styles.primaryBadge}>
-                <Text style={styles.primaryBadgeText}>LMP 就绪</Text>
+                <Text style={styles.primaryBadgeText}>{t("engines.lmpReady")}</Text>
               </View>
             ) : null}
             {engine.installed && engine.authStatus === "logged_in" ? (
               <View style={[styles.statusBadge, { borderColor: theme.colors.statusSuccess }]}>
                 <Text style={[styles.statusBadgeText, { color: theme.colors.statusSuccess }]}>
-                  官方已登录
+                  {t("engines.officialLoggedIn")}
                 </Text>
               </View>
             ) : null}
             {engine.installed && engine.authStatus === "logged_out" ? (
               <View style={styles.warningBadge}>
-                <Text style={styles.warningBadgeText}>未登录官方账号</Text>
+                <Text style={styles.warningBadgeText}>{t("engines.officialLoggedOut")}</Text>
               </View>
             ) : null}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${engine.name} 官方说明`}
+              accessibilityLabel={t("engines.docsAria", { name: engine.name })}
               style={styles.docLink}
               onPress={onOpenDocs}
             >
               <Icon name="BookOpen" size={13} color={theme.colors.foregroundMuted} />
-              <Text style={styles.docLinkText}>官方说明</Text>
+              <Text style={styles.docLinkText}>{t("engines.docs")}</Text>
             </Pressable>
           </View>
-          <Text style={styles.mutedSmall}>{engine.tagline}</Text>
+          <Text style={styles.mutedSmall}>
+            {catalogMeta ? t(catalogMeta.tagline as never) : engine.tagline}
+          </Text>
           {engine.authSummary ? (
-            <Text style={styles.mutedSmall}>官方登录状态：{engine.authSummary}</Text>
+            <Text style={styles.mutedSmall}>
+              {t("engines.authStatus", { summary: engine.authSummary })}
+            </Text>
           ) : (
-            <Text style={styles.mutedSmall}>{engine.authHint}</Text>
+            <Text style={styles.mutedSmall}>
+              {catalogMeta ? t(catalogMeta.authHint as never) : engine.authHint}
+            </Text>
           )}
           {engine.binaryPath ? (
             <Text style={styles.codeText} numberOfLines={1}>
-              路径: {engine.binaryPath}
+              {t("engines.pathLabel", { path: engine.binaryPath })}
             </Text>
           ) : null}
         </View>
@@ -1024,7 +1040,7 @@ function EngineCard({
           onPress={onInstall}
         >
           <Icon name="Download" size={14} color={theme.colors.accentForeground} />
-          <Text style={styles.primaryBtnText}>{getPrimaryActionLabel(engine, progress)}</Text>
+          <Text style={styles.primaryBtnText}>{primaryActionLabel}</Text>
         </Pressable>
 
         {engine.installed ? (
@@ -1035,7 +1051,7 @@ function EngineCard({
             onPress={onLogin}
           >
             <Icon name="LogIn" size={14} color={theme.colors.accent} />
-            <Text style={styles.secondaryBtnText}>登录官方账号</Text>
+            <Text style={styles.secondaryBtnText}>{t("engines.loginOfficial")}</Text>
           </Pressable>
         ) : null}
 
@@ -1047,7 +1063,7 @@ function EngineCard({
             onPress={onOpenTui}
           >
             <Icon name="PanelRight" size={14} color={theme.colors.foreground} />
-            <Text style={styles.secondaryBtnText}>高级交互 (TUI)</Text>
+            <Text style={styles.secondaryBtnText}>{t("engines.tuiButton")}</Text>
           </Pressable>
         ) : null}
 
@@ -1059,7 +1075,7 @@ function EngineCard({
             onPress={onToggleEnable}
           >
             <Text style={styles.secondaryBtnText}>
-              {engine.paseoEnabled ? "停用" : "在 LMP 中启用"}
+              {engine.paseoEnabled ? t("engines.disable") : t("engines.enableInLmp")}
             </Text>
           </Pressable>
         ) : null}

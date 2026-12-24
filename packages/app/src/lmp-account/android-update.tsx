@@ -14,7 +14,9 @@ import {
   Text,
   View,
 } from "react-native";
+import { useTranslation } from "react-i18next";
 import { PressHighlight } from "@/components/ui/press-highlight";
+import { i18n } from "@/i18n/i18next";
 import { sha256Hex } from "./storage";
 
 const UPDATE_SETTINGS_KEY = "lmp.android.update.settings.v1";
@@ -98,6 +100,7 @@ async function fetchUpdateFeed(email: string, signal: AbortSignal): Promise<Upda
 }
 
 export function useAndroidUpdate(email?: string): AndroidUpdateState {
+  useTranslation();
   const supported =
     Platform.OS === "android" && typeof NativeModules.LmpUpdater?.install === "function";
   const enabled = supported;
@@ -215,7 +218,11 @@ export function useAndroidUpdate(email?: string): AndroidUpdateState {
         const parsed = parseUpdateRelease(raw);
         if (!parsed) throw new Error();
         if (!isNewerVersion(parsed.version)) {
-          if (manual) Alert.alert("已是最新版本", "当前版本 " + CURRENT_APP_VERSION);
+          if (manual)
+            Alert.alert(
+              i18n.t("lmpAccount.update.latestTitle"),
+              i18n.t("lmpAccount.update.latestBody", { version: CURRENT_APP_VERSION }),
+            );
           return;
         }
         setRelease({
@@ -231,7 +238,10 @@ export function useAndroidUpdate(email?: string): AndroidUpdateState {
         setVisible(true);
       } catch {
         if (manual && generation === generationRef.current) {
-          Alert.alert("暂时无法获取更新信息", "请稍后重试");
+          Alert.alert(
+            i18n.t("lmpAccount.update.fetchFailedTitle"),
+            i18n.t("lmpAccount.update.fetchFailedBody"),
+          );
         }
       } finally {
         clearTimeout(timer);
@@ -279,8 +289,8 @@ export function useAndroidUpdate(email?: string): AndroidUpdateState {
       setPhase("error");
       setError(
         code === "metered"
-          ? "已开启“仅 Wi-Fi 下载”，当前为移动网络。请连接 Wi-Fi 后重试，或在更新设置里关闭该选项。"
-          : "更新未完成，请检查网络、存储空间及安装包签名后重试。",
+          ? i18n.t("lmpAccount.update.wifiOnlyBody")
+          : i18n.t("lmpAccount.update.failedBody"),
       );
     }
   }, [enabled, release, wifiOnly]);
@@ -371,6 +381,7 @@ export const AndroidUpdateSheet = React.memo(function AndroidUpdateSheet({
 }: {
   update: AndroidUpdateState;
 }) {
+  useTranslation();
   const { release, visible, phase, progress, error, autoCheck, wifiOnly } = update;
   if (!release) return null;
   const downloading = phase === "downloading";
@@ -387,11 +398,16 @@ export const AndroidUpdateSheet = React.memo(function AndroidUpdateSheet({
     >
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
-          <Text style={styles.kicker}>软件更新</Text>
-          <Text style={styles.title}>发现新版本 LMP {release.version}</Text>
+          <Text style={styles.kicker}>{i18n.t("lmpAccount.update.kicker")}</Text>
+          <Text style={styles.title}>
+            {i18n.t("lmpAccount.update.title", { version: release.version })}
+          </Text>
           <Text style={styles.meta}>
-            当前 {update.currentVersion} → 最新 {release.version}
-            {release.required ? " · 需要更新" : ""}
+            {i18n.t("lmpAccount.update.summary", {
+              current: update.currentVersion,
+              latest: release.version,
+            })}
+            {release.required ? i18n.t("lmpAccount.update.required") : ""}
           </Text>
           {release.notes ? (
             <ScrollView style={styles.notes} contentContainerStyle={styles.notesContent}>
@@ -400,32 +416,28 @@ export const AndroidUpdateSheet = React.memo(function AndroidUpdateSheet({
           ) : null}
           {downloading ? (
             <View style={styles.progressBlock}>
-              <Text style={styles.progressLabel}>正在下载更新 {progress ?? 0}%</Text>
+              <Text style={styles.progressLabel}>
+                {i18n.t("lmpAccount.update.downloading", { percent: progress ?? 0 })}
+              </Text>
               <View style={styles.progressTrack}>
                 <View style={[styles.progressFill, { width: `${percent}%` }]} />
               </View>
-              <Text style={styles.hint}>
-                下载完成后会自动打开系统安装器；如果切到了其他应用，会通过通知提醒你点击安装。请勿强行关闭
-                LMP。
-              </Text>
+              <Text style={styles.hint}>{i18n.t("lmpAccount.update.downloadHint")}</Text>
             </View>
           ) : null}
           {ready ? (
-            <Text style={styles.success}>
-              安装包已校验完成。请按系统提示安装；若安装器没有自动打开，请点击通知栏的「LMP
-              更新下载完成」。
-            </Text>
+            <Text style={styles.success}>{i18n.t("lmpAccount.update.installHint")}</Text>
           ) : null}
           {failed ? <Text style={styles.error}>{error}</Text> : null}
           {!downloading && !ready ? (
             <View style={styles.settings}>
               <UpdateSettingRow
-                label="自动检查更新"
+                label={i18n.t("lmpAccount.update.autoCheck")}
                 value={autoCheck}
                 onValueChange={update.setAutoCheck}
               />
               <UpdateSettingRow
-                label="仅 Wi-Fi 下载"
+                label={i18n.t("lmpAccount.update.wifiOnly")}
                 value={wifiOnly}
                 onValueChange={update.setWifiOnly}
               />
@@ -435,17 +447,21 @@ export const AndroidUpdateSheet = React.memo(function AndroidUpdateSheet({
             <View style={styles.actions}>
               {ready ? (
                 <PressHighlight style={styles.buttonPrimary} onPress={update.dismiss}>
-                  <Text style={styles.primaryText}>知道了</Text>
+                  <Text style={styles.primaryText}>{i18n.t("lmpAccount.update.gotIt")}</Text>
                 </PressHighlight>
               ) : (
                 <>
                   {release.required ? null : (
                     <PressHighlight style={styles.buttonSecondary} onPress={update.dismiss}>
-                      <Text style={styles.secondaryText}>稍后</Text>
+                      <Text style={styles.secondaryText}>{i18n.t("lmpAccount.update.later")}</Text>
                     </PressHighlight>
                   )}
                   <PressHighlight style={styles.buttonPrimary} onPress={update.install}>
-                    <Text style={styles.primaryText}>{failed ? "重试更新" : "立即更新"}</Text>
+                    <Text style={styles.primaryText}>
+                      {failed
+                        ? i18n.t("lmpAccount.update.retry")
+                        : i18n.t("lmpAccount.update.updateNow")}
+                    </Text>
                   </PressHighlight>
                 </>
               )}

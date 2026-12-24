@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { useTranslation } from "@getpaseo/plugin/client";
 import type {
   PluginAgentCommandContext,
   PluginClientContext,
@@ -10,6 +11,7 @@ import { ENGINE_CATALOG, openTuiRpc, type EngineId } from "./shared/contracts.js
 import { EnginesScreen } from "./client/engines-screen.js";
 import { RoutesScreen } from "./client/routes-screen.js";
 import { HubSettingsScreen } from "./client/settings-screen.js";
+import { hubMessages } from "./client/messages.js";
 
 function resolveEngineId(raw: string | null | undefined): EngineId | null {
   const clean = raw?.trim().toLowerCase();
@@ -18,34 +20,30 @@ function resolveEngineId(raw: string | null | undefined): EngineId | null {
   return matched ? matched.id : null;
 }
 
-const INTERCEPTED_TUI_COMMANDS: readonly {
-  readonly name: string;
-  readonly description: string;
-  readonly argumentHint: string;
-}[] = [
+const INTERCEPTED_TUI_COMMANDS = [
   {
     name: "permissions",
-    description: "在应用内高级交互面板打开当前 CLI 的权限策略菜单",
+    description: hubMessages.message("manifest.tuiCmdPermissions"),
     argumentHint: "",
   },
   {
     name: "hooks",
-    description: "在应用内高级交互面板打开当前 CLI 的钩子（Hooks）管理菜单",
+    description: hubMessages.message("manifest.tuiCmdHooks"),
     argumentHint: "",
   },
   {
     name: "plugin",
-    description: "在应用内高级交互面板打开当前 CLI 的原生插件管理菜单",
+    description: hubMessages.message("manifest.tuiCmdPlugin"),
     argumentHint: "",
   },
   {
     name: "doctor",
-    description: "在应用内高级交互面板运行当前 CLI 的环境诊断检查",
+    description: hubMessages.message("manifest.tuiCmdDoctor"),
     argumentHint: "",
   },
   {
     name: "agents",
-    description: "在应用内高级交互面板打开当前 CLI 的子代理管理菜单",
+    description: hubMessages.message("manifest.tuiCmdAgents"),
     argumentHint: "",
   },
 ];
@@ -81,10 +79,11 @@ async function launchWrappedTui(
 
 function EnginesSidebarItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
   const open = useCallback(() => openScreen({ screenId: "engines" }), [openScreen]);
+  const { t } = useTranslation(hubMessages);
   return (
     <SidebarRow
       icon="Cpu"
-      label="CLI 引擎"
+      label={t("manifest.sidebarEngines")}
       active={currentScreen?.screenId === "engines"}
       onPress={open}
     />
@@ -93,10 +92,11 @@ function EnginesSidebarItem({ currentScreen, openScreen }: PluginSidebarItemProp
 
 function RoutesSidebarItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
   const open = useCallback(() => openScreen({ screenId: "routes" }), [openScreen]);
+  const { t } = useTranslation(hubMessages);
   return (
     <SidebarRow
       icon="Route"
-      label="API 路由"
+      label={t("manifest.sidebarRoutes")}
       active={currentScreen?.screenId === "routes"}
       onPress={open}
     />
@@ -120,32 +120,32 @@ export default function contribute(client: PluginClientContext) {
   // 1. Two dedicated standalone screens: CLI Engine Center + API & Model Router
   const stopEnginesScreen = client.addScreen({
     id: "engines",
-    title: "CLI 引擎中心",
+    title: hubMessages.message("manifest.screenEngines"),
     Component: BoundEnginesScreen,
   });
   const stopRoutesScreen = client.addScreen({
     id: "routes",
-    title: "API 与模型路由",
+    title: hubMessages.message("manifest.screenRoutes"),
     Component: RoutesScreen,
   });
 
   // 2. Two independent sidebar entries (CLI 引擎 / API 路由; 设备连接 is owned natively by LMP app shell)
   const stopEnginesSidebar = client.addSidebarHeaderItem({
     id: "engines",
-    title: "CLI 引擎",
+    title: hubMessages.message("manifest.sidebarEngines"),
     Component: EnginesSidebarItem,
   });
   const stopRoutesSidebar = client.addSidebarHeaderItem({
     id: "routes",
-    title: "API 路由",
+    title: hubMessages.message("manifest.sidebarRoutes"),
     Component: RoutesSidebarItem,
   });
 
   // 3. Intercept `/login` directly inside Paseo chat and open the In-App OAuth Login Modal
   const stopLoginSlash = client.addSlashCommand({
     name: "login",
-    description: "打开应用内官方账号登录弹窗（获取浏览器授权链接与授权码提交）",
-    argumentHint: "[claude|codex|opencode|qwen|gemini|agy]",
+    description: hubMessages.message("manifest.loginDescription"),
+    argumentHint: hubMessages.message("manifest.loginHint"),
     context: "agent",
     onSubmit({ agent, args, openScreen }) {
       const targetEngine = resolveEngineId(args) ?? resolveEngineId(agent.provider);
@@ -161,8 +161,8 @@ export default function contribute(client: PluginClientContext) {
   // 4. Unified `/tui` & common TUI-only slash commands -> launch shell-free in-app PTY panel beside chat
   const stopTuiSlash = client.addSlashCommand({
     name: "tui",
-    description: "在应用内打开当前引擎的原版高级交互面板（承接 TUI 菜单，退出即回收）",
-    argumentHint: "[可选命令或引擎，如 /permissions /doctor claude]",
+    description: hubMessages.message("manifest.tuiDescription"),
+    argumentHint: hubMessages.message("manifest.tuiHint"),
     context: "agent",
     async onSubmit(ctx) {
       const trimmed = ctx.args.trim();
@@ -192,14 +192,14 @@ export default function contribute(client: PluginClientContext) {
   // 5. Settings screen + Command Center shortcuts
   const stopSettings = client.addSettingsScreen({
     id: "settings",
-    title: "引擎与模型中枢",
+    title: hubMessages.message("manifest.settingsTitle"),
     icon: "SlidersHorizontal",
     Component: HubSettingsScreen,
   });
 
   const stopCmdEngines = client.addCommandCenterItem({
     id: "open-engines",
-    title: "打开 CLI 引擎中心",
+    title: hubMessages.message("manifest.commandEngines"),
     icon: "Cpu",
     context: "global",
     onSelect({ openScreen }) {
@@ -209,7 +209,7 @@ export default function contribute(client: PluginClientContext) {
 
   const stopCmdRoutes = client.addCommandCenterItem({
     id: "open-routes",
-    title: "打开 API 与模型路由 (cc-switch)",
+    title: hubMessages.message("manifest.commandRoutes"),
     icon: "Route",
     context: "global",
     onSelect({ openScreen }) {
@@ -219,7 +219,7 @@ export default function contribute(client: PluginClientContext) {
 
   const stopCmdAgentTui = client.addCommandCenterItem({
     id: "open-agent-tui",
-    title: "打开当前引擎高级交互模式 (TUI)",
+    title: hubMessages.message("manifest.commandTui"),
     icon: "PanelRight",
     context: "agent",
     async onSelect(ctx) {

@@ -1,4 +1,5 @@
 import { ENGINE_CATALOG, type EngineId } from "../shared/contracts.js";
+import { serverText } from "./i18n.js";
 
 export type ErrorAdviceCode =
   | "auth_missing_official"
@@ -50,7 +51,7 @@ function resolveEngineDisplayName(provider: string | null | undefined): string {
   const clean = provider?.trim().toLowerCase() ?? "";
   const match = ENGINE_CATALOG.find((e) => e.id === clean);
   if (match) return match.name;
-  return provider?.trim() || "当前 CLI 引擎";
+  return provider?.trim() || serverText("errorAdvisor.currentEngine");
 }
 
 function supportsGateway(provider: string | null | undefined): boolean {
@@ -79,7 +80,7 @@ export function classifyFriendlyError(
     canUseGateway && ctx.fallbackRoute
       ? {
           id: "switch_route_retry",
-          label: `一键改用「${ctx.fallbackRoute.name}」并重试`,
+          label: serverText("errorAdvisor.switchFallback", { name: ctx.fallbackRoute.name }),
           primary: true,
           routeTarget: `route:${ctx.fallbackRoute.id}::${ctx.fallbackRoute.model}`,
         }
@@ -102,19 +103,22 @@ export function classifyFriendlyError(
       if (fallbackAction) actions.push(fallbackAction);
       actions.push({
         id: "open_login",
-        label: `去登录 ${engineName} 官方账号`,
+        label: serverText("errorAdvisor.openLogin", { name: engineName }),
         primary: !fallbackAction,
         engineId,
       });
-      actions.push({ id: "open_routes", label: "管理 API 路由" });
+      actions.push({ id: "open_routes", label: serverText("errorAdvisor.openRoutes") });
 
       return {
         code: "auth_missing_official",
-        title: `${engineName} 官方账号未登录或认证已失效`,
+        title: serverText("errorAdvisor.authMissing.title", { engine: engineName }),
         message: fallbackAction
-          ? `当前对话正在直连官方接口，但本机尚未登录 ${engineName} 官方账号。你可以直接一键改用已配置好的「${ctx.fallbackRoute!.name}」继续当前对话，或前往登录官方账号。`
-          : `当前对话正在直连官方接口，但本机尚未登录 ${engineName} 官方账号。请先完成官方登录，或在「API 路由」添加 DeepSeek / 智谱 / Kimi 等国内模型。`,
-        hint: "提示：若你想用国内 API 而不买海外官方订阅，直接点击一键切换即可自动接管当前对话。",
+          ? serverText("errorAdvisor.authMissing.messageFallback", {
+              engine: engineName,
+              route: ctx.fallbackRoute!.name,
+            })
+          : serverText("errorAdvisor.authMissing.message", { engine: engineName }),
+        hint: serverText("errorAdvisor.authMissing.hint"),
         rawDetail: cleanRaw,
         actions,
       };
@@ -122,14 +126,13 @@ export function classifyFriendlyError(
 
     return {
       code: "auth_invalid_api_key",
-      title: "第三方 API 密钥无效或已失效 (401)",
-      message:
-        "当前线路的 API Key 被上游拒绝，请检查是否填写完整、余额是否充足，或切换至其他可用线路。",
-      hint: "可在「API 路由」点击「测速」快速验证 Key 与接口地址是否正确。",
+      title: serverText("errorAdvisor.invalidKey.title"),
+      message: serverText("errorAdvisor.invalidKey.message"),
+      hint: serverText("errorAdvisor.invalidKey.hint"),
       rawDetail: cleanRaw,
       actions: [
-        { id: "open_routes", label: "检查 API 密钥", primary: true },
-        { id: "open_model_picker", label: "切换其他模型" },
+        { id: "open_routes", label: serverText("errorAdvisor.invalidKey.checkLabel"), primary: true },
+        { id: "open_model_picker", label: serverText("errorAdvisor.invalidKey.switchModel") },
       ],
     };
   }
@@ -147,14 +150,21 @@ export function classifyFriendlyError(
   ) {
     const actions: ErrorRecoveryAction[] = [];
     if (fallbackAction && !isGatewayTarget) actions.push(fallbackAction);
-    actions.push({ id: "open_model_picker", label: "热切其他模型", primary: actions.length === 0 });
-    actions.push({ id: "open_routes", label: "检查额度 / 备用线路" });
+    actions.push({
+      id: "open_model_picker",
+      label: serverText("errorAdvisor.rateLimit.switchHot"),
+      primary: actions.length === 0,
+    });
+    actions.push({
+      id: "open_routes",
+      label: serverText("errorAdvisor.rateLimit.checkQuota"),
+    });
 
     return {
       code: "rate_limit_or_quota",
-      title: "上游接口触发限流或额度不足 (429)",
-      message: "当前账号或 API 线路请求频率过高或余额已用尽，建议临时切换至其他模型线路继续对话。",
-      hint: "在「API 路由」配置多条同协议线路后，本地网关会在遇到 429 时自动故障转移。",
+      title: serverText("errorAdvisor.rateLimit.title"),
+      message: serverText("errorAdvisor.rateLimit.message"),
+      hint: serverText("errorAdvisor.rateLimit.hint"),
       rawDetail: cleanRaw,
       actions,
     };
@@ -177,14 +187,14 @@ export function classifyFriendlyError(
     if (fallbackAction) actions.push(fallbackAction);
     actions.push({
       id: "open_routes",
-      label: "切换到国内直连 API",
+      label: serverText("errorAdvisor.network.switchDomestic"),
       primary: !fallbackAction,
     });
     return {
       code: "network_unreachable",
-      title: "无法连接到上游模型服务器",
-      message: "可能是海外厂商接口受当前网络环境限制无法直连，或本地代理端口未开启。",
-      hint: "建议优先改用国内厂商 API（如 DeepSeek / 智谱 / Kimi），或在桌面端设置中检查海外引擎 HTTP 代理。",
+      title: serverText("errorAdvisor.network.title"),
+      message: serverText("errorAdvisor.network.message"),
+      hint: serverText("errorAdvisor.network.hint"),
       rawDetail: cleanRaw,
       actions,
     };
@@ -200,14 +210,13 @@ export function classifyFriendlyError(
   ) {
     return {
       code: "model_not_found",
-      title: "所选模型不存在或当前线路不支持",
-      message:
-        "上游接口未能识别当前模型名称，建议切换为该线路支持的模型，或在 API 路由中开启模型映射。",
-      hint: "点击顶部模型胶囊可立刻切换到其他可用模型。",
+      title: serverText("errorAdvisor.modelNotFound.title"),
+      message: serverText("errorAdvisor.modelNotFound.message"),
+      hint: serverText("errorAdvisor.modelNotFound.hint"),
       rawDetail: cleanRaw,
       actions: [
-        { id: "open_model_picker", label: "切换可用模型", primary: true },
-        { id: "open_routes", label: "配置模型映射" },
+        { id: "open_model_picker", label: serverText("errorAdvisor.modelNotFound.switchAvailable"), primary: true },
+        { id: "open_routes", label: serverText("errorAdvisor.modelNotFound.configureMapping") },
       ],
     };
   }
@@ -215,15 +224,18 @@ export function classifyFriendlyError(
   // 5. Generic fallback
   const actions: ErrorRecoveryAction[] = [];
   if (fallbackAction) actions.push(fallbackAction);
-  actions.push({ id: "open_model_picker", label: "切换模型重试", primary: !fallbackAction });
-  actions.push({ id: "open_routes", label: "查看 API 路由" });
+  actions.push({
+    id: "open_model_picker",
+    label: serverText("errorAdvisor.unknown.switchRetry"),
+    primary: !fallbackAction,
+  });
+  actions.push({ id: "open_routes", label: serverText("errorAdvisor.unknown.openRoutes") });
 
   return {
     code: "unknown_system_error",
-    title: `${engineName} 执行遇到异常`,
-    message:
-      "上游模型服务返回了异常状态，你可以尝试切换其他模型线路重试，或展开下方技术详情查看原因。",
-    hint: "如果持续报错，建议在「API 路由」测速检查线路连通性。",
+    title: serverText("errorAdvisor.unknown.title", { engine: engineName }),
+    message: serverText("errorAdvisor.unknown.message"),
+    hint: serverText("errorAdvisor.unknown.hint"),
     rawDetail: cleanRaw,
     actions,
   };

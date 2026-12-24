@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { i18n } from "@/i18n/i18next";
 
 export interface Computer {
   id: string;
@@ -81,33 +82,37 @@ function resolveClientPlatform(): "android" | "web" {
 }
 
 function resolveDefaultLoginLabel(): string {
-  return Platform.OS === "android" ? "LMP 安卓手机" : "LMP 网页端";
+  return Platform.OS === "android"
+    ? i18n.t("lmpAccount.api.deviceAndroid")
+    : i18n.t("lmpAccount.api.deviceWeb");
 }
 
 function resolveDefaultBindLabel(): string {
-  return Platform.OS === "android" ? "我的安卓手机" : "LMP 网页浏览器";
+  return Platform.OS === "android"
+    ? i18n.t("lmpAccount.api.myPhone")
+    : i18n.t("lmpAccount.api.myBrowser");
 }
 
-const messages: Record<string, string> = {
-  update_required: "请先在设备管理中检查版本更新，再使用远程控制。",
-  invalid_email: "请填写有效的邮箱地址。",
-  invalid_code: "验证码不匹配，请使用最新邮件中的验证码。",
-  code_exhausted: "已达到尝试次数上限，请重新获取验证码。",
-  code_unavailable: "验证码已失效，请核对邮箱并重新获取。",
-  code_pending: "验证码正在发送，请稍候。",
-  cooldown: "请在上次发送 60 秒后重试。",
-  quota: "今天的发信额度已用完，请明天再试。",
-  mail_failed: "验证码发送失败，请稍后重试。",
-  disabled: "账号已停用，请联系管理员。",
-  invite_required: "当前为内测阶段，请先使用邀请码激活该邮箱后再登录。",
-  unbind_code: "解绑验证码有误或过期，请核对邮件。",
-  binding_required: "设备授权已失效，请重新绑定。",
-  binding_limit: "该账号已绑定其他手机或网页端，请先在设备列表中解绑原设备。",
-  host_missing: "电脑已关闭共享，请刷新列表。",
-  host_offline: "电脑已离线，请稍后重试。",
-  already_bound: "当前登录已绑定，请刷新列表。",
-  disconnected: "设备已断开，请重新连接。",
-  not_found: "设备记录已更新，请刷新列表。",
+const messages: Record<string, () => string> = {
+  update_required: () => i18n.t("lmpAccount.api.err.update_required"),
+  invalid_email: () => i18n.t("lmpAccount.api.err.invalid_email"),
+  invalid_code: () => i18n.t("lmpAccount.api.err.invalid_code"),
+  code_exhausted: () => i18n.t("lmpAccount.api.err.code_exhausted"),
+  code_unavailable: () => i18n.t("lmpAccount.api.err.code_unavailable"),
+  code_pending: () => i18n.t("lmpAccount.api.err.code_pending"),
+  cooldown: () => i18n.t("lmpAccount.api.err.cooldown"),
+  quota: () => i18n.t("lmpAccount.api.err.quota"),
+  mail_failed: () => i18n.t("lmpAccount.api.err.mail_failed"),
+  disabled: () => i18n.t("lmpAccount.api.err.disabled"),
+  invite_required: () => i18n.t("lmpAccount.api.err.invite_required"),
+  unbind_code: () => i18n.t("lmpAccount.api.err.unbind_code"),
+  binding_required: () => i18n.t("lmpAccount.api.err.binding_required"),
+  binding_limit: () => i18n.t("lmpAccount.api.err.binding_limit"),
+  host_missing: () => i18n.t("lmpAccount.api.err.host_missing"),
+  host_offline: () => i18n.t("lmpAccount.api.err.host_offline"),
+  already_bound: () => i18n.t("lmpAccount.api.err.already_bound"),
+  disconnected: () => i18n.t("lmpAccount.api.err.disconnected"),
+  not_found: () => i18n.t("lmpAccount.api.err.not_found"),
 };
 
 export function createAccountApi(request: typeof fetch = fetch) {
@@ -133,14 +138,21 @@ export function createAccountApi(request: typeof fetch = fetch) {
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        const fallback = res.status === 429 ? "请求频繁，请稍后重试。" : "请求失败，请稍后重试。";
-        const message = token && res.status === 401 ? "登录已失效，请重新登录。" : fallback;
-        throw new AccountError(res.status, (data?.error && messages[data.error]) || message);
+        const fallback =
+          res.status === 429
+            ? i18n.t("lmpAccount.api.rateLimited")
+            : i18n.t("lmpAccount.api.requestFailed");
+        const message =
+          token && res.status === 401 ? i18n.t("lmpAccount.api.sessionInvalid") : fallback;
+        throw new AccountError(
+          res.status,
+          (data?.error && messages[data.error]?.()) || message,
+        );
       }
       return data as T;
     } catch (error) {
       if (error instanceof AccountError) throw error;
-      throw new AccountError(0, "无法连接账号服务，请检查网络后重试。");
+      throw new AccountError(0, i18n.t("lmpAccount.api.networkFailed"));
     } finally {
       clearTimeout(timer);
     }
@@ -163,7 +175,7 @@ export function createAccountApi(request: typeof fetch = fetch) {
         label: resolveDefaultLoginLabel(),
       });
       if (!result.token || !result.user?.id || !(result.expiresAt > Date.now())) {
-        throw new AccountError(0, "登录结果无效，请重新登录。");
+        throw new AccountError(0, i18n.t("lmpAccount.api.invalidLoginResult"));
       }
       return {
         token: result.token,

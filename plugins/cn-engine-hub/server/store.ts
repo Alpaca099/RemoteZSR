@@ -1,3 +1,4 @@
+import { serverText } from "./i18n.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -107,7 +108,10 @@ function inferSourceCategory(name: string, baseUrl: string): RouteSourceCategory
 
 function hydrateRoute(raw: Partial<StoredModelRoute>, index: number): StoredModelRoute {
   const model = typeof raw.model === "string" && raw.model.trim() ? raw.model.trim() : "default";
-  const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : "未命名线路";
+  const name =
+    typeof raw.name === "string" && raw.name.trim()
+      ? raw.name.trim()
+      : serverText("st.unnamedRoute");
   const baseUrl = typeof raw.baseUrl === "string" ? raw.baseUrl.trim().replace(/\/+$/, "") : "";
   const tier = raw.tierMapping;
   return {

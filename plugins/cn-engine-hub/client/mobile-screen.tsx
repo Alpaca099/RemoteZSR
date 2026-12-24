@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useRpc, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { useRpc, useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -9,10 +9,11 @@ import {
   refreshPairCodeRpc,
   revokePairCodeRpc,
   rotateMobileTokenRpc,
-  type MobileRelayMode,
   type PairCodeStatus,
 } from "../shared/contracts.js";
 import { useHubStyles } from "./styles.js";
+import { hubMessages } from "./messages.js";
+import { useHubLocale } from "./use-hub-locale.js";
 
 const QR_STYLES = StyleSheet.create({
   digitRow: {
@@ -108,14 +109,8 @@ const QR_STYLES = StyleSheet.create({
   },
 });
 
-function formatRelayModeLabel(mode: MobileRelayMode): string {
-  if (mode === "public_reverse_proxy") return "公网反向代理";
-  if (mode === "outbound_wss_tunnel") return "自建出站中继";
-  return "局域网直连";
-}
-
-function formatRemainingTime(expiresAt: number, now: number): string {
-  if (!expiresAt || expiresAt <= now) return "已过期";
+function formatRemainingTime(expiresAt: number, now: number, expiredLabel: string): string {
+  if (!expiresAt || expiresAt <= now) return expiredLabel;
   const sec = Math.max(0, Math.floor((expiresAt - now) / 1000));
   const m = String(Math.floor(sec / 60)).padStart(2, "0");
   const s = String(sec % 60).padStart(2, "0");
@@ -165,6 +160,7 @@ function PairCodeDigits({ code, theme }: { code: string; theme: PluginScreenProp
 }
 
 function QrMatrixView({ qrSize, qrRows }: { qrSize: number; qrRows: string[] }) {
+  const { t } = useTranslation(hubMessages);
   const cellSize = useMemo(() => {
     if (qrSize <= 0) return 4;
     if (qrSize >= 49) return 4;
@@ -175,7 +171,7 @@ function QrMatrixView({ qrSize, qrRows }: { qrSize: number; qrRows: string[] }) 
   if (qrSize <= 0 || qrRows.length === 0) {
     return (
       <View style={QR_STYLES.qrPaper}>
-        <Text style={QR_STYLES.qrCaption}>二维码生成中…</Text>
+        <Text style={QR_STYLES.qrCaption}>{t("mobile.qrGenerating")}</Text>
       </View>
     );
   }
@@ -197,7 +193,7 @@ function QrMatrixView({ qrSize, qrRows }: { qrSize: number; qrRows: string[] }) 
           </View>
         ))}
       </View>
-      <Text style={QR_STYLES.qrCaption}>微信小程序扫一扫备用二维码</Text>
+      <Text style={QR_STYLES.qrCaption}>{t("mobile.qrCaption")}</Text>
     </View>
   );
 }
@@ -225,19 +221,24 @@ function PairCodeHeroCard({
   onRefresh: () => void;
   onRevoke: () => void;
 }) {
-  const remaining = pairCode ? formatRemainingTime(pairCode.expiresAt, now) : "--:--";
+  const { t } = useTranslation(hubMessages);
+  const remaining = pairCode
+    ? formatRemainingTime(pairCode.expiresAt, now, t("mobile.expired"))
+    : "--:--";
   const isExpired = Boolean(pairCode && (!pairCode.code || pairCode.expiresAt <= now));
   const modeLabel =
-    pairCode?.serviceMode === "cloud_backend" ? "云端配对服务器" : "本机联调服务（等待接入后端）";
+    pairCode?.serviceMode === "cloud_backend"
+      ? t("mobile.cloudPairServer")
+      : t("mobile.localPairServer");
 
   return (
     <View style={styles.card}>
       <View style={styles.rowBetween}>
         <View style={styles.rowInline}>
           <Icon name="KeyRound" size={18} color={theme.colors.accent} />
-          <Text style={styles.cardTitle}>6 位数字配对码（三端统一入口）</Text>
+          <Text style={styles.cardTitle}>{t("mobile.pairCodeTitle")}</Text>
           <View style={styles.primaryBadge}>
-            <Text style={styles.primaryBadgeText}>推荐</Text>
+            <Text style={styles.primaryBadgeText}>{t("mobile.recommended")}</Text>
           </View>
         </View>
         <View style={styles.protoBadge}>
@@ -245,13 +246,10 @@ function PairCodeHeroCard({
         </View>
       </View>
 
-      <Text style={styles.mutedSmall}>
-        在 Android / iOS 原生 App 或微信小程序首页输入下方 6 位数字即可自动配对本机（用完即毁，5
-        分钟有效）。
-      </Text>
+      <Text style={styles.mutedSmall}>{t("mobile.pairCodeDescription")}</Text>
 
       {isLoading && !pairCode ? (
-        <Text style={styles.mutedText}>正在向配对服务申请 6 位数字配对码…</Text>
+        <Text style={styles.mutedText}>{t("mobile.requestingPairCode")}</Text>
       ) : (
         <>
           <PairCodeDigits code={isExpired ? "" : (pairCode?.code ?? "")} theme={theme} />
@@ -259,10 +257,10 @@ function PairCodeHeroCard({
           <View style={QR_STYLES.countdownRow}>
             <Text style={styles.mutedSmall}>
               {pairCode?.consumed
-                ? "该配对码已被使用，请点击「换一个新码」重新生成"
+                ? t("mobile.consumedDesc")
                 : isExpired
-                  ? "配对码已失效，请点击「换一个新码」重新生成"
-                  : `有效期倒计时：${remaining}`}
+                  ? t("mobile.expiredDesc")
+                  : t("mobile.countdown", { time: remaining })}
             </Text>
           </View>
 
@@ -276,7 +274,7 @@ function PairCodeHeroCard({
               }}
             >
               <Icon name="Copy" size={14} color={theme.colors.accentForeground} />
-              <Text style={styles.primaryBtnText}>复制 6 位配对码</Text>
+              <Text style={styles.primaryBtnText}>{t("mobile.copyPairCode")}</Text>
             </Pressable>
 
             <Pressable
@@ -286,7 +284,9 @@ function PairCodeHeroCard({
               onPress={onRefresh}
             >
               <Icon name="RefreshCw" size={14} color={theme.colors.foreground} />
-              <Text style={styles.secondaryBtnText}>{refreshing ? "生成中…" : "换一个新码"}</Text>
+              <Text style={styles.secondaryBtnText}>
+                {refreshing ? t("mobile.generating") : t("mobile.newCode")}
+              </Text>
             </Pressable>
 
             <Pressable
@@ -295,7 +295,9 @@ function PairCodeHeroCard({
               disabled={revoking || !pairCode?.code || isExpired}
               onPress={onRevoke}
             >
-              <Text style={styles.dangerBtnText}>{revoking ? "作废中…" : "立即作废"}</Text>
+              <Text style={styles.dangerBtnText}>
+                {revoking ? t("mobile.revoking") : t("mobile.revokeNow")}
+              </Text>
             </Pressable>
           </View>
 
@@ -307,21 +309,24 @@ function PairCodeHeroCard({
             <View style={styles.rowInline}>
               <View style={styles.protoBadge}>
                 <Text style={styles.protoBadgeText}>
-                  原生通道：{pairCode?.nativeOfferReady ? "E2EE 公网中继已就绪" : "局域网/本机直连"}
+                  {t("mobile.nativeChannel", {
+                    status: pairCode?.nativeOfferReady
+                      ? t("mobile.nativeReady")
+                      : t("mobile.nativeLan"),
+                  })}
                 </Text>
               </View>
               <View style={styles.protoBadge}>
-                <Text style={styles.protoBadgeText}>小程序通道：已就绪</Text>
+                <Text style={styles.protoBadgeText}>{t("mobile.miniProgramChannel")}</Text>
               </View>
             </View>
             <Text style={styles.codeText} numberOfLines={1}>
-              配对后端接口：{pairCode?.serviceUrl || "未配置"}/v1/pair-codes
+              {t("mobile.pairBackend", {
+                url: pairCode?.serviceUrl || t("mobile.notConfigured"),
+              })}
             </Text>
             {!pairCode?.nativeOfferReady ? (
-              <Text style={styles.mutedSmall}>
-                提示：如需外网 4G/5G 使用原生 App，可在左下角「设置 → 主机 →
-                配对设备」开启中继，此后生成的 6 位码将自动附带端到端加密公网凭证。
-              </Text>
+              <Text style={styles.mutedSmall}>{t("mobile.nativeHint")}</Text>
             ) : null}
           </View>
         </>
@@ -334,6 +339,8 @@ export function MobileScreen({ theme, layout }: PluginScreenProps) {
   const compact = layout.compact;
   const styles = useHubStyles(theme, compact);
   const toast = useToast();
+  const { t, locale } = useTranslation(hubMessages);
+  useHubLocale(locale);
   const fetchStatus = useRpc(getMobileBridgeStatusRpc);
   const rotateToken = useRpc(rotateMobileTokenRpc);
   const fetchPairCode = useRpc(getPairCodeRpc);
@@ -367,10 +374,10 @@ export function MobileScreen({ theme, layout }: PluginScreenProps) {
     mutationFn: () => refreshPairCode(preferredIp ? { preferredIp } : {}),
     onSuccess: (next) => {
       queryClient.setQueryData(["cn-engine-hub", "pair-code", preferredIp ?? "auto"], next);
-      toast.show(`已生成新配对码：${next.code}`, { variant: "success" });
+      toast.show(t("mobile.toastNewCode", { code: next.code }), { variant: "success" });
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : "刷新配对码失败");
+      toast.error(err instanceof Error ? err.message : t("mobile.refreshFailed"));
     },
   });
 
@@ -382,10 +389,10 @@ export function MobileScreen({ theme, layout }: PluginScreenProps) {
         (prev: PairCodeStatus | undefined) =>
           prev ? { ...prev, code: "", expiresAt: 0, consumed: false } : prev,
       );
-      toast.show("已作废当前 6 位配对码", { variant: "success" });
+      toast.show(t("mobile.revokedToast"), { variant: "success" });
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : "作废配对码失败");
+      toast.error(err instanceof Error ? err.message : t("mobile.revokeFailed"));
     },
   });
 
@@ -394,10 +401,10 @@ export function MobileScreen({ theme, layout }: PluginScreenProps) {
     onSuccess: (next) => {
       queryClient.setQueryData(["cn-engine-hub", "mobile-status", preferredIp ?? "auto"], next);
       void queryClient.invalidateQueries({ queryKey: ["cn-engine-hub", "pair-code"] });
-      toast.show("已刷新配对密钥并断开所有旧设备连接", { variant: "success" });
+      toast.show(t("mobile.rotatedToast"), { variant: "success" });
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : "刷新配对密钥失败");
+      toast.error(err instanceof Error ? err.message : t("mobile.rotateFailed"));
     },
   });
 
@@ -405,19 +412,19 @@ export function MobileScreen({ theme, layout }: PluginScreenProps) {
     async (value: string, label: string) => {
       try {
         await copyText(value);
-        toast.show(`已复制${label}`, { variant: "success" });
+        toast.show(t("mobile.copied", { label }), { variant: "success" });
       } catch {
-        toast.error(`复制${label}失败`);
+        toast.error(t("mobile.copyFailed", { label }));
       }
     },
-    [toast],
+    [t, toast],
   );
 
   const handleCopyCode = useCallback(
     (code: string) => {
-      void handleCopy(code, " 6 位配对码");
+      void handleCopy(code, t("mobile.copyCodeLabel"));
     },
-    [handleCopy],
+    [handleCopy, t],
   );
 
   const handleRefreshAll = useCallback(() => {
@@ -432,10 +439,8 @@ export function MobileScreen({ theme, layout }: PluginScreenProps) {
     <View style={styles.root}>
       <View style={styles.header}>
         <View style={styles.headerTextWrap}>
-          <Text style={styles.title}>手机连接中心</Text>
-          <Text style={styles.subtitle}>
-            原生 Android / iOS 与微信小程序统一使用 6 位数字配对码连接本机 LMP
-          </Text>
+          <Text style={styles.title}>{t("mobile.headerTitle")}</Text>
+          <Text style={styles.subtitle}>{t("mobile.headerSubtitle")}</Text>
         </View>
         <View style={styles.actionRow}>
           <Pressable
@@ -444,7 +449,7 @@ export function MobileScreen({ theme, layout }: PluginScreenProps) {
             onPress={handleRefreshAll}
           >
             <Icon name="RefreshCw" size={14} color={theme.colors.foreground} />
-            <Text style={styles.secondaryBtnText}>刷新状态</Text>
+            <Text style={styles.secondaryBtnText}>{t("mobile.refreshStatus")}</Text>
           </Pressable>
         </View>
       </View>
@@ -466,13 +471,17 @@ export function MobileScreen({ theme, layout }: PluginScreenProps) {
 
           {statusQuery.isLoading ? (
             <View style={styles.card}>
-              <Text style={styles.mutedText}>正在读取桥接服务状态…</Text>
+              <Text style={styles.mutedText}>{t("mobile.readingStatus")}</Text>
             </View>
           ) : statusQuery.error || !status ? (
             <View style={styles.card}>
               <Text style={styles.dangerText}>
-                无法读取手机连接服务：
-                {statusQuery.error instanceof Error ? statusQuery.error.message : "未知错误"}
+                {t("mobile.readFailed", {
+                  error:
+                    statusQuery.error instanceof Error
+                      ? statusQuery.error.message
+                      : t("mobile.unknownError"),
+                })}
               </Text>
             </View>
           ) : (
@@ -485,25 +494,37 @@ export function MobileScreen({ theme, layout }: PluginScreenProps) {
                 >
                   <View style={styles.rowInline}>
                     <Icon name="QrCode" size={18} color={theme.colors.accent} />
-                    <Text style={styles.cardTitle}>备用扫码与桥接详情（{status.hostName}）</Text>
+                    <Text style={styles.cardTitle}>
+                      {t("mobile.advancedQrTitle", { host: status.hostName })}
+                    </Text>
                     <View style={[styles.statusBadge, { borderColor: statusColor }]}>
                       <Text style={[styles.statusBadgeText, { color: statusColor }]}>
-                        {status.running ? `监听中 :${status.port}` : "已停止"}
+                        {status.running
+                          ? t("mobile.listening", { port: status.port })
+                          : t("mobile.stopped")}
                       </Text>
                     </View>
                     <View style={styles.protoBadge}>
                       <Text style={styles.protoBadgeText}>
-                        {formatRelayModeLabel(status.relayMode)}
+                        {status.relayMode === "public_reverse_proxy"
+                          ? t("mobile.relayPublicReverseProxy")
+                          : status.relayMode === "outbound_wss_tunnel"
+                            ? t("mobile.relayOutboundTunnel")
+                            : t("mobile.relayLanDirect")}
                       </Text>
                     </View>
                   </View>
                   <Text style={styles.linkText}>
-                    {showAdvancedQr ? "收起 ▲" : `展开 · 在线 ${status.connectedClients} 台 ▾`}
+                    {showAdvancedQr
+                      ? t("mobile.collapse")
+                      : t("mobile.expandOnline", { count: status.connectedClients })}
                   </Text>
                 </Pressable>
 
                 {status.lastError ? (
-                  <Text style={styles.dangerSmall}>桥接异常：{status.lastError}</Text>
+                  <Text style={styles.dangerSmall}>
+                    {t("mobile.bridgeError", { error: status.lastError })}
+                  </Text>
                 ) : null}
 
                 {showAdvancedQr ? (
@@ -519,33 +540,37 @@ export function MobileScreen({ theme, layout }: PluginScreenProps) {
 
                       <View style={styles.endpointRow}>
                         <Text style={[styles.codeText, QR_STYLES.tokenText]} numberOfLines={1}>
-                          服务地址：{status.primaryUrl}
+                          {t("mobile.serviceUrl", { url: status.primaryUrl })}
                         </Text>
                         <Pressable
                           accessibilityRole="button"
-                          onPress={() => void handleCopy(status.primaryUrl, "服务地址")}
+                          onPress={() =>
+                            void handleCopy(status.primaryUrl, t("mobile.serviceAddress"))
+                          }
                         >
-                          <Text style={styles.linkText}>复制</Text>
+                          <Text style={styles.linkText}>{t("mobile.copy")}</Text>
                         </Pressable>
                       </View>
 
                       <View style={styles.endpointRow}>
                         <Text style={[styles.codeText, QR_STYLES.tokenText]} numberOfLines={1}>
-                          配对密钥：{showFullToken ? status.tokenFull : status.tokenMasked}
+                          {t("mobile.pairKey", {
+                            key: showFullToken ? status.tokenFull : status.tokenMasked,
+                          })}
                         </Text>
                         <Pressable
                           accessibilityRole="button"
                           onPress={() => setShowFullToken((v) => !v)}
                         >
-                          <Text style={styles.linkText}>{showFullToken ? "隐藏" : "显示"}</Text>
+                          <Text style={styles.linkText}>
+                            {showFullToken ? t("mobile.hide") : t("mobile.show")}
+                          </Text>
                         </Pressable>
                       </View>
 
                       {status.lanIps.length > 1 && !status.relayPublicUrl ? (
                         <View style={styles.subItem}>
-                          <Text style={styles.mutedSmall}>
-                            切换局域网网卡 IP（如果手机连不上请换一个）：
-                          </Text>
+                          <Text style={styles.mutedSmall}>{t("mobile.lanIpHint")}</Text>
                           <View style={styles.rowInline}>
                             {status.lanIps.map((ip) => {
                               const active = status.primaryUrl.includes(ip);
@@ -572,19 +597,23 @@ export function MobileScreen({ theme, layout }: PluginScreenProps) {
                         <Pressable
                           accessibilityRole="button"
                           style={styles.secondaryBtn}
-                          onPress={() => void handleCopy(status.pairingUrl, "小程序连接码")}
+                          onPress={() =>
+                            void handleCopy(status.pairingUrl, t("mobile.miniProgramCodeLabel"))
+                          }
                         >
                           <Icon name="Copy" size={14} color={theme.colors.foreground} />
-                          <Text style={styles.secondaryBtnText}>复制小程序连接码</Text>
+                          <Text style={styles.secondaryBtnText}>
+                            {t("mobile.copyMiniProgramCode")}
+                          </Text>
                         </Pressable>
 
                         <Pressable
                           accessibilityRole="button"
                           style={styles.secondaryBtn}
-                          onPress={() => void handleCopy(status.tokenFull, "配对密钥")}
+                          onPress={() => void handleCopy(status.tokenFull, t("mobile.pairKeyLabel"))}
                         >
                           <Icon name="KeyRound" size={14} color={theme.colors.foreground} />
-                          <Text style={styles.secondaryBtnText}>复制密钥</Text>
+                          <Text style={styles.secondaryBtnText}>{t("mobile.copyKey")}</Text>
                         </Pressable>
 
                         <Pressable
@@ -594,7 +623,7 @@ export function MobileScreen({ theme, layout }: PluginScreenProps) {
                           onPress={() => rotateMutation.mutate()}
                         >
                           <Text style={styles.dangerBtnText}>
-                            {rotateMutation.isPending ? "重置中…" : "重置密钥（踢出旧设备）"}
+                            {rotateMutation.isPending ? t("mobile.resetting") : t("mobile.resetKey")}
                           </Text>
                         </Pressable>
                       </View>
@@ -605,12 +634,7 @@ export function MobileScreen({ theme, layout }: PluginScreenProps) {
 
               <View style={styles.infoBanner}>
                 <Icon name="Globe" size={16} color={theme.colors.accent} />
-                <Text style={styles.infoBannerText}>
-                  服务端后端对接说明：上线公网时，只需在「设置 → 引擎与模型中枢」填入你们后端的「6
-                  位配对码服务地址」（实现 POST/GET/DELETE
-                  /v1/pair-codes），无需修改任何客户端交互。完整接口契约与参考实现见仓库
-                  docs/SERVER_RELAY_HANDOFF.md。
-                </Text>
+                <Text style={styles.infoBannerText}>{t("mobile.backendNotes")}</Text>
               </View>
             </>
           )}

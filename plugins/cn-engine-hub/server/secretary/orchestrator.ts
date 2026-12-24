@@ -1,3 +1,4 @@
+import { serverText } from "../i18n.js";
 import path from "node:path";
 import { defineAgentTool, type AgentToolDefinition, type PaseoApi } from "@getpaseo/plugin/server";
 import { z } from "zod";
@@ -302,8 +303,8 @@ function makeReadyResult(engineId: EngineId): {
     readiness: {
       ready: true,
       reasonCode: "ready",
-      title: "大肥鱼已就绪",
-      detail: "底层引擎与凭证检测通过，可随时语音或文字调度全部项目。",
+      title: serverText("orch.readyTitle"),
+      detail: serverText("orch.readyDetail"),
       suggestion: "",
       recommendedEngineId: engineId,
       installPercent: null,
@@ -329,9 +330,10 @@ function evaluateExplicitProviderReadiness(params: {
       readiness: {
         ready: false,
         reasonCode: "engine_installing",
-        title: `正在安装「${displayName}」`,
-        detail: target.progress?.stageLabel || "所选 CLI 引擎正在安装中，完成后即可开启大肥鱼。",
-        suggestion: "请稍候安装完成，或点击「CLI 引擎」查看实时安装进度。",
+        title: serverText("orch.installingTitle", { name: displayName }),
+        detail:
+          target.progress?.stageLabel || serverText("orch.installingDetail"),
+        suggestion: serverText("orch.installingSuggestion"),
         recommendedEngineId: provider,
         installPercent: target.progress?.percent ?? null,
         canOpenEngines: true,
@@ -346,9 +348,9 @@ function evaluateExplicitProviderReadiness(params: {
       readiness: {
         ready: false,
         reasonCode: "selected_engine_not_ready",
-        title: `所选引擎「${displayName}」尚未安装`,
-        detail: "大肥鱼当前指定的底层 CLI 引擎尚未安装，暂时无法启动助手。",
-        suggestion: "请前往「CLI 引擎」一键安装，或在「记忆与设置」里切换到其他已就绪引擎。",
+        title: serverText("orch.notInstalledTitle", { name: displayName }),
+        detail: serverText("orch.notInstalledDetail"),
+        suggestion: serverText("orch.notInstalledSuggestion"),
         recommendedEngineId: provider,
         installPercent: null,
         canOpenEngines: true,
@@ -368,9 +370,9 @@ function evaluateExplicitProviderReadiness(params: {
       readiness: {
         ready: false,
         reasonCode: "no_credentials",
-        title: "指定的 API 路由未启用或缺少 API Key",
-        detail: "大肥鱼当前绑定的第三方 API 线路不可用，暂时无法启动助手。",
-        suggestion: "请前往「API 路由」补充并启用线路，或在设置里改用已登录的官方账号。",
+        title: serverText("orch.routeUnavailableTitle"),
+        detail: serverText("orch.routeUnavailableDetail"),
+        suggestion: serverText("orch.routeUnavailableSuggestion"),
         recommendedEngineId: provider,
         installPercent: null,
         canOpenEngines: true,
@@ -385,11 +387,11 @@ function evaluateExplicitProviderReadiness(params: {
       readiness: {
         ready: false,
         reasonCode: "no_credentials",
-        title: `请先登录「${displayName}」官方账号`,
-        detail: `已安装 ${displayName}，但尚未检测到有效的官方登录凭证。`,
+        title: serverText("orch.loginTitle", { name: displayName }),
+        detail: serverText("orch.loginDetail", { name: displayName }),
         suggestion: target.supportsGatewayEnv
-          ? `前往「CLI 引擎」登录 ${displayName} 官方账号，或到「API 路由」填写 DeepSeek 等 API Key 后切到自动线路。`
-          : `前往「CLI 引擎」完成 ${displayName} 官方账号登录即可开启大肥鱼。`,
+          ? serverText("orch.loginSuggestion1", { name: displayName })
+          : serverText("orch.loginSuggestion2", { name: displayName }),
         recommendedEngineId: provider,
         installPercent: null,
         canOpenEngines: true,
@@ -403,9 +405,9 @@ function evaluateExplicitProviderReadiness(params: {
     readiness: {
       ready: false,
       reasonCode: "no_credentials",
-      title: `尚未登录「${displayName}」且未配置 API Key`,
-      detail: `已检测到 ${displayName}，但既未登录官方账号，也未在「API 路由」配置可用 Key，暂无法启动大肥鱼。`,
-      suggestion: `二选一即可开启：① 前往「CLI 引擎」登录 ${displayName} 官方账号；② 前往「API 路由」填写 DeepSeek 等任意 API Key。`,
+      title: serverText("orch.notLoggedKeyTitle", { name: displayName }),
+      detail: serverText("orch.notLoggedKeyDetail", { name: displayName }),
+      suggestion: serverText("orch.notLoggedKeySuggestion", { name: displayName }),
       recommendedEngineId: provider,
       installPercent: null,
       canOpenEngines: true,
@@ -480,11 +482,11 @@ export function evaluateSecretaryReadiness(params: {
       readiness: {
         ready: false,
         reasonCode: "engine_installing",
-        title: `正在自动准备「${installing.name}」`,
+        title: serverText("orch.preparingTitle", { name: installing.name }),
         detail:
           installing.progress?.stageLabel ||
-          "首次启动正在后台安装默认引擎，完成后登录账号或配置 API Key 即可开启大肥鱼。",
-        suggestion: "可点击「CLI 引擎」查看实时下载进度，或先去「API 路由」准备好 DeepSeek Key。",
+          serverText("orch.preparingDetail"),
+        suggestion: serverText("orch.preparingSuggestion"),
         recommendedEngineId: installing.id,
         installPercent: installing.progress?.percent ?? null,
         canOpenEngines: true,
@@ -500,10 +502,10 @@ export function evaluateSecretaryReadiness(params: {
       readiness: {
         ready: false,
         reasonCode: "no_engine_installed",
-        title: "尚未安装可用 CLI 引擎，无法开启大肥鱼",
+        title: serverText("orch.noEngineTitle"),
         detail:
-          "大肥鱼需要依托本机已安装的 CLI 引擎（推荐 DeepSeek Harness / Codex / OpenCode）运行全局调度工具。",
-        suggestion: "请先前往「CLI 引擎」一键安装 DeepSeek Harness 或其他 CLI 引擎。",
+          serverText("orch.noEngineDetail"),
+        suggestion: serverText("orch.noEngineSuggestion"),
         recommendedEngineId: "dsh",
         installPercent: null,
         canOpenEngines: true,
@@ -518,9 +520,9 @@ export function evaluateSecretaryReadiness(params: {
     readiness: {
       ready: false,
       reasonCode: "no_credentials",
-      title: "请先登录 DeepSeek / CLI 账号，或配置 API Key",
-      detail: `已检测到 ${recommended.name}，但尚未检测到已登录的官方账号，也未在「API 路由」填写任何 API Key，大肥鱼暂无法开启。`,
-      suggestion: `二选一即可立即启用：① 前往「CLI 引擎」登录 ${recommended.name} 官方账号；② 前往「API 路由」填写 DeepSeek 等任意 API Key。`,
+      title: serverText("orch.needLoginTitle"),
+      detail: serverText("orch.needLoginDetail", { name: recommended.name }),
+      suggestion: serverText("orch.needLoginSuggestion", { name: recommended.name }),
       recommendedEngineId: recommended.id,
       installPercent: null,
       canOpenEngines: true,
@@ -621,7 +623,7 @@ export class SecretaryOrchestrator {
         agentId: agent.id,
         workspaceId: agent.workspaceId ?? null,
         workspaceName: wsName,
-        title: agent.title?.trim() || "未命名对话",
+        title: agent.title?.trim() || serverText("orch.unnamedChat"),
         provider: agent.provider,
         model: agent.model ?? agent.runtimeInfo?.model ?? null,
         status: agent.status,
@@ -706,7 +708,7 @@ export class SecretaryOrchestrator {
       execute: async (_input, { paseo }) => {
         const items = await this.buildGlobalOverview(paseo);
         if (items.length === 0) {
-          return { text: "当前没有任何活跃的项目对话。" };
+          return { text: serverText("orch.noActiveChats") };
         }
         const text = items
           .map(
@@ -742,8 +744,8 @@ export class SecretaryOrchestrator {
 
         this.memoryStore.recordAction({
           kind: "inspected",
-          title: `查看了「${title}」`,
-          detail: `${provider ?? "CLI"} · 当前状态：${status}`,
+          title: serverText("orch.inspectedTitle", { title }),
+          detail: serverText("orch.inspectedDetail", { provider: provider ?? "CLI", status }),
           agentId,
           workspaceId,
           provider,
@@ -761,7 +763,7 @@ export class SecretaryOrchestrator {
 
     const dispatchTool = defineAgentTool({
       name: "secretary_dispatch_conversation",
-      title: "向指定对话下发指令并获取回复",
+      title: serverText("orch.dispatchToolTitle"),
       description:
         "向已存在的对话（agentId）发送消息。默认 waitForReply=true 会以事件驱动方式立即等待目标回复并直接返回其最新回答（零额外轮询、不产生重复完成通知）；耗时长的编码任务可设 waitForReply=false 后台执行；若需打断目标当前任务改发新指令可设 interrupt=true。",
       input: z.object({
@@ -791,7 +793,7 @@ export class SecretaryOrchestrator {
 
         this.memoryStore.recordAction({
           kind: "dispatched",
-          title: `已派发给「${title}」`,
+          title: serverText("orch.dispatchTitleResult", { title }),
           detail: instruction.slice(0, 120),
           agentId,
           workspaceId,
@@ -801,7 +803,11 @@ export class SecretaryOrchestrator {
         const shouldWait = waitForReply !== false;
         if (!shouldWait) {
           return {
-            text: `已向对话「${title}」(${provider ?? "CLI"}) 发送指令并在后台执行：${instruction}`,
+            text: serverText("orch.dispatchBg", {
+        title,
+        provider: provider ?? "CLI",
+        instruction,
+      }),
           };
         }
 
@@ -827,8 +833,12 @@ export class SecretaryOrchestrator {
         if (reply) {
           return {
             text: [
-              `对话「${title}」(${provider ?? "CLI"}) 最新状态：${latestStatus}`,
-              `最新回复：\n${reply}`,
+              serverText("orch.latestStatus", {
+            title,
+            provider: provider ?? "CLI",
+            status: latestStatus,
+          }),
+              serverText("orch.latestReply", { reply }),
               "（已拿到最新回复，无需再调用 inspect 或任何订阅工具，请直接向用户汇报）",
             ].join("\n\n"),
           };
@@ -836,12 +846,20 @@ export class SecretaryOrchestrator {
 
         if (timedOut || latestStatus === "running" || latestStatus === "initializing") {
           return {
-            text: `指令已送达「${title}」(${provider ?? "CLI"})，目前仍在后台执行中（状态：${latestStatus}）。可告知用户正在跑，稍后随时查询进度或调用 secretary_stop_conversation 暂停它。`,
+            text: serverText("orch.dispatchAccepted", {
+          title,
+          provider: provider ?? "CLI",
+          status: latestStatus,
+        }),
           };
         }
 
         return {
-          text: `已向对话「${title}」(${provider ?? "CLI"}) 发送指令，当前状态为 ${latestStatus}，但暂未读取到新的文本回复。`,
+          text: serverText("orch.dispatchNoReply", {
+          title,
+          provider: provider ?? "CLI",
+          status: latestStatus,
+        }),
         };
       },
     });
@@ -880,14 +898,18 @@ export class SecretaryOrchestrator {
         const sourceHandle = paseo.agents.ref(sourceAgentId);
         const sourceInfo = await sourceHandle.refresh();
         if (!sourceInfo) {
-          return { text: `未找到源对话 ${sourceAgentId}，无法接力。`, isError: true };
+          return { text: serverText("orch.handoffNotFound", { id: sourceAgentId }), isError: true };
         }
         const sourceAgent = sourceInfo.agent;
         const tl = await sourceHandle.timeline.refetch({ direction: "tail", limit: 24 });
         const digest = summarizeTimelineEntries(tl.entries ?? [], 24);
 
         const nextTitle =
-          title?.trim() || `[接力] ${sourceAgent.title?.trim() || "任务"} (${targetProvider})`;
+          title?.trim() ||
+    serverText("orch.handoffTitle", {
+      title: sourceAgent.title?.trim() || serverText("orch.handoffTask"),
+      provider: targetProvider,
+    });
         const handoffPrompt = [
           "以下是前序对话的进展与思路摘要，请你在此基础上无缝接力执行用户的最新指令：",
           "",
@@ -925,15 +947,23 @@ export class SecretaryOrchestrator {
 
         this.memoryStore.recordAction({
           kind: "handed_off",
-          title: `已交接给 ${targetProvider} 执行`,
-          detail: `源对话「${sourceAgent.title ?? sourceAgentId}」→「${nextTitle}」`,
+          title: serverText("orch.handoffDoneTitle", { provider: targetProvider }),
+          detail: serverText("orch.handoffDoneDetail", {
+          source: sourceAgent.title ?? sourceAgentId,
+          target: nextTitle,
+        }),
           agentId: created.id,
           workspaceId: sourceAgent.workspaceId ?? null,
           provider: targetProvider,
         });
 
         return {
-          text: `已成功在目录 ${sourceAgent.cwd} 创建 ${targetProvider} 新会话「${nextTitle}」(agentId=${created.id}) 并带着前序思路开始执行！`,
+          text: serverText("orch.handoffDoneText", {
+        dir: sourceAgent.cwd,
+        provider: targetProvider,
+        title: nextTitle,
+        id: created.id,
+      }),
           structuredContent: {
             newAgentId: created.id,
             workspaceId: sourceAgent.workspaceId ?? null,
@@ -963,13 +993,13 @@ export class SecretaryOrchestrator {
         });
         this.memoryStore.recordAction({
           kind: "memory_saved",
-          title: "已记住新长期记忆",
+          title: serverText("orch.rememberedTitle"),
           detail: saved.content.slice(0, 120),
           agentId: null,
           workspaceId: null,
           provider: null,
         });
-        return { text: `已保存记忆 (${saved.id})：${saved.content}` };
+        return { text: serverText("orch.rememberedText", { id: saved.id, content: saved.content }) };
       },
     });
 
@@ -1001,15 +1031,18 @@ export class SecretaryOrchestrator {
         });
         this.memoryStore.recordAction({
           kind: "profile_updated",
-          title: "已更新用户画像",
+          title: serverText("orch.profileUpdatedTitle"),
           detail: input.aliasKey
-            ? `项目别称：「${input.aliasKey}」→ ${input.aliasTarget}`
-            : `称呼：${updated.userName} · 首选 CLI：${updated.preferredCodingCli || "自动"}`,
+            ? serverText("orch.aliasUpdated", { from: input.aliasKey, to: input.aliasTarget })
+            : serverText("orch.profileSummary", {
+                name: updated.userName,
+                cli: updated.preferredCodingCli || serverText("orch.auto"),
+              }),
           agentId: null,
           workspaceId: null,
           provider: null,
         });
-        return { text: "已更新本地用户画像配置。" };
+        return { text: serverText("orch.profileUpdatedText") };
       },
     });
 
@@ -1118,13 +1151,18 @@ export class SecretaryOrchestrator {
       if (modelId) return modelId;
     }
     if (effective === ROUTE_TARGET_DIRECT) {
-      return model ? `${model}（官方订阅）` : "官方订阅默认";
+      return model
+      ? serverText("orch.modelOfficialSub", { model })
+      : serverText("orch.officialDefault");
     }
     const primary = this.hubStore
       .getOrderedRoutes()
       .find((r) => r.enabled && r.apiKey.trim().length > 0);
     if (primary && primary.models[0]) {
-      return `${primary.name} · ${primary.models[0]}（自动）`;
+      return serverText("orch.autoRoute", {
+        name: primary.name,
+        model: primary.models[0],
+      });
     }
     return model || null;
   }
@@ -1175,7 +1213,7 @@ export class SecretaryOrchestrator {
 
     const created = await paseo.agents.create({
       cwd: this.memoryStore.workspaceDir,
-      title: `${config.name} · 全局秘书`,
+      title: serverText("orch.secretaryTitle", { name: config.name }),
       background: true,
       config: {
         provider: providerModel,
@@ -1199,7 +1237,7 @@ export class SecretaryOrchestrator {
   ): Promise<{ ok: boolean; agentId: string | null; message: string }> {
     const cleanText = input.text.trim();
     if (!cleanText) {
-      return { ok: false, agentId: null, message: "请输入或说出要交办给大肥鱼的内容" };
+      return { ok: false, agentId: null, message: serverText("orch.emptyPrompt") };
     }
     const { readiness } = await this.checkReadiness(paseo, { forceFresh: true });
     if (!readiness.ready) {
@@ -1235,10 +1273,10 @@ export class SecretaryOrchestrator {
       ok: true,
       agentId,
       message: shouldInterrupt
-        ? "已打断当前任务并向大肥鱼发送新指令"
+        ? serverText("orch.interruptedAndSent")
         : input.source === "voice"
-          ? "语音指令已交由大肥鱼处理"
-          : "已发送给大肥鱼",
+          ? serverText("orch.voiceSent")
+          : serverText("orch.sent"),
     };
   }
 
@@ -1249,7 +1287,7 @@ export class SecretaryOrchestrator {
   ): Promise<{ ok: boolean; message: string }> {
     const cleanId = agentId.trim();
     if (!cleanId) {
-      return { ok: false, message: "缺少要暂停的目标对话 ID" };
+      return { ok: false, message: serverText("orch.missingPauseId") };
     }
     const handle = paseo.agents.ref(cleanId);
     const before = await handle.refresh().catch(() => null);
@@ -1261,21 +1299,26 @@ export class SecretaryOrchestrator {
       await handle.reload();
       this.memoryStore.recordAction({
         kind: "stopped",
-        title: `已暂停「${title}」`,
-        detail: reason?.trim() || `${provider ?? "CLI"} · 已中断当前运行，历史上下文保留`,
+        title: serverText("orch.pausedTitle", { title }),
+        detail:
+        reason?.trim() ||
+        serverText("orch.pausedDetail", { provider: provider ?? "CLI" }),
         agentId: cleanId,
         workspaceId,
         provider,
       });
       return {
         ok: true,
-        message: `已暂停并打断对话「${title}」(${provider ?? "CLI"}) 的当前运行，上下文历史已完整保留，随时可以继续。`,
+        message: serverText("orch.pausedMessage", {
+          title,
+          provider: provider ?? "CLI",
+        }),
       };
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       return {
         ok: false,
-        message: `暂停对话「${title}」失败：${errMsg}`,
+        message: serverText("orch.pauseFailed", { title, error: errMsg }),
       };
     }
   }
@@ -1302,7 +1345,7 @@ export class SecretaryOrchestrator {
       }
     }
     this.memoryStore.updateConfig({ secretaryAgentId: null });
-    return { ok: true, message: "已重置大肥鱼会话上下文（本地长期记忆与用户画像已完整保留）" };
+    return { ok: true, message: serverText("orch.contextReset") };
   }
 
   async getState(paseo: PaseoApi): Promise<SecretaryStateSnapshot> {

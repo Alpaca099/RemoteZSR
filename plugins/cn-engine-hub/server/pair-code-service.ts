@@ -22,6 +22,7 @@
  *   `docs/SERVER_RELAY_HANDOFF.md` & `docs/pair-code-server-reference.mjs`
  * ============================================================================
  */
+import { serverText } from "./i18n.js";
 import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -323,7 +324,7 @@ export class LocalPairCodeStore {
         body: {
           ok: false,
           error: "RATE_LIMITED",
-          message: `尝试次数过多，请 ${retryAfter} 秒后再试`,
+          message: serverText("pc.tooManyAttempts", { seconds: retryAfter }),
           retryAfterSeconds: retryAfter,
         },
       };
@@ -336,7 +337,7 @@ export class LocalPairCodeStore {
         body: {
           ok: false,
           error: "INVALID_CODE",
-          message: "请输入 6 位数字配对码",
+          message: serverText("pc.enterCode"),
         },
       };
     }
@@ -348,7 +349,7 @@ export class LocalPairCodeStore {
         body: {
           ok: false,
           error: "CODE_NOT_FOUND",
-          message: "配对码不存在或已过期，请在电脑端刷新",
+          message: serverText("pc.notFoundOrExpired"),
         },
       };
     }
@@ -359,7 +360,7 @@ export class LocalPairCodeStore {
         body: {
           ok: false,
           error: "CODE_CONSUMED",
-          message: "该配对码已被使用，请在电脑端点击「换一个」重新生成",
+          message: serverText("pc.used"),
         },
       };
     }
@@ -513,7 +514,11 @@ export class PairCodeManager {
         };
         const normalizedCode = normalizeSixDigitCode(data.code ?? "");
         if (!res.ok || !normalizedCode) {
-          throw new Error(data.message || data.error || `后端返回 HTTP ${res.status}`);
+          throw new Error(
+          data.message ||
+            data.error ||
+            serverText("pc.httpError", { status: res.status }),
+        );
         }
         const ttlSeconds =
           typeof data.ttlSeconds === "number" && data.ttlSeconds > 0
@@ -534,9 +539,10 @@ export class PairCodeManager {
         };
         return this.toView(this.active, localFallbackUrl, payload);
       } catch (err) {
-        this.lastError = `无法连接云端配对服务器（${cloudUrl}）：${
-          err instanceof Error ? err.message : String(err)
-        }。已自动回退为本机联调配对码。`;
+        this.lastError = serverText("pc.cloudUnreachable", {
+          url: cloudUrl,
+          detail: err instanceof Error ? err.message : String(err),
+        });
       }
     }
 

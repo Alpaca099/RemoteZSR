@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.23.51 - 2026-12-24
+
+### Improved
+
+- cn-engine-hub: full client i18n for CLI Engine Center, API Routes, Mobile connection and Hub settings screens (en + zh-CN, `defineTranslations`, localized catalog data, manifests, slash commands and sidebar entries).
+- cn-engine-hub: UI-facing server messages render in the app locale via the `hub.set_locale` RPC and a server-side en/zh-CN catalog (install progress, auth summaries, gateway/route status, pairing and relay messages, secretary status cards and results; LLM prompt text intentionally kept as-is).
+- lmp-account: Device connection, login/binding flows, Android update sheet and account API error mapping now use react-i18next; `lmpAccount` strings added to all app locales (en + zh-CN translated, others fall back to English).
+- Added cn-engine-hub validation tests: translation key parity, placeholder consistency, referenced-key coverage, server locale interpolation and packaged server/client compilation.
+
+### Fixed
+
+- Plugin runtime failures: corrected the translation hook destructuring (`const { t } = useTranslation(...)`), manifest message calls (`hubMessages.message("manifest.…")`) and the `../i18n.js` import from `server/secretary`, which had made the plugin fail to load and its sidebar entries disappear.
+- Restored the cn-engine-hub sidebar entries (CLI Engine Center / API Routes).
+
+## 0.23.41 - 2026-12-24
+
+### Improved
+
+- UI polish across sidebar, settings search, CLI engine center, API routing header, usage empty state, composer and the theme-following device connection page on desktop and mobile.
+- Typography refresh: refined UI/mono font stacks, 16px desktop conversation default with migration, 1.65 Markdown line height, softer heading weight.
+- Tray hardening: bundled Windows icon resources, executable-icon fallback, restore all hidden windows, localized tray menu.
+
 ## 0.21.5 - 2026-12-15
 
 ### Fixed

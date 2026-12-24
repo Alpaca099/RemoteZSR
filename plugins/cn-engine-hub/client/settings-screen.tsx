@@ -1,6 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { useSettings, type PluginSurfaceProps, type SettingsState } from "@getpaseo/plugin/client";
+import {
+  useSettings,
+  useTranslation,
+  type PluginSurfaceProps,
+  type SettingsState,
+} from "@getpaseo/plugin/client";
 import {
   SettingsAction,
   SettingsCard,
@@ -10,6 +15,8 @@ import {
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { hubSettings, type MobileRelayMode } from "../shared/contracts.js";
+import { hubMessages } from "./messages.js";
+import { useHubLocale } from "./use-hub-locale.js";
 
 type ReadySettings = Extract<SettingsState<typeof hubSettings.schema>, { status: "ready" }>;
 
@@ -21,6 +28,7 @@ function HubSettingsForm({
   theme: PluginSurfaceProps["theme"];
 }) {
   const toast = useToast();
+  const { t } = useTranslation(hubMessages);
   const [registryDraft, setRegistryDraft] = useState(settings.values.npmRegistry);
   const [portDraft, setPortDraft] = useState(String(settings.values.gatewayPort));
   const [proxyDraft, setProxyDraft] = useState(settings.values.proxyUrl);
@@ -68,15 +76,15 @@ function HubSettingsForm({
     const parsedThreshold = Number.parseInt(cbThresholdDraft.trim(), 10);
     const parsedCooldown = Number.parseInt(cbCooldownDraft.trim(), 10);
     if (!Number.isFinite(parsedPort) || parsedPort < 1024 || parsedPort > 65535) {
-      toast.error("网关端口必须在 1024 - 65535 之间");
+      toast.error(t("settings.portRangeError"));
       return;
     }
     if (!Number.isFinite(parsedThreshold) || parsedThreshold < 1 || parsedThreshold > 20) {
-      toast.error("熔断阈值必须在 1 - 20 之间");
+      toast.error(t("settings.thresholdRangeError"));
       return;
     }
     if (!Number.isFinite(parsedCooldown) || parsedCooldown < 5 || parsedCooldown > 600) {
-      toast.error("熔断冷却时间必须在 5 - 600 秒之间");
+      toast.error(t("settings.cooldownRangeError"));
       return;
     }
     void savePatch(
@@ -88,7 +96,7 @@ function HubSettingsForm({
         circuitBreakerThreshold: parsedThreshold,
         circuitBreakerCooldownSec: parsedCooldown,
       },
-      "中枢网络、网关与熔断配置已保存",
+      t("settings.networkSaved"),
     );
   }, [
     cbCooldownDraft,
@@ -98,13 +106,14 @@ function HubSettingsForm({
     proxyDraft,
     registryDraft,
     savePatch,
+    t,
     toast,
   ]);
 
   const handleSaveMobile = useCallback(() => {
     const parsedMobilePort = Number.parseInt(mobilePortDraft.trim(), 10);
     if (!Number.isFinite(parsedMobilePort) || parsedMobilePort < 1024 || parsedMobilePort > 65535) {
-      toast.error("手机桥接端口必须在 1024 - 65535 之间");
+      toast.error(t("settings.mobilePortRangeError"));
       return;
     }
     void savePatch(
@@ -114,7 +123,7 @@ function HubSettingsForm({
         mobileRelayServerUrl: mobileRelayServerUrlDraft.trim(),
         pairCodeServiceUrl: pairCodeServiceUrlDraft.trim(),
       },
-      "手机配对码与中继配置已保存",
+      t("settings.mobileSaved"),
     );
   }, [
     mobilePortDraft,
@@ -122,131 +131,130 @@ function HubSettingsForm({
     mobileRelayServerUrlDraft,
     pairCodeServiceUrlDraft,
     savePatch,
+    t,
     toast,
   ]);
 
   const relayModes: readonly { readonly id: MobileRelayMode; readonly label: string }[] = useMemo(
     () => [
-      { id: "lan_direct", label: "局域网直连" },
-      { id: "public_reverse_proxy", label: "公网反代域名" },
-      { id: "outbound_wss_tunnel", label: "自建出站中继" },
+      { id: "lan_direct", label: t("settings.relayLanDirect") },
+      { id: "public_reverse_proxy", label: t("settings.relayPublicReverseProxy") },
+      { id: "outbound_wss_tunnel", label: t("settings.relayOutboundWssTunnel") },
     ],
-    [],
+    [t],
   );
 
   return (
     <>
-      <SettingsSection title="本地跨协议网关与会话注入">
+      <SettingsSection title={t("settings.networkTitle")}>
         <SettingsCard>
           <SettingsSwitch
-            label="启用本地跨协议与故障转移网关"
-            hint="在 127.0.0.1 上运行 cc-switch 风格路由，支持 Anthropic↔OpenAI 互转与会话级隔离"
+            label={t("settings.gatewayEnableLabel")}
+            hint={t("settings.gatewayEnableHint")}
             value={settings.values.gatewayEnabled}
             disabled={settings.saving}
             onValueChange={(gatewayEnabled) =>
               void savePatch(
                 { gatewayEnabled },
-                gatewayEnabled ? "本地网关已启用" : "本地网关已关闭",
+                gatewayEnabled ? t("settings.gatewayEnabled") : t("settings.gatewayDisabled"),
               )
             }
           />
           <SettingsSwitch
-            label="启动会话时自动注入网关环境变量"
-            hint="新对话未显式选「官方订阅直连」时，自动向兼容引擎注入本地路由环境变量"
+            label={t("settings.injectGatewayLabel")}
+            hint={t("settings.injectGatewayHint")}
             value={settings.values.autoInjectGatewayEnv}
             disabled={settings.saving}
             onValueChange={(autoInjectGatewayEnv) =>
-              void savePatch({ autoInjectGatewayEnv }, "环境变量注入开关已更新")
+              void savePatch({ autoInjectGatewayEnv }, t("settings.injectGatewayUpdated"))
             }
           />
           <SettingsSwitch
-            label="启动会话时自动注入全局 MCP"
-            hint="将已启用的全局 MCP 服务器自动挂载到所有支持 MCP 的引擎"
+            label={t("settings.injectMcpLabel")}
+            hint={t("settings.injectMcpHint")}
             value={settings.values.autoInjectGlobalMcp}
             disabled={settings.saving}
             onValueChange={(autoInjectGlobalMcp) =>
-              void savePatch({ autoInjectGlobalMcp }, "全局 MCP 注入开关已更新")
+              void savePatch({ autoInjectGlobalMcp }, t("settings.injectMcpUpdated"))
             }
           />
           <SettingsSwitch
-            label="启动会话时自动附加全局提示词"
-            hint="将全局系统提示词自动附加到每次新会话中"
+            label={t("settings.injectPromptLabel")}
+            hint={t("settings.injectPromptHint")}
             value={settings.values.autoInjectSystemPrompt}
             disabled={settings.saving}
             onValueChange={(autoInjectSystemPrompt) =>
-              void savePatch({ autoInjectSystemPrompt }, "全局提示词开关已更新")
+              void savePatch({ autoInjectSystemPrompt }, t("settings.injectPromptUpdated"))
             }
           />
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title="国内镜像源、自动更新与熔断策略">
+      <SettingsSection title={t("settings.mirrorTitle")}>
         <SettingsCard>
           <SettingsSwitch
-            label="空闲时自动更新托管 CLI 引擎"
-            hint="定期检查国内镜像源，仅在无活跃对话占用时静默升级由 LMP 托管安装的 CLI（绝不打断运行中任务）"
+            label={t("settings.autoUpdateLabel")}
+            hint={t("settings.autoUpdateHint")}
             value={settings.values.autoUpdateManagedEngines ?? true}
             disabled={settings.saving}
             onValueChange={(autoUpdateManagedEngines) =>
               void savePatch(
                 { autoUpdateManagedEngines },
-                autoUpdateManagedEngines
-                  ? "已开启托管 CLI 空闲自动更新"
-                  : "已关闭托管 CLI 自动更新",
+                autoUpdateManagedEngines ? t("settings.autoUpdateOn") : t("settings.autoUpdateOff"),
               )
             }
           />
           <SettingsInput
-            label="npm 安装镜像源"
-            hint="默认使用国内 npmmirror 镜像加速一键安装各厂 CLI"
+            label={t("settings.npmRegistryLabel")}
+            hint={t("settings.npmRegistryHint")}
             initialValue={registryDraft}
             onChangeText={setRegistryDraft}
             placeholder="https://registry.npmmirror.com"
             disabled={settings.saving}
           />
           <SettingsInput
-            label="本地网关监听端口"
-            hint="仅监听 127.0.0.1 回环地址"
+            label={t("settings.gatewayPortLabel")}
+            hint={t("settings.gatewayPortHint")}
             initialValue={portDraft}
             onChangeText={setPortDraft}
             placeholder="18765"
             disabled={settings.saving}
           />
           <SettingsInput
-            label="熔断连续失败阈值"
-            hint="某条线路连续失败达到此次数后，自动熔断并直接走备用线路（默认 3）"
+            label={t("settings.cbThresholdLabel")}
+            hint={t("settings.cbThresholdHint")}
             initialValue={cbThresholdDraft}
             onChangeText={setCbThresholdDraft}
             placeholder="3"
             disabled={settings.saving}
           />
           <SettingsInput
-            label="熔断冷却恢复时间（秒）"
-            hint="冷却期满后自动重新尝试该线路（默认 60 秒）"
+            label={t("settings.cbCooldownLabel")}
+            hint={t("settings.cbCooldownHint")}
             initialValue={cbCooldownDraft}
             onChangeText={setCbCooldownDraft}
             placeholder="60"
             disabled={settings.saving}
           />
           <SettingsInput
-            label="海外引擎 HTTP 代理（可选）"
-            hint="如需驱动 agy / codex / claude / gemini 等海外 CLI，可填 http://127.0.0.1:7897"
+            label={t("settings.proxyLabel")}
+            hint={t("settings.proxyHint")}
             initialValue={proxyDraft}
             onChangeText={setProxyDraft}
-            placeholder="留空则直连"
+            placeholder={t("settings.proxyPlaceholder")}
             disabled={settings.saving}
           />
           <SettingsInput
-            label="代理排除列表 (NO_PROXY)"
-            hint="本地回环与内网地址不走代理"
+            label={t("settings.noProxyLabel")}
+            hint={t("settings.noProxyHint")}
             initialValue={noProxyDraft}
             onChangeText={setNoProxyDraft}
             placeholder="127.0.0.1,localhost,::1"
             disabled={settings.saving}
           />
           <SettingsAction
-            label="保存网络与熔断参数"
-            actionLabel={settings.saving ? "保存中…" : "保存配置"}
+            label={t("settings.saveNetworkLabel")}
+            actionLabel={settings.saving ? t("settings.saving") : t("settings.saveConfig")}
             disabled={settings.saving}
             onPress={handleSaveNetwork}
           />
@@ -259,17 +267,17 @@ function HubSettingsForm({
       </SettingsSection>
 
       {/* [COWORKER-RELAY-HANDOFF] Mobile & Mini Program Relay Settings */}
-      <SettingsSection title="手机与微信小程序连接（中继服务器接口）">
+      <SettingsSection title={t("settings.mobileTitle")}>
         <SettingsCard>
           <SettingsSwitch
-            label="启用微信小程序桥接服务"
-            hint="监听局域网 REST + WebSocket 供微信小程序扫码连接（需 Token 鉴权）"
+            label={t("settings.bridgeEnableLabel")}
+            hint={t("settings.bridgeEnableHint")}
             value={settings.values.mobileBridgeEnabled ?? true}
             disabled={settings.saving}
             onValueChange={(mobileBridgeEnabled) =>
               void savePatch(
                 { mobileBridgeEnabled },
-                mobileBridgeEnabled ? "手机桥接服务已启用" : "手机桥接服务已关闭",
+                mobileBridgeEnabled ? t("settings.bridgeEnabled") : t("settings.bridgeDisabled"),
               )
             }
           />
@@ -281,7 +289,7 @@ function HubSettingsForm({
                 fontWeight: "600",
               }}
             >
-              小程序连接模式
+              {t("settings.bridgeModeLabel")}
             </Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
               {relayModes.map((item) => {
@@ -292,7 +300,10 @@ function HubSettingsForm({
                     accessibilityRole="button"
                     disabled={settings.saving}
                     onPress={() =>
-                      void savePatch({ mobileRelayMode: item.id }, `已切换至「${item.label}」`)
+                      void savePatch(
+                        { mobileRelayMode: item.id },
+                        t("settings.relayModeSwitched", { mode: item.label }),
+                      )
                     }
                     style={{
                       paddingHorizontal: 12,
@@ -318,40 +329,40 @@ function HubSettingsForm({
             </View>
           </View>
           <SettingsInput
-            label="6 位配对码后端服务地址（给服务端同事对接）"
-            hint="实现 POST/GET/DELETE /v1/pair-codes 的公网域名（如 https://api.your-domain.cn）；留空则走本机 :18766 联调兜底"
+            label={t("settings.pairCodeLabel")}
+            hint={t("settings.pairCodeHint")}
             initialValue={pairCodeServiceUrlDraft}
             onChangeText={setPairCodeServiceUrlDraft}
-            placeholder="留空则使用本机联调配对服务"
+            placeholder={t("settings.pairCodePlaceholder")}
             disabled={settings.saving}
           />
           <SettingsInput
-            label="手机桥接监听端口"
-            hint="默认 18766（监听 0.0.0.0，配合动态配对密钥保护）"
+            label={t("settings.mobilePortLabel")}
+            hint={t("settings.mobilePortHint")}
             initialValue={mobilePortDraft}
             onChangeText={setMobilePortDraft}
             placeholder="18766"
             disabled={settings.saving}
           />
           <SettingsInput
-            label="公网反向代理域名（可选，ICP 备案 HTTPS）"
-            hint="方案 B1：Nginx / Frp 反代到本机 18766 后填写如 https://lmp.your-domain.com，二维码将自动切换"
+            label={t("settings.publicUrlLabel")}
+            hint={t("settings.publicUrlHint")}
             initialValue={mobilePublicUrlDraft}
             onChangeText={setMobilePublicUrlDraft}
-            placeholder="留空则使用局域网 IP"
+            placeholder={t("settings.publicUrlPlaceholder")}
             disabled={settings.saving}
           />
           <SettingsInput
-            label="自建出站中继 WSS 地址（可选，服务端同事对接入口）"
-            hint="方案 B2：填写如 wss://relay.your-domain.com/lmp-host，详见 docs/SERVER_RELAY_HANDOFF.md"
+            label={t("settings.relayUrlLabel")}
+            hint={t("settings.relayUrlHint")}
             initialValue={mobileRelayServerUrlDraft}
             onChangeText={setMobileRelayServerUrlDraft}
-            placeholder="留空则暂不启用出站中继"
+            placeholder={t("settings.relayUrlPlaceholder")}
             disabled={settings.saving}
           />
           <SettingsAction
-            label="保存手机与中继参数"
-            actionLabel={settings.saving ? "保存中…" : "保存配置"}
+            label={t("settings.saveMobileLabel")}
+            actionLabel={settings.saving ? t("settings.saving") : t("settings.saveConfig")}
             disabled={settings.saving}
             onPress={handleSaveMobile}
           />
@@ -363,21 +374,31 @@ function HubSettingsForm({
 
 export function HubSettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(hubSettings);
+  const { t, locale } = useTranslation(hubMessages);
+  useHubLocale(locale);
   const mutedStyle = useMemo(
     () => ({ color: theme.colors.foregroundMuted, fontSize: theme.fontSize?.base ?? 14 }),
     [theme],
   );
 
   if (settings.status === "loading") {
-    return <Text style={mutedStyle}>正在加载中枢配置…</Text>;
+    return <Text style={mutedStyle}>{t("settings.loading")}</Text>;
   }
   if (settings.status !== "ready") {
     return (
-      <SettingsSection title="引擎与模型中枢">
+      <SettingsSection title={t("settings.hubTitle")}>
         <Text style={mutedStyle}>{settings.error}</Text>
-        <SettingsAction label="重新加载配置" actionLabel="重试" onPress={settings.reload} />
+        <SettingsAction
+          label={t("settings.reloadLabel")}
+          actionLabel={t("settings.retryAction")}
+          onPress={settings.reload}
+        />
         {settings.status === "invalid" ? (
-          <SettingsAction label="恢复默认配置" actionLabel="重置" onPress={settings.reset} />
+          <SettingsAction
+            label={t("settings.resetLabel")}
+            actionLabel={t("settings.resetAction")}
+            onPress={settings.reset}
+          />
         ) : null}
       </SettingsSection>
     );

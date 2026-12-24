@@ -5,6 +5,8 @@ import {
   View,
 } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18next";
 import { PaseoLogo } from "@/components/icons/paseo-logo";
 import { FormTextInput } from "@/components/ui/form-field";
 import { PressHighlight } from "@/components/ui/press-highlight";
@@ -54,7 +56,12 @@ export function AccountActionButton({
   );
 }
 
-export function SciFiLoadingScreen({ label = "正在验证本地登录状态…" }: { label?: string }) {
+export function SciFiLoadingScreen({
+  label = i18n.t("lmpAccount.auth.loadingDefault"),
+}: {
+  label?: string;
+}) {
+  useTranslation();
   const { theme } = useUnistyles();
   return (
     <View style={s.fullScreen}>
@@ -119,16 +126,16 @@ function LoginFormPane({
   return (
     <View style={[s.formPane, isWide && s.formPaneWide]}>
       <View style={s.formHeader}>
-        <Text style={s.formTitle}>登录 / 注册</Text>
+        <Text style={s.formTitle}>{i18n.t("lmpAccount.auth.formTitle")}</Text>
         <Text style={s.formSubtitle}>{subtitle}</Text>
       </View>
 
       <View style={s.fieldGroup}>
-        <Text style={s.fieldLabel}>邮箱地址</Text>
+        <Text style={s.fieldLabel}>{i18n.t("lmpAccount.auth.emailLabel")}</Text>
         <FormTextInput
           placeholderTextColor={theme.colors.foregroundExtraMuted}
           placeholder="name@qq.com"
-          accessibilityLabel="邮箱地址"
+          accessibilityLabel={i18n.t("lmpAccount.auth.emailLabel")}
           style={s.input}
           keyboardType="email-address"
           autoCapitalize="none"
@@ -140,13 +147,13 @@ function LoginFormPane({
       </View>
 
       <View style={s.fieldGroup}>
-        <Text style={s.fieldLabel}>邮箱验证码</Text>
+        <Text style={s.fieldLabel}>{i18n.t("lmpAccount.auth.codeLabel")}</Text>
         <View style={s.otpRow}>
           <View style={s.otpInputWrap}>
             <FormTextInput
               placeholderTextColor={theme.colors.foregroundExtraMuted}
-              placeholder="6 位数字"
-              accessibilityLabel="验证码"
+              placeholder={i18n.t("lmpAccount.auth.codePlaceholder")}
+              accessibilityLabel={i18n.t("lmpAccount.auth.codeAria")}
               style={s.input}
               keyboardType="number-pad"
               maxLength={6}
@@ -157,7 +164,9 @@ function LoginFormPane({
             />
           </View>
           <AccountActionButton
-            label={seconds ? `${seconds}s` : "获取验证码"}
+            label={
+              seconds ? `${seconds}s` : i18n.t("lmpAccount.auth.getCode")
+            }
             disabled={pending || seconds > 0 || !email.trim()}
             onPress={onSendCode}
             variant="secondary"
@@ -176,12 +185,16 @@ function LoginFormPane({
           <View style={[s.checkbox, enableSharing && s.checkboxChecked]}>
             {enableSharing ? <View style={s.checkboxDot} /> : null}
           </View>
-          <Text style={s.toggleLabel}>登录后自动允许同账号网页/手机远程连接本机</Text>
+          <Text style={s.toggleLabel}>{i18n.t("lmpAccount.auth.autoAllow")}</Text>
         </PressHighlight>
       ) : null}
 
       <AccountActionButton
-        label={pending ? "正在验证并绑定本机…" : "进入工作区"}
+        label={
+          pending
+            ? i18n.t("lmpAccount.auth.verifyingBind")
+            : i18n.t("lmpAccount.auth.enterWorkspace")
+        }
         disabled={pending || code.length !== 6 || !email.trim()}
         onPress={onLogin}
       />
@@ -227,6 +240,7 @@ export function SciFiLoginScreen({
   onLogin: () => void;
 }) {
   const { theme } = useUnistyles();
+  useTranslation();
   const { width } = useWindowDimensions();
   const isWide = width >= 780;
   const isDesktop = platformMode === "desktop";
@@ -234,8 +248,8 @@ export function SciFiLoginScreen({
     ? "DESKTOP NODE // RELAY.LETMEPLAY.CN"
     : "WEB & MOBILE DECK // E2EE RELAY";
   const subtitle = isDesktop
-    ? "首次验证邮箱自动注册并绑定本机，登录状态本地持久保存，后续打开直接进入工作区。"
-    : "使用与电脑端相同的邮箱登录，自动绑定当前设备并加密直连你的在线电脑。";
+    ? i18n.t("lmpAccount.auth.loginBodyNew")
+    : i18n.t("lmpAccount.auth.loginBodyExisting");
 
   return (
     <View style={s.fullScreen}>
@@ -254,9 +268,9 @@ export function SciFiLoginScreen({
             </View>
             <View style={s.orangeRule} />
             <View style={s.capabilityList}>
-              <BrandCapability text="同账号自动发现并加密直连设备" />
-              <BrandCapability text="本地持久保持登录，无需反复验证" />
-              <BrandCapability text="统一管理 CLI 引擎、模型路由与远程终端" />
+              <BrandCapability text={i18n.t("lmpAccount.auth.capability1")} />
+              <BrandCapability text={i18n.t("lmpAccount.auth.capability2")} />
+              <BrandCapability text={i18n.t("lmpAccount.auth.capability3")} />
             </View>
             <View style={s.brandFooter}>
               <StatusPill label={nodeTag} tone="accent" />
@@ -298,7 +312,10 @@ function SlotDeviceItem({
   onStartRemove: (device: Device) => void;
 }) {
   const handlePress = useCallback(() => onStartRemove(device), [device, onStartRemove]);
-  const kindLabel = device.kind === "desktop" ? "电脑" : "控制端";
+  const kindLabel =
+    device.kind === "desktop"
+      ? i18n.t("lmpAccount.auth.kindDesktop")
+      : i18n.t("lmpAccount.auth.kindMobile");
 
   return (
     <View style={s.slotRow}>
@@ -307,11 +324,14 @@ function SlotDeviceItem({
           {kindLabel} · {device.label}
         </Text>
         <Text style={s.slotSub}>
-          {device.online ? "在线" : "离线"} · 最近活动 {new Date(device.seen).toLocaleString()}
+          {device.online
+            ? i18n.t("lmpAccount.auth.online")
+            : i18n.t("lmpAccount.auth.offline")}{" "}
+          · {i18n.t("lmpAccount.auth.lastSeen", { time: new Date(device.seen).toLocaleString() })}
         </Text>
       </View>
       <AccountActionButton
-        label="替换此设备"
+        label={i18n.t("lmpAccount.auth.replaceDevice")}
         disabled={pending}
         onPress={handlePress}
         variant="secondary"
@@ -351,8 +371,12 @@ export function SciFiSlotReplaceScreen({
   onLogout: () => void;
 }) {
   const { theme } = useUnistyles();
+  useTranslation();
   const conflicting = devices.filter((d) => d.kind === targetKind);
-  const slotName = targetKind === "desktop" ? "电脑端" : "网页 / 手机控制端";
+  const slotName =
+    targetKind === "desktop"
+      ? i18n.t("lmpAccount.auth.slotDesktop")
+      : i18n.t("lmpAccount.auth.slotMobile");
 
   return (
     <View style={s.fullScreen}>
@@ -361,11 +385,10 @@ export function SciFiSlotReplaceScreen({
         <TechCard style={s.replaceCard}>
           <View style={s.replaceHeader}>
             <StatusPill label={email} tone="accent" />
-            <Text style={s.formTitle}>绑定当前{slotName}</Text>
-            <Text style={s.formSubtitle}>
-              每个账号默认支持 1 台电脑 + 1
-              个控制端（网页/手机共用）。解绑旧设备后将自动绑定本机并进入工作区。
+            <Text style={s.formTitle}>
+              {i18n.t("lmpAccount.auth.bindTitle", { slot: slotName })}
             </Text>
+            <Text style={s.formSubtitle}>{i18n.t("lmpAccount.auth.bindBody")}</Text>
           </View>
 
           {conflicting.map((device) => (
@@ -379,13 +402,15 @@ export function SciFiSlotReplaceScreen({
 
           {removing ? (
             <View style={s.unbindPanel}>
-              <Text style={s.fieldLabel}>已向 {email} 发送解绑验证码，请输入 6 位数字</Text>
+              <Text style={s.fieldLabel}>
+                {i18n.t("lmpAccount.auth.codeSentTo", { email })}
+              </Text>
               <View style={s.otpRow}>
                 <View style={s.otpInputWrap}>
                   <FormTextInput
                     style={s.input}
                     initialValue=""
-                    placeholder="6 位解绑验证码"
+                    placeholder={i18n.t("lmpAccount.auth.unbindPlaceholder")}
                     placeholderTextColor={theme.colors.foregroundExtraMuted}
                     keyboardType="number-pad"
                     maxLength={6}
@@ -393,13 +418,18 @@ export function SciFiSlotReplaceScreen({
                   />
                 </View>
                 <AccountActionButton
-                  label="确认解绑并绑定本机"
+                  label={i18n.t("lmpAccount.auth.confirmUnbindBind")}
                   disabled={pending || pin.length !== 6}
                   onPress={onConfirmRemove}
                   compact
                 />
               </View>
-              <AccountActionButton label="取消" onPress={onCancelRemove} variant="ghost" compact />
+              <AccountActionButton
+                label={i18n.t("lmpAccount.auth.cancel")}
+                onPress={onCancelRemove}
+                variant="ghost"
+                compact
+              />
             </View>
           ) : null}
 
@@ -411,12 +441,12 @@ export function SciFiSlotReplaceScreen({
 
           <View style={s.replaceFooter}>
             <AccountActionButton
-              label="重新尝试绑定本机"
+              label={i18n.t("lmpAccount.auth.retryBind")}
               disabled={pending}
               onPress={onRetryBind}
             />
             <AccountActionButton
-              label="切换其他邮箱账号"
+              label={i18n.t("lmpAccount.auth.switchAccount")}
               disabled={pending}
               onPress={onLogout}
               variant="ghost"

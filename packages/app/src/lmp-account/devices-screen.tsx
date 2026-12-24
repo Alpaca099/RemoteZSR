@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useRouter } from "expo-router";
+import { useTranslation } from "react-i18next";
+import { i18n } from "@/i18n/i18next";
 import { FormTextInput } from "@/components/ui/form-field";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { useHosts } from "@/runtime/host-runtime";
@@ -13,25 +15,29 @@ import { SciFiBackdrop, StatusPill, TechCard } from "./sci-fi-backdrop";
 
 
 function formatDeviceKind(kind?: string): string {
-  if (kind === "desktop") return "电脑端";
-  if (kind === "mobile") return "控制端";
-  return "旧设备";
+  if (kind === "desktop") return i18n.t("lmpAccount.devices.kindDesktop");
+  if (kind === "mobile") return i18n.t("lmpAccount.devices.kindMobile");
+  return i18n.t("lmpAccount.devices.kindLegacy");
 }
 
 function resolveComputerPill(
   isActive: boolean,
   online: boolean,
 ): { label: string; tone: "online" | "accent" | "neutral" } {
-  if (isActive) return { label: "已加密连接", tone: "online" };
-  if (online) return { label: "在线", tone: "accent" };
-  return { label: "离线", tone: "neutral" };
+  if (isActive) return { label: i18n.t("lmpAccount.devices.active"), tone: "online" };
+  if (online) return { label: i18n.t("lmpAccount.devices.online"), tone: "accent" };
+  return { label: i18n.t("lmpAccount.devices.offline"), tone: "neutral" };
 }
 
 function resolveHeroStatusLabel(account: LmpAccountContextValue): string {
   if (account.mode === "desktop") {
-    return account.sharing ? "远控共享在线" : "远控共享已暂停";
+    return account.sharing
+      ? i18n.t("lmpAccount.devices.sharingOnline")
+      : i18n.t("lmpAccount.devices.sharingPaused");
   }
-  return account.isConnected ? "已加密连入电脑" : "待连接电脑";
+  return account.isConnected
+    ? i18n.t("lmpAccount.devices.connectedToComputer")
+    : i18n.t("lmpAccount.devices.waitingComputer");
 }
 
 function ComputerCard({
@@ -70,13 +76,13 @@ function ComputerCard({
         {isActive ? (
           <>
             <AccountActionButton
-              label="进入电脑工作区"
+              label={i18n.t("lmpAccount.devices.enterWorkspace")}
               disabled={pending}
               onPress={onEnterWorkspace}
               compact
             />
             <AccountActionButton
-              label="断开连接"
+              label={i18n.t("lmpAccount.devices.disconnect")}
               disabled={pending}
               onPress={onDisconnect}
               variant="secondary"
@@ -85,7 +91,11 @@ function ComputerCard({
           </>
         ) : (
           <AccountActionButton
-            label={computer.online ? "一键连接并控制此电脑" : "等待电脑上线"}
+            label={
+              computer.online
+                ? i18n.t("lmpAccount.devices.connectComputer")
+                : i18n.t("lmpAccount.devices.waitComputerOnline")
+            }
             disabled={!computer.online || pending}
             onPress={handleConnect}
             compact
@@ -130,12 +140,16 @@ function BoundDeviceCard({
           </View>
           <Text style={s.itemSub}>
             {formatDeviceKind(device.kind)}
-            {device.current ? " · 本机" : ""} · {device.online ? "在线" : "离线"} ·{" "}
+            {device.current ? i18n.t("lmpAccount.devices.thisDevice") : ""} ·{" "}
+            {device.online
+              ? i18n.t("lmpAccount.devices.online")
+              : i18n.t("lmpAccount.devices.offline")}{" "}
+            ·{" "}
             {new Date(device.seen).toLocaleString()}
           </Text>
         </View>
         <AccountActionButton
-          label="解绑"
+          label={i18n.t("lmpAccount.devices.unbind")}
           disabled={pending}
           onPress={handleRemove}
           variant="ghost"
@@ -145,13 +159,13 @@ function BoundDeviceCard({
 
       {removing ? (
         <View style={s.unbindInline}>
-          <Text style={s.unbindHint}>请输入发送到账号邮箱的 6 位解绑验证码：</Text>
+          <Text style={s.unbindHint}>{i18n.t("lmpAccount.devices.unbindHint")}</Text>
           <View style={s.otpRow}>
             <View style={s.otpInputWrap}>
               <FormTextInput
                 style={s.input}
                 initialValue=""
-                placeholder="6 位验证码"
+                placeholder={i18n.t("lmpAccount.devices.unbindPlaceholder")}
                 placeholderTextColor={theme.colors.foregroundExtraMuted}
                 keyboardType="number-pad"
                 maxLength={6}
@@ -159,13 +173,18 @@ function BoundDeviceCard({
               />
             </View>
             <AccountActionButton
-              label="确认解绑"
+              label={i18n.t("lmpAccount.devices.confirmUnbind")}
               disabled={pending || pin.length !== 6}
               onPress={onConfirmRemove}
               variant="danger"
               compact
             />
-            <AccountActionButton label="取消" onPress={onCancelRemove} variant="ghost" compact />
+            <AccountActionButton
+              label={i18n.t("lmpAccount.devices.cancel")}
+              onPress={onCancelRemove}
+              variant="ghost"
+              compact
+            />
           </View>
         </View>
       ) : null}
@@ -207,14 +226,24 @@ function ClientUpdatePanel({ account }: { account: LmpAccountContextValue }) {
     <View style={s.updatePanel}>
       <View style={s.updateHead}>
         <View style={s.updateHeadText}>
-          <Text style={s.updateTitle}>客户端更新</Text>
+          <Text style={s.updateTitle}>{i18n.t("lmpAccount.devices.clientUpdate")}</Text>
           <Text style={s.updateMeta}>
-            当前版本 {account.updateCurrentVersion ?? "—"}
-            {account.updateAvailableVersion ? ` · 可更新至 ${account.updateAvailableVersion}` : ""}
+            {i18n.t("lmpAccount.devices.currentVersion", {
+              version: account.updateCurrentVersion ?? "—",
+            })}
+            {account.updateAvailableVersion
+              ? i18n.t("lmpAccount.devices.updateAvailable", {
+                  version: account.updateAvailableVersion,
+                })
+              : ""}
           </Text>
         </View>
         <AccountActionButton
-          label={account.updateProgress === null ? "检查更新" : `下载中 ${account.updateProgress}%`}
+          label={
+            account.updateProgress === null
+              ? i18n.t("lmpAccount.devices.checkUpdate")
+              : i18n.t("lmpAccount.devices.downloading", { percent: account.updateProgress })
+          }
           onPress={account.checkUpdate}
           variant="secondary"
           compact
@@ -232,14 +261,14 @@ function ClientUpdatePanel({ account }: { account: LmpAccountContextValue }) {
       ) : null}
       {account.setUpdateAutoCheck ? (
         <UpdateSettingToggle
-          label="自动检查更新"
+          label={i18n.t("lmpAccount.devices.autoCheckUpdate")}
           value={account.updateAutoCheck ?? true}
           onToggle={account.setUpdateAutoCheck}
         />
       ) : null}
       {account.setUpdateWifiOnly ? (
         <UpdateSettingToggle
-          label="仅 Wi-Fi 下载"
+          label={i18n.t("lmpAccount.devices.wifiOnly")}
           value={account.updateWifiOnly ?? false}
           onToggle={account.setUpdateWifiOnly}
         />
@@ -258,10 +287,8 @@ function DesktopSharingSection({ account }: { account: LmpAccountContextValue })
       <View style={s.sectionHead}>
         <View style={s.sectionHeadText}>
           <Text style={s.sectionKicker}>HOST NODE // DESKTOP</Text>
-          <Text style={s.sectionTitle}>同账号远程控制</Text>
-          <Text style={s.sectionDesc}>
-            开启后，使用同一邮箱登录的网页版或手机端将自动发现这台电脑并建立端到端加密连接。
-          </Text>
+          <Text style={s.sectionTitle}>{i18n.t("lmpAccount.devices.remoteControlTitle")}</Text>
+          <Text style={s.sectionDesc}>{i18n.t("lmpAccount.devices.remoteControlBody")}</Text>
         </View>
         <PressHighlight
           accessibilityRole="switch"
@@ -276,17 +303,21 @@ function DesktopSharingSection({ account }: { account: LmpAccountContextValue })
 
       <View style={s.telemetryGrid}>
         <View style={s.telemetryCell}>
-          <Text style={s.telemetryLabel}>本机名称</Text>
-          <Text style={s.telemetryValue}>{account.deviceLabel || "我的电脑"}</Text>
+          <Text style={s.telemetryLabel}>{i18n.t("lmpAccount.devices.deviceName")}</Text>
+          <Text style={s.telemetryValue}>
+            {account.deviceLabel || i18n.t("lmpAccount.devices.myComputer")}
+          </Text>
         </View>
         <View style={s.telemetryCell}>
-          <Text style={s.telemetryLabel}>加密中继</Text>
+          <Text style={s.telemetryLabel}>{i18n.t("lmpAccount.devices.encryptedRelay")}</Text>
           <Text style={s.telemetryValue}>{account.relayEndpoint}</Text>
         </View>
         <View style={s.telemetryCell}>
-          <Text style={s.telemetryLabel}>共享状态</Text>
+          <Text style={s.telemetryLabel}>{i18n.t("lmpAccount.devices.shareStatus")}</Text>
           <Text style={[s.telemetryValue, account.sharing && s.telemetryAccent]}>
-            {account.sharing ? "已开启 · 同账号可直连" : "已关闭"}
+            {account.sharing
+              ? i18n.t("lmpAccount.devices.sharingOn")
+              : i18n.t("lmpAccount.devices.sharingOff")}
           </Text>
         </View>
       </View>
@@ -312,15 +343,13 @@ function RemoteComputersSection({
       <View style={s.sectionHead}>
         <View style={s.sectionHeadText}>
           <Text style={s.sectionKicker}>REMOTE TARGETS // E2EE</Text>
-          <Text style={s.sectionTitle}>我的在线电脑</Text>
-          <Text style={s.sectionDesc}>
-            同一邮箱下开启远程共享的电脑会直接出现在这里，点击即可进入工作区。
-          </Text>
+          <Text style={s.sectionTitle}>{i18n.t("lmpAccount.devices.onlineComputersTitle")}</Text>
+          <Text style={s.sectionDesc}>{i18n.t("lmpAccount.devices.onlineComputersBody")}</Text>
         </View>
         <View style={s.inlineActions}>
           {account.diagnose ? (
             <AccountActionButton
-              label="连接诊断"
+              label={i18n.t("lmpAccount.devices.diagnostics")}
               disabled={account.pending}
               onPress={account.diagnose}
               variant="secondary"
@@ -351,10 +380,8 @@ function RemoteComputersSection({
         </View>
       ) : (
         <View style={s.emptyBox}>
-          <Text style={s.emptyTitle}>暂未检测到在线电脑</Text>
-          <Text style={s.emptySub}>
-            请确保你的电脑端 LMP 已登录同一邮箱，并在左上角「设备连接」中打开「同账号远程控制」。
-          </Text>
+          <Text style={s.emptyTitle}>{i18n.t("lmpAccount.devices.noComputerTitle")}</Text>
+          <Text style={s.emptySub}>{i18n.t("lmpAccount.devices.noComputerBody")}</Text>
         </View>
       )}
     </TechCard>
@@ -381,23 +408,30 @@ function DevicesHeroCard({
       <View style={[s.heroRow, !isWide && s.heroRowStacked]}>
         <View style={s.heroMeta}>
           <Text style={s.sectionKicker}>ACCOUNT & RELAY CONTROL</Text>
-          <Text style={s.heroTitle}>设备连接</Text>
+          <Text style={s.heroTitle}>{i18n.t("lmpAccount.devices.heroTitle")}</Text>
           <View style={s.heroBadges}>
-            <StatusPill label={account.email || "未登录"} tone="accent" />
+            <StatusPill
+              label={account.email || i18n.t("lmpAccount.devices.notSignedIn")}
+              tone="accent"
+            />
             <StatusPill label={pillLabel} tone={isOnlinePill ? "online" : "neutral"} />
           </View>
         </View>
         <View style={s.heroActions}>
           {canEnterWorkspace ? (
             <AccountActionButton
-              label="进入电脑工作区"
+              label={i18n.t("lmpAccount.devices.enterWorkspace")}
               disabled={account.pending}
               onPress={onEnterWorkspace}
               compact
             />
           ) : null}
           <AccountActionButton
-            label={account.pending ? "同步中…" : "刷新状态"}
+            label={
+              account.pending
+                ? i18n.t("lmpAccount.devices.syncing")
+                : i18n.t("lmpAccount.devices.refresh")
+            }
             disabled={account.pending}
             onPress={account.refreshAll}
             variant="secondary"
@@ -416,6 +450,7 @@ function DevicesHeroCard({
 
 export function DevicesScreen() {
   const account = useLmpAccount();
+  useTranslation();
   const router = useRouter();
   const hosts = useHosts();
   const { width } = useWindowDimensions();
@@ -460,12 +495,8 @@ export function DevicesScreen() {
           <View style={s.inner}>
             <TechCard style={s.sectionCard}>
               <Text style={s.sectionKicker}>LOCAL DEV MODE</Text>
-              <Text style={s.heroTitle}>设备连接与云端账号</Text>
-              <Text style={s.sectionDesc}>
-                当前处于本地开发模式（未启用云端账号门禁）。使用打包后的 Windows 客户端 `LMP.exe`
-                或在开发启动时设置环境变量
-                `LMP_DEV_ACCOUNT=1`，即可在此统一管理账号登录、同账号远程控制和已绑定设备。
-              </Text>
+              <Text style={s.heroTitle}>{i18n.t("lmpAccount.devices.heroTitleCloud")}</Text>
+              <Text style={s.sectionDesc}>{i18n.t("lmpAccount.devices.devModeBody")}</Text>
             </TechCard>
           </View>
         </ScrollView>
@@ -509,12 +540,13 @@ export function DevicesScreen() {
               <View style={s.sectionHeadText}>
                 <Text style={s.sectionKicker}>BOUND SLOTS</Text>
                 <Text style={s.sectionTitle}>
-                  账号已绑定设备（电脑 {desktopCount}/1 · 控制端 {controllerCount}/1）
+                  {i18n.t("lmpAccount.devices.boundSummary", {
+                    desktop: desktopCount,
+                    controller: controllerCount,
+                  })}
                 </Text>
                 {isWide ? (
-                  <Text style={s.sectionDesc}>
-                    登录即自动绑定当前设备并持久记住登录态。需要更换设备时，直接解绑对应旧设备即可。
-                  </Text>
+                  <Text style={s.sectionDesc}>{i18n.t("lmpAccount.devices.boundHint")}</Text>
                 ) : null}
               </View>
             </View>
@@ -540,7 +572,7 @@ export function DevicesScreen() {
             {account.requestNotifications ? (
               <View style={s.extraRow}>
                 <AccountActionButton
-                  label="开启任务通知"
+                  label={i18n.t("lmpAccount.devices.taskNotifications")}
                   onPress={account.requestNotifications}
                   variant="secondary"
                   compact
@@ -551,7 +583,7 @@ export function DevicesScreen() {
 
           <View style={s.logoutRow}>
             <AccountActionButton
-              label="退出登录"
+              label={i18n.t("lmpAccount.devices.logout")}
               disabled={account.pending}
               onPress={account.logout}
               variant="ghost"

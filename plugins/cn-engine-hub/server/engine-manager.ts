@@ -1,4 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { serverText } from "./i18n.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -179,7 +180,7 @@ export function estimateDownloadPercent(input: {
     const pct = Math.min(76, Math.round(28 + 48 * ratio));
     return {
       stage: "downloading",
-      stageLabel: `正在下载依赖包（已拉取 ${totalFetched} 个资源）`,
+      stageLabel: serverText("em.stageDownloading", { count: totalFetched }),
       percent: pct,
     };
   }
@@ -188,7 +189,7 @@ export function estimateDownloadPercent(input: {
     const pct = Math.min(30, Math.round(12 + 18 * ratio));
     return {
       stage: "resolving",
-      stageLabel: `正在解析依赖树（已查询 ${input.manifestsFetched} 个包）`,
+      stageLabel: serverText("em.stageResolving", { count: input.manifestsFetched }),
       percent: pct,
     };
   }
@@ -196,7 +197,7 @@ export function estimateDownloadPercent(input: {
   const handshakePct = Math.min(18, Math.round(6 + (input.elapsedMs / 1_000) * 1.4));
   return {
     stage: "resolving",
-    stageLabel: "正在连接国内镜像并解析依赖…",
+    stageLabel: serverText("em.stageConnecting"),
     percent: handshakePct,
   };
 }
@@ -501,23 +502,23 @@ async function probeOfficialAuth(
       if (parsed.loggedIn === true) {
         return {
           authStatus: "logged_in",
-          authSummary: `已登录官方账号 (${parsed.authMethod || "Anthropic"})`,
+          authSummary: serverText("em.authLoggedInMethod", { method: parsed.authMethod || "Anthropic" }),
         };
       }
       if (parsed.loggedIn === false) {
         return {
           authStatus: "logged_out",
-          authSummary: "未登录官方账号（可点击「登录官方账号」，或免登录直接选用「其他厂商 API」）",
+          authSummary: serverText("em.authNotLoggedIn"),
         };
       }
     } catch {
       if (/"loggedIn"\s*:\s*true/i.test(combined)) {
-        return { authStatus: "logged_in", authSummary: "已登录官方 Anthropic" };
+        return { authStatus: "logged_in", authSummary: serverText("em.authLoggedInAnthropic") };
       }
       if (/"loggedIn"\s*:\s*false/i.test(combined)) {
         return {
           authStatus: "logged_out",
-          authSummary: "未登录官方账号（可点击「登录官方账号」，或免登录直接选用「其他厂商 API」）",
+          authSummary: serverText("em.authNotLoggedIn"),
         };
       }
     }
@@ -530,13 +531,13 @@ async function probeOfficialAuth(
     if (res.exitCode === 0 && /logged in/i.test(combined)) {
       return {
         authStatus: "logged_in",
-        authSummary: combined.split(/\r?\n/)[0]?.trim() || "已登录官方 ChatGPT",
+        authSummary: combined.split(/\r?\n/)[0]?.trim() || serverText("em.authLoggedInCodex"),
       };
     }
     if (combined.length > 0) {
       return {
         authStatus: "logged_out",
-        authSummary: "未登录官方 ChatGPT（可点击「登录官方账号」，或免登录选用「其他厂商 API」）",
+        authSummary: serverText("em.authNotLoggedInCodex"),
       };
     }
     return { authStatus: "unknown", authSummary: null };
@@ -555,7 +556,7 @@ async function probeOfficialAuth(
     if (res.exitCode !== 0) {
       return {
         authStatus: "logged_out",
-        authSummary: "未登录 Google / Antigravity 官方账号（可点击「登录官方账号」）",
+        authSummary: serverText("em.authNotLoggedInGoogle"),
       };
     }
     return { authStatus: "unknown", authSummary: null };
@@ -566,19 +567,19 @@ async function probeOfficialAuth(
     if (hasDshCredentialsFile(credPath)) {
       return {
         authStatus: "logged_in",
-        authSummary: "已识别本机 DeepSeek Harness 官方登录凭证 (~/.dsh/.credentials.yaml)",
+        authSummary: serverText("em.authDshCreds"),
       };
     }
     if (process.env.DEEPSEEK_API_KEY?.trim()) {
       return {
         authStatus: "logged_in",
-        authSummary: "已检测到环境变量 DEEPSEEK_API_KEY",
+        authSummary: serverText("em.authDshEnv"),
       };
     }
     return {
       authStatus: "logged_out",
       authSummary:
-        "未登录 DeepSeek 官方账号（可点击「登录官方账号」打开授权页，或在「API 路由」配置 DeepSeek Key）",
+        serverText("em.authNotLoggedInDeepSeek"),
     };
   }
 
@@ -593,37 +594,37 @@ function getOfficialLoginCommand(engineId: EngineId): {
     case "claude":
       return {
         args: ["auth", "login", "--claudeai"],
-        description: "Claude Code 官方 Anthropic 账号登录（浏览器授权）",
+        description: serverText("em.loginDescClaude"),
       };
     case "codex":
       return {
         args: ["login"],
-        description: "OpenAI Codex 官方 ChatGPT 账号登录（浏览器授权）",
+        description: serverText("em.loginDescCodex"),
       };
     case "opencode":
       return {
         args: ["auth", "login"],
-        description: "OpenCode 官方账号 / 渠道登录向导",
+        description: serverText("em.loginDescOpenCode"),
       };
     case "antigravity":
       return {
         args: ["login", "--no-browser"],
-        description: "Antigravity (Google) 官方账号登录（浏览器授权 + 粘贴授权码/回调链接）",
+        description: serverText("em.loginDescAntigravity"),
       };
     case "qwen-code":
       return {
         args: [],
-        description: "Qwen Code 官方账号授权",
+        description: serverText("em.loginDescQwen"),
       };
     case "gemini":
       return {
         args: [],
-        description: "Gemini CLI Google 账号授权",
+        description: serverText("em.loginDescGemini"),
       };
     case "dsh":
       return {
         args: ["--profile", "web", "--no-open", "--port", "0"],
-        description: "DeepSeek Harness (DSH) 官方网页登录向导（本地安全授权页）",
+        description: serverText("em.loginDescDsh"),
       };
   }
 }
@@ -983,8 +984,8 @@ export class EngineManager {
         ok: false,
         terminalId: null,
         reused: false,
-        title: "高级交互",
-        message: `未知引擎: ${input.engineId}`,
+        title: serverText("em.tuiTitle"),
+        message: serverText("em.unknownEngine", { id: input.engineId }),
       };
     }
 
@@ -994,14 +995,17 @@ export class EngineManager {
         ok: false,
         terminalId: null,
         reused: false,
-        title: `${item.name} · 高级交互`,
-        message: `${item.name} 尚未安装，请先到「CLI 引擎」一键安装`,
+        title: serverText("em.tuiTitleNamed", { name: item.name }),
+        message: serverText("em.notInstalled", { name: item.name }),
       };
     }
 
     const cleanCmd = input.initialCommand?.trim() || null;
     const displayTitle =
-      input.title?.trim() || (cleanCmd ? `${item.name} · ${cleanCmd}` : `${item.name} · 高级交互`);
+      input.title?.trim() ||
+      (cleanCmd
+        ? serverText("em.tuiTitleCommand", { name: item.name, command: cleanCmd })
+        : serverText("em.tuiTitleNamed", { name: item.name }));
 
     // Check if this (workspaceId, engineId) already has a live wrapped TUI to avoid duplicate memory usage
     try {
@@ -1030,8 +1034,8 @@ export class EngineManager {
           reused: true,
           title: existing.name,
           message: cleanCmd
-            ? `已复用「${existing.name}」并发送 ${cleanCmd}`
-            : `已切换到运行中的「${existing.name}」`,
+            ? serverText("em.tuiReused", { name: existing.name, command: cleanCmd })
+            : serverText("em.tuiSwitched", { name: existing.name }),
         };
       }
     } catch {
@@ -1096,8 +1100,8 @@ export class EngineManager {
         reused: false,
         title: displayTitle,
         message: cleanCmd
-          ? `已在应用内打开「${displayTitle}」，正在自动进入 ${cleanCmd}…`
-          : `已在应用内打开「${displayTitle}」（退出 CLI 时面板自动结束，闲置 30 分钟自动回收）`,
+          ? serverText("em.tuiOpenedCommand", { title: displayTitle, command: cleanCmd })
+          : serverText("em.tuiOpened", { title: displayTitle }),
       };
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : String(err);
@@ -1106,7 +1110,7 @@ export class EngineManager {
         terminalId: null,
         reused: false,
         title: displayTitle,
-        message: `无法拉起内置高级交互面板：${rawMsg}`,
+        message: serverText("em.tuiFailed", { message: rawMsg }),
       };
     } finally {
       const idx = this.pendingTuiLaunches.findIndex((p) => p.id === pendingId);
@@ -1246,7 +1250,7 @@ export class EngineManager {
       const authSummary =
         detected.authSummary ??
         (item.id === "antigravity" && pInfo?.status === "available"
-          ? "已识别本机 Antigravity 官方登录"
+          ? serverText("em.antigravityDetected")
           : null);
       const latestEntry = this.latestVersionCache.get(item.id);
       const latestVersion = latestEntry?.version ?? null;
@@ -1348,11 +1352,11 @@ export class EngineManager {
       }),
     );
 
-    let message = "所有已安装的 npm CLI 均已是最新版本";
+    let message = serverText("em.upToDate");
     if (checkedCount === 0) {
-      message = "当前尚未安装可检查更新的 npm CLI 引擎";
+      message = serverText("em.noneToCheck");
     } else if (updatesAvailable > 0) {
-      message = `发现 ${updatesAvailable} 个 CLI 引擎有新版本可更新`;
+      message = serverText("em.updatesAvailable", { count: updatesAvailable });
     }
 
     return { ok: true, checkedCount, updatesAvailable, message };
@@ -1401,7 +1405,7 @@ export class EngineManager {
         this.emit(
           candidate.id,
           "stdout",
-          `跳过自动更新 ${candidate.name}（当前有正在运行的会话，空闲后将自动升级）`,
+          serverText("em.skipAutoUpdate", { name: candidate.name }),
         );
         continue;
       }
@@ -1418,10 +1422,11 @@ export class EngineManager {
     }
 
     const parts: string[] = [];
-    if (updated.length > 0) parts.push(`已更新 ${updated.length} 个引擎`);
-    if (skipped.length > 0) parts.push(`跳过 ${skipped.length} 个运行中引擎`);
-    if (failed.length > 0) parts.push(`${failed.length} 个更新失败`);
-    const message = parts.length > 0 ? parts.join("，") : "所有目标 CLI 引擎均已是最新版本";
+    if (updated.length > 0) parts.push(serverText("em.updatedCount", { count: updated.length }));
+    if (skipped.length > 0) parts.push(serverText("em.skippedCount", { count: skipped.length }));
+    if (failed.length > 0) parts.push(serverText("em.failedCount", { count: failed.length }));
+    const message =
+      parts.length > 0 ? parts.join(serverText("em.listSeparator")) : serverText("em.allTargetsUpToDate");
 
     return {
       ok: failed.length === 0,
@@ -1544,11 +1549,11 @@ export class EngineManager {
     enabled: boolean,
   ): Promise<{ ok: boolean; message: string }> {
     const item = ENGINE_CATALOG.find((e) => e.id === engineId);
-    if (!item) return { ok: false, message: `未知引擎: ${engineId}` };
+    if (!item) return { ok: false, message: serverText("em.unknownEngine", { id: engineId }) };
 
     const detected = await this.detectEngine(item, true);
     if (enabled && !detected.binaryPath) {
-      return { ok: false, message: `${item.name} 尚未安装，请先点击一键安装` };
+      return { ok: false, message: serverText("em.notInstalledClick", { name: item.name }) };
     }
 
     const providerPatch: Record<string, unknown> = {
@@ -1577,8 +1582,11 @@ export class EngineManager {
     return {
       ok: true,
       message: enabled
-        ? `${item.name} 已绑定并启用（路径: ${detected.binaryPath ?? "默认"}）`
-        : `${item.name} 已在 LMP 中禁用`,
+        ? serverText("em.boundEnabled", {
+            name: item.name,
+            path: detected.binaryPath ?? serverText("em.defaultPath"),
+          })
+        : serverText("em.disabledInLmp", { name: item.name }),
     };
   }
 
@@ -1595,14 +1603,15 @@ export class EngineManager {
     options?: { proxyUrl?: string },
   ): Promise<{ ok: boolean; sessionId: string | null; message: string }> {
     const item = ENGINE_CATALOG.find((e) => e.id === engineId);
-    if (!item) return { ok: false, sessionId: null, message: `未知引擎: ${engineId}` };
+    if (!item)
+      return { ok: false, sessionId: null, message: serverText("em.unknownEngine", { id: engineId }) };
 
     const detected = await this.detectEngine(item, true);
     if (!detected.installed || !detected.binaryPath) {
       return {
         ok: false,
         sessionId: null,
-        message: `${item.name} 尚未安装，请先点击一键安装`,
+        message: serverText("em.notInstalledClick", { name: item.name }),
       };
     }
 
@@ -1625,7 +1634,10 @@ export class EngineManager {
       sessionId,
       engineId,
       phase: "started",
-      line: `正在启动 ${item.name} 官方授权流程（${item.binName}${loginSpec.args.length > 0 ? ` ${loginSpec.args.join(" ")}` : ""}）…`,
+      line: serverText("em.loginStarting", {
+          name: item.name,
+          command: `${item.binName}${loginSpec.args.length > 0 ? ` ${loginSpec.args.join(" ")}` : ""}`,
+        }),
     });
 
     const direct = resolveDirectExecutable(detected.binaryPath);
@@ -1648,7 +1660,7 @@ export class EngineManager {
         sessionId,
         engineId,
         phase: "failed",
-        line: "登录等待已超过 10 分钟，后台进程已自动清理回收。如需登录请重新点击「重新获取链接」。",
+        line: serverText("em.loginTimeout"),
       });
     }, LOGIN_SESSION_TIMEOUT_MS);
     timeoutTimer.unref?.();
@@ -1689,7 +1701,7 @@ export class EngineManager {
               sessionId,
               engineId,
               phase: "completed",
-              line: `${item.name} 官方账号登录成功！已同步新凭证，临时授权服务将在片刻后自动关闭。`,
+              line: serverText("em.loginSuccessSync", { name: item.name }),
             });
             void paseo.providers.refresh({ providers: [engineId] }).catch(() => undefined);
             setTimeout(() => killProcessTree(session.child.pid), 2_000).unref?.();
@@ -1711,7 +1723,7 @@ export class EngineManager {
             engineId,
             phase: "url",
             url,
-            line: `已获取官方登录链接：${url}`,
+            line: serverText("em.loginLinkObtained", { url }),
           });
           armDshCredentialWatcher();
         }
@@ -1772,7 +1784,7 @@ export class EngineManager {
         sessionId,
         engineId,
         phase: "failed",
-        line: `启动登录进程失败：${err.message}`,
+        line: serverText("em.loginProcessFailed", { message: err.message }),
       });
     });
 
@@ -1789,7 +1801,7 @@ export class EngineManager {
           sessionId,
           engineId,
           phase: "completed",
-          line: `${item.name} 官方账号登录成功！正在同步可用模型列表…`,
+          line: serverText("em.loginSuccessModels", { name: item.name }),
         });
         void paseo.providers.refresh({ providers: [engineId] }).catch(() => undefined);
       } else {
@@ -1797,7 +1809,7 @@ export class EngineManager {
           sessionId,
           engineId,
           phase: "failed",
-          line: `登录流程已结束（退出码 ${code ?? "未知"}）。如尚未完成，可点击「重新获取链接」重试。`,
+          line: serverText("em.loginEnded", { code: code ?? serverText("em.unknown") }),
         });
       }
     });
@@ -1805,14 +1817,14 @@ export class EngineManager {
     return {
       ok: true,
       sessionId,
-      message: `正在获取 ${item.name} 官方登录链接…`,
+      message: serverText("em.fetchingLoginLink", { name: item.name }),
     };
   }
 
   sendLoginInput(sessionId: string, text: string): { ok: boolean; message: string } {
     const session = this.activeLogins.get(sessionId);
     if (!session || !session.child.stdin || session.child.stdin.destroyed) {
-      return { ok: false, message: "当前登录会话已结束，请重新点击登录" };
+      return { ok: false, message: serverText("em.loginSessionEnded") };
     }
     try {
       session.child.stdin.write(`${text.trim()}\n`);
@@ -1820,13 +1832,15 @@ export class EngineManager {
         sessionId,
         engineId: session.engineId,
         phase: "output",
-        line: text.trim() ? "→ 已提交授权码，等待官方校验…" : "→ 已发送回车确认…",
+        line: text.trim() ? serverText("em.codeSubmitted") : serverText("em.enterSent"),
       });
-      return { ok: true, message: "已提交到登录进程，请稍候校验结果" };
+      return { ok: true, message: serverText("em.submittedToProcess") };
     } catch (err) {
       return {
         ok: false,
-        message: `发送失败：${err instanceof Error ? err.message : String(err)}`,
+        message: serverText("em.sendFailed", {
+        message: err instanceof Error ? err.message : String(err),
+      }),
       };
     }
   }
@@ -1843,7 +1857,7 @@ export class EngineManager {
       sessionId,
       engineId: session.engineId,
       phase: "canceled",
-      line: "已取消本次登录流程",
+      line: serverText("em.loginCanceled"),
     });
     return true;
   }
@@ -1866,7 +1880,7 @@ export class EngineManager {
         engineId,
         binaryPath: null,
         version: null,
-        message: `未知引擎: ${engineId}`,
+        message: serverText("em.unknownEngine", { id: engineId }),
       };
     }
 
@@ -1879,7 +1893,11 @@ export class EngineManager {
           engineId,
           binaryPath: detected.binaryPath,
           version: detected.version,
-          message: `检测到本机已安装 ${item.name} (${detected.version ?? "已就绪"})，${bind.message}`,
+          message: serverText("em.detectedInstalled", {
+        name: item.name,
+        version: detected.version ?? serverText("em.ready"),
+        message: bind.message,
+      }),
         };
       }
       return {
@@ -1887,7 +1905,7 @@ export class EngineManager {
         engineId,
         binaryPath: null,
         version: null,
-        message: `${item.name} 为官方独立安装包，请先访问 ${item.docsUrl} 安装后再点击「重新检测并绑定」`,
+        message: serverText("em.manualInstall", { name: item.name, url: item.docsUrl }),
       };
     }
 
@@ -1897,7 +1915,7 @@ export class EngineManager {
         engineId,
         binaryPath: null,
         version: null,
-        message: `${item.name} 正在安装中，请稍候…`,
+        message: serverText("em.installingWait", { name: item.name }),
       };
     }
 
@@ -1906,7 +1924,11 @@ export class EngineManager {
     const operation: EngineInstallOperation =
       options.operation ?? (wasInstalled ? "update" : "install");
     const opVerb =
-      operation === "update" ? "更新" : operation === "preinstall" ? "默认预装" : "安装";
+      operation === "update"
+    ? serverText("em.opUpdate")
+    : operation === "preinstall"
+      ? serverText("em.opPreinstall")
+      : serverText("em.opInstall");
 
     this.installing.add(engineId);
     const startedAt = Date.now();
@@ -1914,8 +1936,10 @@ export class EngineManager {
     let manifestsFetched = 0;
     let tarballsFetched = 0;
     let currentStage: EngineInstallStage = "preparing";
-    let currentStageLabel = `准备${opVerb}环境…`;
-    let latestDetail = `镜像源：${options.registry.trim() || "https://registry.npmmirror.com"}`;
+    let currentStageLabel = serverText("em.prepareOp", { op: opVerb });
+    let latestDetail = serverText("em.mirrorSource", {
+    registry: options.registry.trim() || "https://registry.npmmirror.com",
+  });
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
     const pushProgress = (
@@ -1961,9 +1985,17 @@ export class EngineManager {
         );
       }
 
-      pushProgress("started", `开始${opVerb} ${item.name} (${pkgSpec})，镜像源: ${registry}`, {
+      pushProgress(
+    "started",
+    serverText("em.startOp", {
+      op: opVerb,
+      name: item.name,
+      package: pkgSpec,
+      registry,
+    }),
+    {
         stage: "preparing",
-        stageLabel: `准备${opVerb}环境…`,
+        stageLabel: serverText("em.prepareOp", { op: opVerb }),
         percent: 6,
         detail: `${pkgSpec} · ${registry}`,
       });
@@ -2032,13 +2064,18 @@ export class EngineManager {
               tarballsFetched,
               elapsedMs: Date.now() - startedAt,
             });
-            const detail = parsed.resourceName ? `正在拉取 ${parsed.resourceName}` : latestDetail;
+            const detail = parsed.resourceName
+      ? serverText("em.fetchingResource", { resource: parsed.resourceName })
+      : latestDetail;
             const shouldLogMilestone = total === 1 || total - lastMilestoneLogged >= 15;
             if (shouldLogMilestone) {
               lastMilestoneLogged = total;
               pushProgress(
                 "stdout",
-                `${est.stageLabel}（当前：${parsed.resourceName || pkgSpec}）`,
+                serverText("em.stageWithCurrent", {
+      stage: est.stageLabel,
+      current: parsed.resourceName || pkgSpec,
+    }),
                 {
                   stage: est.stage,
                   stageLabel: est.stageLabel,
@@ -2060,8 +2097,8 @@ export class EngineManager {
           if (parsed.kind === "reify" || parsed.kind === "summary") {
             const label =
               parsed.packageCount !== undefined
-                ? `已完成 ${parsed.packageCount} 个依赖包安装，正在校验…`
-                : "正在解压并构建可执行文件…";
+                ? serverText("em.installedPackages", { count: parsed.packageCount })
+                : serverText("em.extracting");
             pushProgress("stdout", line, {
               stage: "extracting",
               stageLabel: label,
@@ -2096,30 +2133,38 @@ export class EngineManager {
       }
 
       if (exitCode !== 0) {
-        const msg = `${opVerb}失败 (退出码 ${exitCode})${stderrTail ? `: ${stderrTail.trim()}` : ""}`;
+        const msg = serverText("em.opFailed", {
+      op: opVerb,
+      code: exitCode,
+      detail: stderrTail ? `: ${stderrTail.trim()}` : "",
+    });
         pushProgress("failed", msg, {
           stage: "failed",
-          stageLabel: `${opVerb}失败`,
+          stageLabel: serverText("em.opFailedStage", { op: opVerb }),
           percent: currentPercent,
-          detail: stderrTail.trim().slice(0, 140) || `退出码 ${exitCode}`,
+          detail: stderrTail.trim().slice(0, 140) || serverText("em.exitCode", { code: exitCode }),
         });
         return { ok: false, engineId, binaryPath: null, version: null, message: msg };
       }
 
-      pushProgress("configuring", "依赖已就绪，正在验证 CLI 可执行文件与版本号…", {
+      pushProgress("configuring", serverText("em.verifyingCli"), {
         stage: "verifying",
-        stageLabel: "正在验证 CLI 版本与可执行文件…",
+        stageLabel: serverText("em.verifyingVersion"),
         percent: 90,
-        detail: `检查 ${item.binName} --version`,
+        detail: serverText("em.checkVersion", { bin: item.binName }),
       });
 
       this.cache.delete(engineId);
       const detected = await this.detectEngine(item, true);
       if (!detected.binaryPath) {
-        const msg = `npm ${opVerb}已完成，但未在 ${engineDir} 中找到可执行文件 ${item.binName}`;
+        const msg = serverText("em.binaryNotFound", {
+      op: opVerb,
+      dir: engineDir,
+      bin: item.binName,
+    });
         pushProgress("failed", msg, {
           stage: "failed",
-          stageLabel: "未找到 CLI 可执行文件",
+          stageLabel: serverText("em.binaryNotFoundStage"),
           percent: 90,
           detail: msg,
         });
@@ -2128,19 +2173,31 @@ export class EngineManager {
 
       pushProgress(
         "configuring",
-        `已${opVerb} ${item.name} ${detected.version ?? ""}，正在自动绑定到 LMP…`,
+        serverText("em.installedBinding", {
+      op: opVerb,
+      name: item.name,
+      version: detected.version ?? "",
+    }),
         {
           stage: "binding",
-          stageLabel: "正在绑定并注册到 LMP…",
+          stageLabel: serverText("em.bindingStage"),
           percent: 95,
           detail: `${item.name}${detected.version ? ` v${detected.version}` : ""}`,
         },
       );
       const bindResult = await this.bindToPaseo(paseo, engineId, true);
-      const finalMsg = `${item.name} ${detected.version ?? ""} ${opVerb}完成！${bindResult.message}`;
+      const finalMsg = serverText("em.opDone", {
+      name: item.name,
+      version: detected.version ?? "",
+      op: opVerb,
+      message: bindResult.message,
+    });
       pushProgress("completed", finalMsg, {
         stage: "completed",
-        stageLabel: `${opVerb}完成${detected.version ? ` (v${detected.version})` : ""}`,
+        stageLabel: serverText("em.opDoneStage", {
+      op: opVerb,
+      version: detected.version ? ` (v${detected.version})` : "",
+    }),
         percent: 100,
         detail: bindResult.message,
       });
@@ -2152,10 +2209,13 @@ export class EngineManager {
         message: finalMsg,
       };
     } catch (err) {
-      const msg = `${opVerb}异常: ${err instanceof Error ? err.message : String(err)}`;
+      const msg = serverText("em.opError", {
+      op: opVerb,
+      message: err instanceof Error ? err.message : String(err),
+    });
       pushProgress("failed", msg, {
         stage: "failed",
-        stageLabel: `${opVerb}异常`,
+        stageLabel: serverText("em.opErrorStage", { op: opVerb }),
         percent: currentPercent,
         detail: msg.slice(0, 140),
       });

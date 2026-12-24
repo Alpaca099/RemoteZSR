@@ -43,6 +43,7 @@
  *        `adapter.getStatus().publicUrl` — ZERO UI or Mini Program changes required!
  */
 
+import { serverText } from "./i18n.js";
 import type { MobileRelayMode } from "../shared/contracts.js";
 
 export interface MobileRelayStartConfig {
@@ -84,7 +85,7 @@ export class OutboundWssRelayAdapter implements MobileRelayAdapter {
   private relayServerUrl = "";
   private publicUrl: string | null = null;
   private connected = false;
-  private statusMessage = "等待接入自建外网中继服务端";
+  private statusMessage = serverText("mr.waiting");
 
   async start(config: MobileRelayStartConfig): Promise<void> {
     this.relayServerUrl = normalizeBaseUrl(
@@ -96,7 +97,7 @@ export class OutboundWssRelayAdapter implements MobileRelayAdapter {
 
     if (!this.relayServerUrl) {
       this.statusMessage =
-        "已切换至自建出站隧道模式，请在设置中填写中继地址（LMP_MOBILE_RELAY_URL）并由服务端同学完成 OutboundWssRelayAdapter 对接";
+        serverText("mr.wssMode");
       return;
     }
 
@@ -119,7 +120,7 @@ export class OutboundWssRelayAdapter implements MobileRelayAdapter {
     //      and stream `ws_open`/`ws_frame`/`ws_close` -> `ws://127.0.0.1:${config.localPort}/ws`.
     //   5. Cleanly close the outbound socket in `stop()`.
     // ========================================================================
-    this.statusMessage = `已配置自建中继端点 ${this.relayServerUrl}（等待服务端协议对接，当前自动回退局域网直连）`;
+    this.statusMessage = serverText("mr.configured", { url: this.relayServerUrl });
   }
 
   async stop(): Promise<void> {
@@ -188,15 +189,15 @@ export class CompositeMobileRelayAdapter implements MobileRelayAdapter {
         connected: Boolean(this.publicUrl),
         publicUrl: this.publicUrl,
         message: this.publicUrl
-          ? `已通过公网反向代理暴露：${this.publicUrl}`
-          : "已选公网代理模式，但尚未填写公网域名（回退局域网直连）",
+          ? serverText("mr.publicExposed", { url: this.publicUrl })
+          : serverText("mr.publicMissing"),
       };
     }
     return {
       mode: "lan_direct",
       connected: true,
       publicUrl: null,
-      message: "局域网直连模式（同 Wi-Fi 免服务器；原生通道仍默认复用 Paseo 官方中继）",
+      message: serverText("mr.lanMode"),
     };
   }
 }

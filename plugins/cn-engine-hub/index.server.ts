@@ -1,3 +1,4 @@
+import { serverText } from "./server/i18n.js";
 import type { PaseoApi, PluginServerContext } from "@getpaseo/plugin/server";
 import {
   COMPOSER_ROUTE_META_KEY,
@@ -16,6 +17,7 @@ import {
   engineLoginEventsSub,
   getComposerOptionsRpc,
   getHubSnapshotRpc,
+  setHubLocaleRpc,
   getMobileBridgeStatusRpc,
   getPairCodeRpc,
   getSecretaryStateRpc,
@@ -66,6 +68,7 @@ import { SecretaryMemoryStore, toSecretaryConfigView } from "./server/secretary/
 import { SECRETARY_META_KEY, SecretaryOrchestrator } from "./server/secretary/orchestrator.js";
 import { transcribeSecretaryAudio } from "./server/secretary/transcribe.js";
 import { HubStore, toModelRouteView } from "./server/store.js";
+import { setHubLocale } from "./server/i18n.js";
 
 const DEFAULT_SETTINGS: RuntimeHubSettings = {
   npmRegistry: "https://registry.npmmirror.com",
@@ -100,6 +103,11 @@ export default function contribute(server: PluginServerContext) {
     engineManager,
   });
   const settingsApi = server.registerSettings(hubSettings);
+
+  server.handle(setHubLocaleRpc, async ({ locale }) => {
+    setHubLocale(locale);
+    return { ok: true };
+  });
 
   let currentSettings: RuntimeHubSettings = { ...DEFAULT_SETTINGS };
   let livePaseo: PaseoApi | null = server.paseo ?? null;
@@ -180,8 +188,8 @@ export default function contribute(server: PluginServerContext) {
   }
 
   function describeTarget(target: SessionRouteTarget | null): string {
-    if (!target || target.kind === "direct") return "官方订阅直连";
-    if (target.kind === "auto") return "自动主线路（含故障转移）";
+    if (!target || target.kind === "direct") return serverText("is.direct");
+    if (target.kind === "auto") return serverText("is.autoRoute");
     const route = store.getRouteById(target.routeId);
     if (!route) return target.modelId || target.routeId;
     return `${route.name} · ${target.modelId || route.model}`;
@@ -240,13 +248,13 @@ export default function contribute(server: PluginServerContext) {
         return {
           ok: true,
           action: "hot_switched",
-          message: `已热切换模型至「${describeTarget(nextGatewayTarget)}」（下条消息直接生效，保留全部上下文）`,
+          message: serverText("is.hotSwitched", { target: describeTarget(nextGatewayTarget) }),
         };
       }
       return {
         ok: true,
         action: "saved_only",
-        message: `当前已使用「${describeTarget(nextGatewayTarget)}」`,
+        message: serverText("is.alreadyUsing", { target: describeTarget(nextGatewayTarget) }),
       };
     }
 
@@ -261,8 +269,8 @@ export default function contribute(server: PluginServerContext) {
         action: "codex_boundary",
         message:
           prevMode === "direct"
-            ? "当前 Codex 对话运行在官方 ChatGPT 账号中；如需使用第三方 API 模型请新建一个 Codex 对话（第三方 API 模型之间支持对话内实时热切）"
-            : "当前 Codex 对话运行在第三方 API 隔离模式；不同第三方模型间可随时热切，切回官方 ChatGPT 账号请新建 Codex 对话",
+            ? serverText("is.codexBoundaryOfficial")
+            : serverText("is.codexBoundaryThirdParty"),
       };
     }
 
@@ -276,14 +284,17 @@ export default function contribute(server: PluginServerContext) {
         return {
           ok: true,
           action: "reloaded",
-          message: `已无缝重载对话引擎并切换至「${describeTarget(nextGatewayTarget)}」`,
+          message: serverText("is.reloaded", { target: describeTarget(nextGatewayTarget) }),
         };
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
         return {
           ok: true,
           action: "saved_only",
-          message: `已保存路由「${describeTarget(nextGatewayTarget)}」（重载提示：${errMsg}）`,
+          message: serverText("is.savedReloadHint", {
+            target: describeTarget(nextGatewayTarget),
+            error: errMsg,
+          }),
         };
       }
     }
@@ -292,7 +303,7 @@ export default function contribute(server: PluginServerContext) {
     return {
       ok: true,
       action: "saved_only",
-      message: `已保存模型目标「${describeTarget(nextGatewayTarget)}」`,
+      message: serverText("is.savedTarget", { target: describeTarget(nextGatewayTarget) }),
     };
   }
 
@@ -327,7 +338,7 @@ export default function contribute(server: PluginServerContext) {
         action: "no_route",
         routeTarget: null,
         resentText: null,
-        message: "尚未配置可用的 API 线路，请先在「API 路由」添加 DeepSeek / 智谱 / Kimi 等线路",
+        message: serverText("is.noApiRoutes"),
       };
     }
 
@@ -361,7 +372,9 @@ export default function contribute(server: PluginServerContext) {
       action: syncRes.action,
       routeTarget: target,
       resentText,
-      message: resentText ? `${syncRes.message}，并已自动重发上一条消息` : syncRes.message,
+      message: resentText
+        ? serverText("is.resent", { message: syncRes.message })
+        : syncRes.message,
     };
   }
 
@@ -487,9 +500,9 @@ export default function contribute(server: PluginServerContext) {
       name: e.name,
       description: e.installed
         ? e.supportsGatewayEnv
-          ? "已就绪 · 支持官方直连与任意 API 路由"
-          : "已就绪 · 官方订阅直连独占"
-        : "未安装 · 请先到左侧「CLI 引擎」一键安装",
+          ? serverText("is.readyBoth")
+          : serverText("is.readyOfficialOnly")
+        : serverText("is.notInstalled"),
       supportsGatewayEnv: e.supportsGatewayEnv,
       installed: e.installed,
       paseoEnabled: e.paseoEnabled,
@@ -501,8 +514,8 @@ export default function contribute(server: PluginServerContext) {
     const options: ComposerRouteOption[] = [
       {
         value: ROUTE_TARGET_DIRECT,
-        label: "官方直连",
-        description: "保持该 CLI 原生官方账号与左侧模型列表，绝不走第三方 API 网关",
+        label: serverText("is.directLabel"),
+        description: serverText("is.directDesc"),
       },
     ];
     for (const route of enabledRoutes) {
@@ -521,11 +534,11 @@ export default function contribute(server: PluginServerContext) {
     }
     options.push({
       value: ROUTE_TARGET_AUTO,
-      label: "自动主线路（含容灾）",
+      label: serverText("is.autoLabel"),
       description:
         enabledRoutes.length > 0
-          ? `走「${enabledRoutes[0]!.name}」主线路，429/5xx 自动切备用线路`
-          : "尚未配置第三方 API 线路，请在「API 路由」添加",
+          ? serverText("is.autoDescWithRoute", { name: enabledRoutes[0]!.name })
+          : serverText("is.autoDescNoRoute"),
     });
 
     return {
@@ -544,7 +557,7 @@ export default function contribute(server: PluginServerContext) {
     const parsedRequested = parseRouteTarget(target);
     const targetLabel = describeTarget(parsedRequested);
     let action: "hot_switched" | "reloaded" | "saved_only" | "codex_boundary" = "saved_only";
-    let message = `已保存目标：${targetLabel}`;
+    let message = serverText("is.savedTargetPlain", { target: targetLabel });
 
     try {
       const list = await paseo.agents.list();
@@ -563,7 +576,7 @@ export default function contribute(server: PluginServerContext) {
       }
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      message = `已保存模型目标「${targetLabel}」（${errMsg}）`;
+      message = serverText("is.savedTargetError", { target: targetLabel, error: errMsg });
     }
 
     return { ok: true, action, message };
@@ -760,10 +773,13 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(activateRouteRpc, async ({ id }) => {
     const route = store.activateRoute(id);
-    if (!route) return { ok: false, message: "未找到该模型线路" };
+    if (!route) return { ok: false, message: serverText("is.routeNotFound") };
     return {
       ok: true,
-      message: `已将「${route.name}」设为 ${route.protocol.toUpperCase()} 主线路`,
+      message: serverText("is.setPrimary", {
+        name: route.name,
+        protocol: route.protocol.toUpperCase(),
+      }),
     };
   });
 
@@ -778,7 +794,12 @@ export default function contribute(server: PluginServerContext) {
   server.handle(testRouteRpc, async ({ id }) => {
     const route = store.getRouteById(id);
     if (!route) {
-      return { ok: false, latencyMs: 0, statusCode: null, message: "未找到该模型线路" };
+      return {
+      ok: false,
+      latencyMs: 0,
+      statusCode: null,
+      message: serverText("is.routeNotFound"),
+    };
     }
     return gateway.testRoute(route);
   });
@@ -869,7 +890,9 @@ export default function contribute(server: PluginServerContext) {
       ok: true,
       config: toSecretaryConfigView(secretaryMemoryStore.getConfig()),
       recreated,
-      message: recreated ? "已切换大肥鱼 CLI / 模型，下条指令将自动生效" : "大肥鱼秘书配置已保存",
+      message: recreated
+        ? serverText("is.secretarySwitched")
+        : serverText("is.secretarySaved"),
     };
   });
 

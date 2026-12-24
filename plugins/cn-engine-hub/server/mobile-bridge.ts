@@ -1,3 +1,4 @@
+import { serverText } from "./i18n.js";
 import { timingSafeEqual } from "node:crypto";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
@@ -633,7 +634,7 @@ export class MobileBridgeServer {
 
       const paseo = this.deps.getPaseo();
       if (!paseo) {
-        this.sendTo(client, { type: "error", message: "桌面端主进程尚未就绪，请稍后重试" });
+        this.sendTo(client, { type: "error", message: serverText("mb.desktopNotReady") });
         return;
       }
 
@@ -709,7 +710,7 @@ export class MobileBridgeServer {
 
     if (method === "POST" && pathname === "/v1/pair-codes") {
       if (!this.isAuthorized(req, parsedUrl)) {
-        sendJson(res, 401, { ok: false, error: "UNAUTHORIZED", message: "缺少有效授权令牌" });
+        sendJson(res, 401, { ok: false, error: "UNAUTHORIZED", message: serverText("mb.missingAuthToken") });
         return;
       }
       const body = await readJsonBody(req);
@@ -760,7 +761,7 @@ export class MobileBridgeServer {
             : "";
         const authorizedByToken = this.isAuthorized(req, parsedUrl);
         if (!authorizedByToken && !revokeSecret) {
-          sendJson(res, 401, { ok: false, error: "UNAUTHORIZED", message: "缺少撤销凭证" });
+          sendJson(res, 401, { ok: false, error: "UNAUTHORIZED", message: serverText("mb.missingRevokeProof") });
           return;
         }
         const ok = this.pairCodeManager.localStore.revoke(
@@ -772,7 +773,7 @@ export class MobileBridgeServer {
       }
     }
 
-    sendJson(res, 404, { ok: false, error: "NOT_FOUND", message: "未知的配对码接口路径" });
+    sendJson(res, 404, { ok: false, error: "NOT_FOUND", message: serverText("mb.unknownPairPath") });
   }
 
   private async routeAuthenticated(
@@ -809,7 +810,7 @@ export class MobileBridgeServer {
       const body = await readJsonBody(req);
       const route = this.deps.store.upsertRoute({
         id: typeof body.id === "string" ? body.id : undefined,
-        name: String(body.name ?? "新线路").trim() || "新线路",
+        name: String(body.name ?? serverText("mb.newRoute")).trim() || serverText("mb.newRoute"),
         protocol: body.protocol === "anthropic" ? "anthropic" : "openai",
         sourceCategory: body.sourceCategory === "relay" ? "relay" : "vendor",
         baseUrl: String(body.baseUrl ?? "").trim(),
@@ -831,13 +832,15 @@ export class MobileBridgeServer {
         const route = this.deps.store.activateRoute(routeId);
         sendJson(res, route ? 200 : 404, {
           ok: Boolean(route),
-          message: route ? `已设为 ${route.protocol.toUpperCase()} 默认主线路` : "未找到该线路",
+          message: route
+          ? serverText("mb.setDefaultRoute", { protocol: route.protocol.toUpperCase() })
+          : serverText("mb.routeNotFound"),
         });
         return;
       }
       const route = this.deps.store.getRouteById(routeId);
       if (!route) {
-        sendJson(res, 404, { ok: false, message: "未找到该线路" });
+        sendJson(res, 404, { ok: false, message: serverText("mb.routeNotFound") });
         return;
       }
       const result = await this.deps.gateway.testRoute(route);
@@ -872,7 +875,7 @@ export class MobileBridgeServer {
     if (!paseo) {
       sendJson(res, 503, {
         ok: false,
-        error: "桌面端 LMP 守护进程尚未初始化完成，请在电脑端打开 LMP 后重试",
+        error: serverText("mb.daemonNotReady"),
       });
       return;
     }
@@ -926,8 +929,8 @@ export class MobileBridgeServer {
             label: m.label,
             routeTarget: ROUTE_TARGET_DIRECT,
             sourceGroup: "official" as const,
-            sourceTag: "官方订阅",
-            description: `${e.name} 原生直连`,
+            sourceTag: serverText("mb.officialSubscription"),
+            description: serverText("mb.nativeDirect", { name: e.name }),
           }));
           const thirdPartyModels = e.supportsGatewayEnv
             ? enabledRoutes.flatMap((route) =>
@@ -936,7 +939,10 @@ export class MobileBridgeServer {
                   label: modelId,
                   routeTarget: `route:${route.id}::${modelId}`,
                   sourceGroup: route.sourceCategory,
-                  sourceTag: route.sourceCategory === "relay" ? "第三方中转站" : "其他厂商",
+                  sourceTag:
+            route.sourceCategory === "relay"
+              ? serverText("mb.thirdPartyRelay")
+              : serverText("mb.otherVendor"),
                   description: route.name,
                 })),
               )
@@ -1043,7 +1049,7 @@ export class MobileBridgeServer {
         .map((a) => ({
           id: a.id,
           workspaceId: a.workspaceId,
-          title: a.title || "新对话",
+          title: a.title || serverText("mb.newChat"),
           provider: a.provider,
           model: a.model ?? a.runtimeInfo?.model ?? null,
           routeTarget:
@@ -1066,7 +1072,7 @@ export class MobileBridgeServer {
       const workspaceId = typeof body.workspaceId === "string" ? body.workspaceId.trim() : "";
       const provider = typeof body.provider === "string" ? body.provider.trim() : "";
       if (!provider) {
-        sendJson(res, 400, { ok: false, error: "请选择 CLI 引擎" });
+        sendJson(res, 400, { ok: false, error: serverText("mb.chooseEngine") });
         return;
       }
 
@@ -1123,7 +1129,7 @@ export class MobileBridgeServer {
         agent: {
           id: handle.id,
           workspaceId: a?.workspaceId ?? (workspaceId || null),
-          title: a?.title ?? title ?? "新对话",
+          title: a?.title ?? title ?? serverText("mb.newChat"),
           provider: a?.provider ?? provider,
           model: a?.model ?? a?.runtimeInfo?.model ?? modelId,
           routeTarget,
@@ -1152,7 +1158,7 @@ export class MobileBridgeServer {
       if (!sub && method === "GET") {
         const refreshed = await handle.refresh();
         if (!refreshed) {
-          sendJson(res, 404, { ok: false, error: "对话不存在" });
+          sendJson(res, 404, { ok: false, error: serverText("mb.chatNotFound") });
           return;
         }
         const a = refreshed.agent;
@@ -1173,7 +1179,7 @@ export class MobileBridgeServer {
           agent: {
             id: a.id,
             workspaceId: a.workspaceId,
-            title: a.title || "新对话",
+            title: a.title || serverText("mb.newChat"),
             provider: a.provider,
             model: a.model ?? a.runtimeInfo?.model ?? null,
             routeTarget,
@@ -1233,7 +1239,7 @@ export class MobileBridgeServer {
           agent: a
             ? {
                 id: a.id,
-                title: a.title || "新对话",
+                title: a.title || serverText("mb.newChat"),
                 provider: a.provider,
                 model: a.model ?? a.runtimeInfo?.model ?? null,
                 routeTarget,
@@ -1251,7 +1257,7 @@ export class MobileBridgeServer {
         const body = await readJsonBody(req);
         const text = typeof body.text === "string" ? body.text.trim() : "";
         if (!text) {
-          sendJson(res, 400, { ok: false, error: "消息内容不能为空" });
+          sendJson(res, 400, { ok: false, error: serverText("mb.emptyMessage") });
           return;
         }
         await handle.send(text);
@@ -1273,7 +1279,7 @@ export class MobileBridgeServer {
             : undefined;
         const resendLastPrompt = body.resendLastPrompt !== false;
         if (!this.deps.recoverAgent) {
-          sendJson(res, 501, { ok: false, message: "自动恢复能力未启用" });
+          sendJson(res, 501, { ok: false, message: serverText("mb.recoveryDisabled") });
           return;
         }
         const out = await this.deps.recoverAgent(paseo, agentId, target, resendLastPrompt);

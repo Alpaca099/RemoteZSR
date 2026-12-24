@@ -1,3 +1,4 @@
+import { serverText } from "../i18n.js";
 import type { HubStore } from "../store.js";
 import type { SecretaryConfigRecord, SecretaryProfile } from "./memory-store.js";
 
@@ -149,7 +150,7 @@ export async function transcribeSecretaryAudio(
       text: "",
       latencyMs: Date.now() - startedAt,
       providerLabel: "none",
-      error: "说话时间太短，没有录到有效语音",
+      error: serverText("tr.tooShort"),
     };
   }
 
@@ -161,7 +162,7 @@ export async function transcribeSecretaryAudio(
       latencyMs: Date.now() - startedAt,
       providerLabel: "unconfigured",
       error:
-        "尚未配置云端语音识别密钥：请在大肥鱼「记忆与设置」中填入硅基流动/Whisper API Key，或切换为「本机离线语音识别」",
+        serverText("tr.noCloudKey"),
     };
   }
 
@@ -202,7 +203,10 @@ export async function transcribeSecretaryAudio(
         text: "",
         latencyMs,
         providerLabel: creds.providerLabel,
-        error: `语音识别接口返回 HTTP ${res.status}${detail ? `：${detail}` : ""}`,
+        error: serverText("tr.httpError", {
+        status: res.status,
+        detail: detail ? `: ${detail}` : "",
+      }),
       };
     }
 
@@ -221,7 +225,7 @@ export async function transcribeSecretaryAudio(
         text: "",
         latencyMs,
         providerLabel: creds.providerLabel,
-        error: "没有识别到清晰的语音内容，请再试一次",
+        error: serverText("tr.noSpeech"),
       };
     }
 
@@ -238,7 +242,9 @@ export async function transcribeSecretaryAudio(
       text: "",
       latencyMs: Date.now() - startedAt,
       providerLabel: creds.providerLabel,
-      error: `语音转写请求失败：${err instanceof Error ? err.message : String(err)}`,
+      error: serverText("tr.failed", {
+        message: err instanceof Error ? err.message : String(err),
+      }),
     };
   } finally {
     clearTimeout(timer);

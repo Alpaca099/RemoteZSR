@@ -1,3 +1,4 @@
+import { serverText } from "./i18n.js";
 import { randomUUID } from "node:crypto";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { GatewayRequestLog, GatewayStatus, RouteProtocol } from "../shared/contracts.js";
@@ -321,7 +322,7 @@ export class LocalModelGateway {
 
     if (chain.length === 0) {
       this.errorCount += 1;
-      this.lastError = "未配置任何已启用的 API 模型线路";
+      this.lastError = serverText("gw.noRoutes");
       res.writeHead(503, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
@@ -466,7 +467,10 @@ export class LocalModelGateway {
           lastFailureStatus = upstreamRes.status;
           lastFailureBody = await upstreamRes.text().catch(() => lastFailureBody);
           const errMsg = `HTTP ${upstreamRes.status}`;
-          this.lastError = `线路 ${route.name} 返回 ${errMsg}，已自动切换备用线路`;
+          this.lastError = serverText("gw.routeFailedFailover", {
+            name: route.name,
+            error: errMsg,
+          });
           this.store.recordRouteFailure(
             route.id,
             latencyMs,
@@ -487,7 +491,7 @@ export class LocalModelGateway {
             statusCode: upstreamRes.status,
             latencyMs,
             failover: isFailoverAttempt,
-            error: `${errMsg} (已切备用)`,
+            error: serverText("gw.failoverSuffix", { error: errMsg }),
           });
           continue;
         }
@@ -497,7 +501,11 @@ export class LocalModelGateway {
         }
 
         if (upstreamRes.ok) {
-          this.store.recordRouteSuccess(route.id, latencyMs, `转发成功 (${upstreamRes.status})`);
+          this.store.recordRouteSuccess(
+            route.id,
+            latencyMs,
+            serverText("gw.forwardSuccess", { status: upstreamRes.status }),
+          );
         } else {
           this.store.recordRouteFailure(
             route.id,
@@ -622,7 +630,7 @@ export class LocalModelGateway {
         const latencyMs = Date.now() - startedAt;
         const msg = err instanceof Error ? err.message : String(err);
         lastFailureBody = JSON.stringify({ error: { message: msg } });
-        this.lastError = `线路 ${route.name} 失败: ${msg}`;
+        this.lastError = serverText("gw.routeFailed", { name: route.name, error: msg });
         this.store.recordRouteFailure(
           route.id,
           latencyMs,
@@ -668,7 +676,7 @@ export class LocalModelGateway {
         ok: false,
         latencyMs: 0,
         statusCode: null,
-        message: "尚未填写 API Key",
+        message: serverText("gw.apiKeyMissing"),
       };
       this.store.recordRouteFailure(route.id, 0, res.message, 999, 1);
       return res;
@@ -726,7 +734,9 @@ export class LocalModelGateway {
       clearTimeout(timer);
       const latencyMs = Date.now() - startedAt;
       const ok = response.ok;
-      let detail = ok ? `连通正常 (${latencyMs}ms)` : `HTTP ${response.status}`;
+      let detail = ok
+        ? serverText("gw.okDetail", { ms: latencyMs })
+        : `HTTP ${response.status}`;
       if (!ok) {
         const errText = await response.text().catch(() => "");
         if (errText) detail = `HTTP ${response.status}: ${errText.slice(0, 140)}`;

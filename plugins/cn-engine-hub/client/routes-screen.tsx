@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { useRpc, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { useRpc, useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, TextInput, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -25,6 +25,9 @@ import {
   type RouteSourceCategory,
 } from "../shared/contracts.js";
 import { useHubStyles } from "./styles.js";
+import { hubMessages } from "./messages.js";
+import { useHubLocale } from "./use-hub-locale.js";
+import { PRESET_TEXT_KEYS } from "./catalog-i18n.js";
 
 type RouteSubTab = "routes" | "mcp" | "logs";
 
@@ -117,6 +120,8 @@ function formatTime(ts: number): string {
  */
 export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
   const toast = useToast();
+  const { t, locale } = useTranslation(hubMessages);
+  useHubLocale(locale);
   const queryClient = useQueryClient();
   const [subTab, setSubTab] = useState<RouteSubTab>("routes");
   const [routeModalOpen, setRouteModalOpen] = useState(false);
@@ -208,7 +213,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
     },
     onSuccess: () => {
       setRouteModalOpen(false);
-      toast.show("模型线路已保存（新对话下拉列表已同步更新）", { variant: "success" });
+      toast.show(t("routes.savedRoute"), { variant: "success" });
       void refreshAll();
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
@@ -217,7 +222,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
   const deleteRouteMutation = useMutation({
     mutationFn: (id: string) => deleteRoute({ id }),
     onSuccess: () => {
-      toast.show("线路已删除", { variant: "info" });
+      toast.show(t("routes.routeDeleted"), { variant: "info" });
       void refreshAll();
     },
   });
@@ -238,7 +243,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
   const resetCircuitMutation = useMutation({
     mutationFn: (id: string) => resetCircuit({ id }),
     onSuccess: () => {
-      toast.show("已重置熔断状态，线路恢复可用", { variant: "success" });
+      toast.show(t("routes.circuitReset"), { variant: "success" });
       void refreshAll();
     },
   });
@@ -255,7 +260,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
   const clearLogsMutation = useMutation({
     mutationFn: () => clearGatewayLogs({}),
     onSuccess: () => {
-      toast.show("转发日志已清空", { variant: "info" });
+      toast.show(t("routes.logsCleared"), { variant: "info" });
       void refreshAll();
     },
   });
@@ -290,7 +295,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
     },
     onSuccess: () => {
       setMcpModalOpen(false);
-      toast.show("全局 MCP 已保存", { variant: "success" });
+      toast.show(t("routes.mcpSaved"), { variant: "success" });
       void refreshAll();
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : String(err)),
@@ -304,7 +309,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
   const deleteMcpMutation = useMutation({
     mutationFn: (id: string) => deleteMcp({ id }),
     onSuccess: () => {
-      toast.show("MCP 已移除", { variant: "info" });
+      toast.show(t("routes.mcpRemoved"), { variant: "info" });
       void refreshAll();
     },
   });
@@ -312,7 +317,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
   const savePromptMutation = useMutation({
     mutationFn: (globalSystemPrompt: string) => savePrompt({ globalSystemPrompt }),
     onSuccess: () => {
-      toast.show("全局提示词已保存（新会话自动生效）", { variant: "success" });
+      toast.show(t("routes.promptSaved"), { variant: "success" });
       void refreshAll();
     },
   });
@@ -320,7 +325,9 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
   const openPresetModal = useCallback((preset: ModelPreset) => {
     setAdvancedExpanded(false);
     setRouteDraft({
-      name: preset.name,
+      name: PRESET_TEXT_KEYS[preset.id]
+        ? t(PRESET_TEXT_KEYS[preset.id].name as never)
+        : preset.name,
       protocol: preset.protocol,
       sourceCategory: preset.sourceCategory,
       baseUrl: preset.baseUrl,
@@ -338,7 +345,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
       setActive: true,
     });
     setRouteModalOpen(true);
-  }, []);
+  }, [t]);
 
   const openEditRouteModal = useCallback((route: ModelRouteView) => {
     const hasAdvanced =
@@ -385,11 +392,11 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
   const handleCopy = useCallback(
     (text: string, label: string) => {
       void copyText(text).then(
-        () => toast.show(`已复制 ${label}`, { variant: "success" }),
-        () => toast.error("复制失败"),
+        () => toast.show(t("routes.copied", { label }), { variant: "success" }),
+        () => toast.error(t("routes.copyFailed")),
       );
     },
-    [toast],
+    [t, toast],
   );
 
   const data = snapshotQuery.data;
@@ -401,10 +408,8 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerTextWrap}>
-          <Text style={styles.title}>API 与模型路由 (cc-switch)</Text>
-          <Text style={styles.subtitle}>
-            一次配置官方/国产/中转 API，支持跨协议转换与模型映射，新对话可自由搭配任意 CLI
-          </Text>
+          <Text style={styles.title}>{t("routes.title")}</Text>
+          <Text style={styles.subtitle}>{t("routes.subtitle")}</Text>
         </View>
         <View style={styles.rowInline}>
           <Pressable
@@ -413,7 +418,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
             onPress={() => void refreshAll()}
           >
             <Icon name="RefreshCw" size={14} color={theme.colors.foreground} />
-            <Text style={styles.secondaryBtnText}>刷新</Text>
+            <Text style={styles.secondaryBtnText}>{t("routes.refresh")}</Text>
           </Pressable>
         </View>
       </View>
@@ -423,7 +428,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
         <SubTabChip
           active={subTab === "routes"}
           icon="Route"
-          label={`API 渠道与模型 (${data?.routes.length ?? 0})`}
+          label={t("routes.tabRoutes", { count: data?.routes.length ?? 0 })}
           theme={theme}
           styles={styles}
           onPress={() => setSubTab("routes")}
@@ -431,7 +436,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
         <SubTabChip
           active={subTab === "mcp"}
           icon="Plug"
-          label={`全局 MCP 与提示词 (${data?.mcpServers.length ?? 0})`}
+          label={t("routes.tabMcp", { count: data?.mcpServers.length ?? 0 })}
           theme={theme}
           styles={styles}
           onPress={() => setSubTab("mcp")}
@@ -439,7 +444,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
         <SubTabChip
           active={subTab === "logs"}
           icon="Activity"
-          label={`转发日志 (${data?.recentLogs.length ?? 0})`}
+          label={t("routes.tabLogs", { count: data?.recentLogs.length ?? 0 })}
           theme={theme}
           styles={styles}
           onPress={() => setSubTab("logs")}
@@ -448,11 +453,15 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         {snapshotQuery.isLoading ? (
-          <Text style={styles.mutedText}>正在加载网关与路由配置…</Text>
+          <Text style={styles.mutedText}>{t("routes.loading")}</Text>
         ) : snapshotQuery.isError ? (
           <Text style={styles.dangerText}>
-            加载失败：
-            {snapshotQuery.error instanceof Error ? snapshotQuery.error.message : "未知错误"}
+            {t("routes.loadFailed", {
+              error:
+                snapshotQuery.error instanceof Error
+                  ? snapshotQuery.error.message
+                  : t("routes.unknownError"),
+            })}
           </Text>
         ) : data ? (
           <>
@@ -475,8 +484,10 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                         }
                       />
                       <Text style={styles.cardTitle}>
-                        跨协议聚合与故障转移网关 ·{" "}
-                        {data.gateway.running ? `运行中 (:${data.gateway.port})` : "未启动"}
+                        {t("routes.gatewayTitle")}{" "}
+                        {data.gateway.running
+                          ? t("routes.running", { port: data.gateway.port })
+                          : t("routes.notRunning")}
                       </Text>
                     </View>
                     <Pressable
@@ -487,15 +498,18 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                     >
                       <Icon name="Zap" size={14} color={theme.colors.accentForeground} />
                       <Text style={styles.primaryBtnText}>
-                        {syncMutation.isPending ? "同步中…" : "一键同步到原生 CLI"}
+                        {syncMutation.isPending ? t("routes.syncing") : t("routes.syncToNative")}
                       </Text>
                     </Pressable>
                   </View>
 
                   <Text style={styles.mutedSmall}>
-                    累计请求：{data.gateway.totalRequests} · 跨协议转换（Anthropic↔OpenAI）：
-                    {data.gateway.translatedRequests} · 故障切换：{data.gateway.failoverCount} ·
-                    错误：{data.gateway.errorCount}
+                    {t("routes.gatewayStats", {
+                      total: data.gateway.totalRequests,
+                      translated: data.gateway.translatedRequests,
+                      failover: data.gateway.failoverCount,
+                      errors: data.gateway.errorCount,
+                    })}
                   </Text>
 
                   <View style={styles.endpointRow}>
@@ -503,9 +517,9 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                       OpenAI: {data.gateway.openaiBaseUrl}
                     </Text>
                     <Pressable
-                      onPress={() => handleCopy(data.gateway.openaiBaseUrl, "OpenAI 网关地址")}
+                      onPress={() => handleCopy(data.gateway.openaiBaseUrl, t("routes.openaiGateway"))}
                     >
-                      <Text style={styles.linkText}>复制</Text>
+                      <Text style={styles.linkText}>{t("routes.copy")}</Text>
                     </Pressable>
                   </View>
                   <View style={styles.endpointRow}>
@@ -513,9 +527,9 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                       Claude: {data.gateway.anthropicBaseUrl}
                     </Text>
                     <Pressable
-                      onPress={() => handleCopy(data.gateway.anthropicBaseUrl, "Claude 网关地址")}
+                      onPress={() => handleCopy(data.gateway.anthropicBaseUrl, t("routes.claudeGateway"))}
                     >
-                      <Text style={styles.linkText}>复制</Text>
+                      <Text style={styles.linkText}>{t("routes.copy")}</Text>
                     </Pressable>
                   </View>
 
@@ -523,28 +537,22 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                     <Text style={styles.successSmall}>{data.lastSyncSummary}</Text>
                   ) : null}
                   {data.gateway.lastError ? (
-                    <Text style={styles.dangerSmall}>最近告警：{data.gateway.lastError}</Text>
+                    <Text style={styles.dangerSmall}>
+                      {t("routes.lastAlert", { error: data.gateway.lastError })}
+                    </Text>
                   ) : null}
                 </View>
 
                 {/* Native main-selector integration hint (no global CLI hijack!) */}
                 <View style={styles.card}>
-                  <Text style={styles.cardTitle}>已自动集成至主界面对话模型列表</Text>
-                  <Text style={styles.mutedSmall}>
-                    这里配置的每一条渠道与模型，都会按「官方订阅 / 其他厂商 API /
-                    第三方中转站」直接显示在主界面新建对话与对话中的模型选择器里；新建对话时先选 CLI
-                    再选模型（不会覆盖任何官方订阅账号），对话创建后 CLI
-                    锁定，仍可在模型列表中随时热切。
-                  </Text>
+                  <Text style={styles.cardTitle}>{t("routes.integrationTitle")}</Text>
+                  <Text style={styles.mutedSmall}>{t("routes.integrationBody")}</Text>
                 </View>
 
                 {/* Presets */}
                 <View style={styles.card}>
-                  <Text style={styles.cardTitle}>快速添加官方 / 国产 / 第三方中转渠道</Text>
-                  <Text style={styles.mutedSmall}>
-                    点选预设即可自动填好端点、多模型列表与三档模型映射，粘贴 Key 即用；Claude Code
-                    也可通过内置协议转换直接调用任意 OpenAI 渠道。
-                  </Text>
+                  <Text style={styles.cardTitle}>{t("routes.presetsTitle")}</Text>
+                  <Text style={styles.mutedSmall}>{t("routes.presetsBody")}</Text>
                   <View style={styles.chipWrap}>
                     {MODEL_PRESETS.map((preset) => (
                       <Pressable
@@ -554,7 +562,11 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                         onPress={() => openPresetModal(preset)}
                       >
                         <Icon name="Plus" size={13} color={theme.colors.accent} />
-                        <Text style={styles.presetChipText}>{preset.name}</Text>
+                        <Text style={styles.presetChipText}>
+                          {PRESET_TEXT_KEYS[preset.id]
+                            ? t(PRESET_TEXT_KEYS[preset.id].name as never)
+                            : preset.name}
+                        </Text>
                       </Pressable>
                     ))}
                   </View>
@@ -563,14 +575,11 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                 {/* Configured Routes List */}
                 <View style={styles.sectionStack}>
                   <Text style={styles.sectionHeading}>
-                    已配置 API 渠道与故障转移链（{data.routes.length}）
+                    {t("routes.routesHeading", { count: data.routes.length })}
                   </Text>
                   {data.routes.length === 0 ? (
                     <View style={styles.card}>
-                      <Text style={styles.mutedText}>
-                        暂未配置 API 渠道。请点上方任意预设（如 DeepSeek、智谱
-                        GLM、Kimi、百炼千问、自定义中转）添加。
-                      </Text>
+                      <Text style={styles.mutedText}>{t("routes.routesEmpty")}</Text>
                     </View>
                   ) : (
                     data.routes.map((route) => {
@@ -595,7 +604,9 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                                 <Text style={styles.cardTitle}>{route.name}</Text>
                                 <View style={styles.protoBadge}>
                                   <Text style={styles.protoBadgeText}>
-                                    {route.sourceCategory === "relay" ? "第三方中转站" : "其他厂商"}
+                                    {route.sourceCategory === "relay"
+                                      ? t("routes.relayCategory")
+                                      : t("routes.vendorCategory")}
                                   </Text>
                                 </View>
                                 <View style={styles.protoBadge}>
@@ -605,12 +616,12 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                                 </View>
                                 {isPrimary ? (
                                   <View style={styles.primaryBadge}>
-                                    <Text style={styles.primaryBadgeText}>当前主线路</Text>
+                                    <Text style={styles.primaryBadgeText}>{t("routes.primaryRoute")}</Text>
                                   </View>
                                 ) : null}
                                 {isCircuitOpen ? (
                                   <View style={styles.warningBadge}>
-                                    <Text style={styles.warningBadgeText}>已熔断（自动跳过）</Text>
+                                    <Text style={styles.warningBadgeText}>{t("routes.circuitOpen")}</Text>
                                   </View>
                                 ) : null}
                               </View>
@@ -618,20 +629,25 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                                 {route.baseUrl}
                               </Text>
                               <Text style={styles.mutedSmall}>
-                                可选模型（{route.models.length}）：{route.models.join(" / ")}
+                                {t("routes.modelsAvailable", {
+                                  count: route.models.length,
+                                  models: route.models.join(" / "),
+                                })}
                               </Text>
                               {tierSummary ? (
-                                <Text style={styles.mutedSmall}>档位映射：{tierSummary}</Text>
+                                <Text style={styles.mutedSmall}>
+                                  {t("routes.tierMapping", { summary: tierSummary })}
+                                </Text>
                               ) : null}
                               {route.modelMappings.length > 0 ? (
                                 <Text style={styles.mutedSmall}>
-                                  自定义映射规则：{route.modelMappings.length} 条
+                                  {t("routes.customMappings", { count: route.modelMappings.length })}
                                 </Text>
                               ) : null}
                               <Text style={styles.mutedSmall}>
-                                Key: {route.hasApiKey ? route.apiKeyMasked : "未填写"}
+                                Key: {route.hasApiKey ? route.apiKeyMasked : t("routes.keyMissing")}
                                 {route.lastLatencyMs !== null
-                                  ? ` · 延迟 ${route.lastLatencyMs}ms`
+                                  ? ` · ${t("routes.latency", { ms: route.lastLatencyMs })}`
                                   : ""}
                                 {route.lastCheckMessage ? ` · ${route.lastCheckMessage}` : ""}
                               </Text>
@@ -645,7 +661,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                                 style={styles.primaryBtn}
                                 onPress={() => activateRouteMutation.mutate(route.id)}
                               >
-                                <Text style={styles.primaryBtnText}>设为主线路</Text>
+                                <Text style={styles.primaryBtnText}>{t("routes.setPrimary")}</Text>
                               </Pressable>
                             ) : null}
                             {isCircuitOpen ? (
@@ -654,7 +670,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                                 style={styles.secondaryBtn}
                                 onPress={() => resetCircuitMutation.mutate(route.id)}
                               >
-                                <Text style={styles.secondaryBtnText}>重置熔断</Text>
+                                <Text style={styles.secondaryBtnText}>{t("routes.resetCircuit")}</Text>
                               </Pressable>
                             ) : null}
                             <Pressable
@@ -663,14 +679,14 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                               disabled={testRouteMutation.isPending}
                               onPress={() => testRouteMutation.mutate(route.id)}
                             >
-                              <Text style={styles.secondaryBtnText}>测速连通</Text>
+                              <Text style={styles.secondaryBtnText}>{t("routes.testLatency")}</Text>
                             </Pressable>
                             <Pressable
                               accessibilityRole="button"
                               style={styles.secondaryBtn}
                               onPress={() => openEditRouteModal(route)}
                             >
-                              <Text style={styles.secondaryBtnText}>编辑 / 高级映射</Text>
+                              <Text style={styles.secondaryBtnText}>{t("routes.editRoute")}</Text>
                             </Pressable>
                             <Pressable
                               accessibilityRole="button"
@@ -679,7 +695,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                                 reorderRouteMutation.mutate({ id: route.id, direction: "up" })
                               }
                             >
-                              <Text style={styles.secondaryBtnText}>上移</Text>
+                              <Text style={styles.secondaryBtnText}>{t("routes.moveUp")}</Text>
                             </Pressable>
                             <Pressable
                               accessibilityRole="button"
@@ -688,14 +704,14 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                                 reorderRouteMutation.mutate({ id: route.id, direction: "down" })
                               }
                             >
-                              <Text style={styles.secondaryBtnText}>下移</Text>
+                              <Text style={styles.secondaryBtnText}>{t("routes.moveDown")}</Text>
                             </Pressable>
                             <Pressable
                               accessibilityRole="button"
                               style={styles.dangerBtn}
                               onPress={() => deleteRouteMutation.mutate(route.id)}
                             >
-                              <Text style={styles.dangerBtnText}>删除</Text>
+                              <Text style={styles.dangerBtnText}>{t("routes.delete")}</Text>
                             </Pressable>
                           </View>
                         </View>
@@ -714,11 +730,8 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                 <View style={styles.card}>
                   <View style={styles.rowBetween}>
                     <View style={styles.headerTextWrap}>
-                      <Text style={styles.cardTitle}>全局 MCP 工具服务器</Text>
-                      <Text style={styles.mutedSmall}>
-                        配置一次，自动注入所有支持 MCP
-                        的引擎会话（OpenCode、Antigravity、Claude、Codex 等）。
-                      </Text>
+                      <Text style={styles.cardTitle}>{t("routes.mcpTitle")}</Text>
+                      <Text style={styles.mutedSmall}>{t("routes.mcpBody")}</Text>
                     </View>
                     <Pressable
                       accessibilityRole="button"
@@ -726,12 +739,12 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                       onPress={openNewMcpModal}
                     >
                       <Icon name="Plus" size={14} color={theme.colors.accentForeground} />
-                      <Text style={styles.primaryBtnText}>添加 MCP</Text>
+                      <Text style={styles.primaryBtnText}>{t("routes.addMcp")}</Text>
                     </Pressable>
                   </View>
 
                   {data.mcpServers.length === 0 ? (
-                    <Text style={styles.mutedText}>尚未添加全局 MCP 服务器。</Text>
+                    <Text style={styles.mutedText}>{t("routes.noMcp")}</Text>
                   ) : (
                     data.mcpServers.map((srv) => (
                       <View key={srv.id} style={styles.subItem}>
@@ -753,7 +766,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                               onPress={() => toggleMcpMutation.mutate(srv)}
                             >
                               <Text style={styles.secondaryBtnText}>
-                                {srv.enabled ? "已启用" : "已停用"}
+                                {srv.enabled ? t("routes.enabled") : t("routes.disabled")}
                               </Text>
                             </Pressable>
                             <Pressable
@@ -761,7 +774,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                               style={styles.dangerBtn}
                               onPress={() => deleteMcpMutation.mutate(srv.id)}
                             >
-                              <Text style={styles.dangerBtnText}>删除</Text>
+                              <Text style={styles.dangerBtnText}>{t("routes.delete")}</Text>
                             </Pressable>
                           </View>
                         </View>
@@ -771,16 +784,14 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                 </View>
 
                 <View style={styles.card}>
-                  <Text style={styles.cardTitle}>全局默认系统提示词</Text>
-                  <Text style={styles.mutedSmall}>
-                    自动附加到所有支持系统提示词的引擎新会话中（例如约定回复语言、代码风格或审批习惯）。
-                  </Text>
+                  <Text style={styles.cardTitle}>{t("routes.promptTitle")}</Text>
+                  <Text style={styles.mutedSmall}>{t("routes.promptBody")}</Text>
                   <TextInput
                     style={styles.textArea}
                     multiline
                     value={effectivePrompt}
                     onChangeText={setPromptDraft}
-                    placeholder="输入希望所有 CLI 共同遵守的全局提示词…"
+                    placeholder={t("routes.promptPlaceholder")}
                     placeholderTextColor={theme.colors.foregroundMuted}
                   />
                   <View style={styles.actionRow}>
@@ -791,7 +802,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                       onPress={() => savePromptMutation.mutate(effectivePrompt)}
                     >
                       <Text style={styles.primaryBtnText}>
-                        {savePromptMutation.isPending ? "保存中…" : "保存全局提示词"}
+                        {savePromptMutation.isPending ? t("routes.saving") : t("routes.savePrompt")}
                       </Text>
                     </Pressable>
                   </View>
@@ -807,25 +818,20 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                 <View style={styles.card}>
                   <View style={styles.rowBetween}>
                     <View style={styles.headerTextWrap}>
-                      <Text style={styles.cardTitle}>网关实时转发与协议转换日志</Text>
-                      <Text style={styles.mutedSmall}>
-                        展示最近 60 条经本地网关转发的请求，方便直观核对「原始模型 →
-                        映射目标模型」、协议转换和故障转移命中情况。
-                      </Text>
+                      <Text style={styles.cardTitle}>{t("routes.logsTitle")}</Text>
+                      <Text style={styles.mutedSmall}>{t("routes.logsBody")}</Text>
                     </View>
                     <Pressable
                       accessibilityRole="button"
                       style={styles.secondaryBtn}
                       onPress={() => clearLogsMutation.mutate()}
                     >
-                      <Text style={styles.secondaryBtnText}>清空日志</Text>
+                      <Text style={styles.secondaryBtnText}>{t("routes.clearLogs")}</Text>
                     </Pressable>
                   </View>
 
                   {data.recentLogs.length === 0 ? (
-                    <Text style={styles.mutedText}>
-                      暂无转发记录。在任意新对话中选定路由模型并发起对话后，这里会实时记录每次调用详情。
-                    </Text>
+                    <Text style={styles.mutedText}>{t("routes.logsEmpty")}</Text>
                   ) : (
                     data.recentLogs.map((entry) => (
                       <View key={entry.id} style={styles.subItem}>
@@ -836,24 +842,29 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                             <Text style={styles.protoBadgeText}>
                               {entry.translated
                                 ? `${entry.incomingProtocol.toUpperCase()}→${entry.upstreamProtocol.toUpperCase()}`
-                                : `${entry.upstreamProtocol.toUpperCase()} 直通`}
+                                : t("routes.passthrough", { protocol: entry.upstreamProtocol.toUpperCase() })}
                             </Text>
                           </View>
                           {entry.failover ? (
                             <View style={styles.warningBadge}>
-                              <Text style={styles.warningBadgeText}>故障转移</Text>
+                              <Text style={styles.warningBadgeText}>{t("routes.failover")}</Text>
                             </View>
                           ) : null}
                           <Text style={entry.error ? styles.dangerSmall : styles.successSmall}>
-                            {entry.statusCode ? `HTTP ${entry.statusCode}` : "网络异常"} ·{" "}
+                            {entry.statusCode ? `HTTP ${entry.statusCode}` : t("routes.networkError")} ·{" "}
                             {entry.latencyMs}ms
                           </Text>
                         </View>
                         <Text style={styles.codeText}>
-                          模型映射：{entry.requestedModel} → {entry.resolvedModel}
+                          {t("routes.modelMapping", {
+                            from: entry.requestedModel,
+                            to: entry.resolvedModel,
+                          })}
                         </Text>
                         {entry.error ? (
-                          <Text style={styles.dangerSmall}>错误：{entry.error}</Text>
+                          <Text style={styles.dangerSmall}>
+                            {t("routes.errorLabel", { error: entry.error })}
+                          </Text>
                         ) : null}
                       </View>
                     ))
@@ -867,22 +878,22 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
 
       {/* Modal: Add / Edit Route with Collapsible Advanced Panel */}
       <Modal
-        title={routeDraft.id ? "编辑 API 渠道" : "添加 API 渠道"}
+        title={routeDraft.id ? t("routes.editTitle") : t("routes.addTitle")}
         open={routeModalOpen}
         onOpenChange={setRouteModalOpen}
       >
         <Modal.Content>
           <View style={styles.formStack}>
-            <Text style={styles.fieldLabel}>渠道名称</Text>
+            <Text style={styles.fieldLabel}>{t("routes.channelName")}</Text>
             <TextInput
               style={styles.input}
               value={routeDraft.name}
               onChangeText={(name) => setRouteDraft((d) => ({ ...d, name }))}
-              placeholder="例如：DeepSeek 官方"
+              placeholder={t("routes.channelNamePlaceholder")}
               placeholderTextColor={theme.colors.foregroundMuted}
             />
 
-            <Text style={styles.fieldLabel}>渠道来源分类（决定主界面模型列表中的分组）</Text>
+            <Text style={styles.fieldLabel}>{t("routes.sourceCategoryLabel")}</Text>
             <View style={styles.rowInline}>
               {(["vendor", "relay"] as const).map((cat) => (
                 <Pressable
@@ -900,14 +911,14 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                     ]}
                   >
                     {cat === "vendor"
-                      ? "其他厂商官方 API（DeepSeek / 智谱 / Kimi 等）"
-                      : "第三方中转站 / 聚合平台"}
+                      ? t("routes.sourceVendorLabel")
+                      : t("routes.sourceRelayLabel")}
                   </Text>
                 </Pressable>
               ))}
             </View>
 
-            <Text style={styles.fieldLabel}>上游接口协议</Text>
+            <Text style={styles.fieldLabel}>{t("routes.protocolLabel")}</Text>
             <View style={styles.rowInline}>
               {(["openai", "anthropic"] as const).map((proto) => (
                 <Pressable
@@ -925,8 +936,8 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                     ]}
                   >
                     {proto === "openai"
-                      ? "OpenAI 兼容（可自动转给 Claude）"
-                      : "Anthropic (Claude) 兼容"}
+                      ? t("routes.protocolOpenAi")
+                      : t("routes.protocolAnthropic")}
                   </Text>
                 </Pressable>
               ))}
@@ -942,7 +953,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
               autoCapitalize="none"
             />
 
-            <Text style={styles.fieldLabel}>默认模型 ID</Text>
+            <Text style={styles.fieldLabel}>{t("routes.defaultModelLabel")}</Text>
             <TextInput
               style={styles.input}
               value={routeDraft.model}
@@ -953,7 +964,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
             />
 
             <Text style={styles.fieldLabel}>
-              API Key {routeDraft.id ? "（留空则保持原 Key 不变）" : ""}
+              API Key {routeDraft.id ? t("routes.apiKeyKeep") : ""}
             </Text>
             <TextInput
               style={styles.input}
@@ -973,18 +984,16 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
             >
               <View style={styles.rowInline}>
                 <Icon name="SlidersHorizontal" size={14} color={theme.colors.accent} />
-                <Text style={styles.cardTitle}>
-                  高级配置（多模型清单 / 模型映射 / 自定义请求头 / 超时）
-                </Text>
+                <Text style={styles.cardTitle}>{t("routes.advancedTitle")}</Text>
               </View>
-              <Text style={styles.linkText}>{advancedExpanded ? "收起 ▴" : "展开 ▾"}</Text>
+              <Text style={styles.linkText}>
+                {advancedExpanded ? t("routes.collapse") : t("routes.expand")}
+              </Text>
             </Pressable>
 
             {advancedExpanded ? (
               <View style={styles.advancedBox}>
-                <Text style={styles.fieldLabel}>
-                  该渠道可选模型清单（逗号或换行分隔，全部会出现在新对话选择器中）
-                </Text>
+                <Text style={styles.fieldLabel}>{t("routes.modelsListLabel")}</Text>
                 <TextInput
                   style={styles.input}
                   value={routeDraft.modelsText}
@@ -994,40 +1003,36 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                   autoCapitalize="none"
                 />
 
-                <Text style={styles.fieldLabel}>
-                  三档模型映射（Claude Code 等会自动分档请求 Opus / Sonnet / Haiku）
-                </Text>
-                <Text style={styles.mutedSmall}>Opus 档（强推理/复杂规划）：</Text>
+                <Text style={styles.fieldLabel}>{t("routes.tierMappingLabel")}</Text>
+                <Text style={styles.mutedSmall}>{t("routes.opusLabel")}</Text>
                 <TextInput
                   style={styles.input}
                   value={routeDraft.opusModel}
                   onChangeText={(opusModel) => setRouteDraft((d) => ({ ...d, opusModel }))}
-                  placeholder="留空则回退到默认模型，例如 deepseek-reasoner"
+                  placeholder={t("routes.opusPlaceholder")}
                   placeholderTextColor={theme.colors.foregroundMuted}
                   autoCapitalize="none"
                 />
-                <Text style={styles.mutedSmall}>Sonnet 档（主力编程）：</Text>
+                <Text style={styles.mutedSmall}>{t("routes.sonnetLabel")}</Text>
                 <TextInput
                   style={styles.input}
                   value={routeDraft.sonnetModel}
                   onChangeText={(sonnetModel) => setRouteDraft((d) => ({ ...d, sonnetModel }))}
-                  placeholder="例如 deepseek-chat / qwen3-coder-plus"
+                  placeholder={t("routes.sonnetPlaceholder")}
                   placeholderTextColor={theme.colors.foregroundMuted}
                   autoCapitalize="none"
                 />
-                <Text style={styles.mutedSmall}>Haiku 档（后台标题/快速轻量任务）：</Text>
+                <Text style={styles.mutedSmall}>{t("routes.haikuLabel")}</Text>
                 <TextInput
                   style={styles.input}
                   value={routeDraft.haikuModel}
                   onChangeText={(haikuModel) => setRouteDraft((d) => ({ ...d, haikuModel }))}
-                  placeholder="例如 glm-4.5-air / qwen-turbo"
+                  placeholder={t("routes.haikuPlaceholder")}
                   placeholderTextColor={theme.colors.foregroundMuted}
                   autoCapitalize="none"
                 />
 
-                <Text style={styles.fieldLabel}>
-                  自定义通配映射规则（每行一条：`源模型通配 =&gt; 目标模型`，优先级高于三档）
-                </Text>
+                <Text style={styles.fieldLabel}>{t("routes.wildcardLabel")}</Text>
                 <TextInput
                   style={styles.textArea}
                   multiline
@@ -1040,7 +1045,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                   autoCapitalize="none"
                 />
 
-                <Text style={styles.fieldLabel}>兜底模型改写策略</Text>
+                <Text style={styles.fieldLabel}>{t("routes.fallbackPolicyLabel")}</Text>
                 <Pressable
                   accessibilityRole="button"
                   style={[
@@ -1058,12 +1063,12 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                     ]}
                   >
                     {routeDraft.forceModelRewrite
-                      ? "✓ 未命中映射规则时，自动用默认模型兜底（推荐，防 Invalid Model）"
-                      : "透传原始请求模型名（仅全模型聚合中转站建议关闭）"}
+                      ? t("routes.fallbackOn")
+                      : t("routes.fallbackOff")}
                   </Text>
                 </Pressable>
 
-                <Text style={styles.fieldLabel}>单线路请求超时（秒）</Text>
+                <Text style={styles.fieldLabel}>{t("routes.timeoutLabel")}</Text>
                 <TextInput
                   style={styles.input}
                   value={routeDraft.timeoutSec}
@@ -1072,7 +1077,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                   placeholderTextColor={theme.colors.foregroundMuted}
                 />
 
-                <Text style={styles.fieldLabel}>自定义请求头（每行 `Header-Name: Value`）</Text>
+                <Text style={styles.fieldLabel}>{t("routes.customHeadersLabel")}</Text>
                 <TextInput
                   style={styles.textArea}
                   multiline
@@ -1098,14 +1103,14 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                     !routeDraft.baseUrl.trim() ||
                     !routeDraft.model.trim()
                   ) {
-                    toast.error("请完整填写名称、Base URL 和默认模型 ID");
+                    toast.error(t("routes.validationError"));
                     return;
                   }
                   saveRouteMutation.mutate();
                 }}
               >
                 <Text style={styles.primaryBtnText}>
-                  {saveRouteMutation.isPending ? "保存中…" : "保存渠道"}
+                  {saveRouteMutation.isPending ? t("routes.saving") : t("routes.saveChannel")}
                 </Text>
               </Pressable>
               <Pressable
@@ -1113,7 +1118,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                 style={styles.secondaryBtn}
                 onPress={() => setRouteModalOpen(false)}
               >
-                <Text style={styles.secondaryBtnText}>取消</Text>
+                <Text style={styles.secondaryBtnText}>{t("routes.cancel")}</Text>
               </Pressable>
             </View>
           </View>
@@ -1121,18 +1126,18 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
       </Modal>
 
       {/* Modal: Add Global MCP */}
-      <Modal title="添加全局 MCP 服务器" open={mcpModalOpen} onOpenChange={setMcpModalOpen}>
+      <Modal title={t("routes.addMcpTitle")} open={mcpModalOpen} onOpenChange={setMcpModalOpen}>
         <Modal.Content>
           <View style={styles.formStack}>
-            <Text style={styles.fieldLabel}>显示名称</Text>
+            <Text style={styles.fieldLabel}>{t("routes.displayName")}</Text>
             <TextInput
               style={styles.input}
               value={mcpDraft.name}
               onChangeText={(name) => setMcpDraft((d) => ({ ...d, name }))}
-              placeholder="例如：Context7 文档检索"
+              placeholder={t("routes.displayNamePlaceholder")}
               placeholderTextColor={theme.colors.foregroundMuted}
             />
-            <Text style={styles.fieldLabel}>唯一 ID（英文字母/数字）</Text>
+            <Text style={styles.fieldLabel}>{t("routes.uniqueId")}</Text>
             <TextInput
               style={styles.input}
               value={mcpDraft.id}
@@ -1141,21 +1146,24 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
               placeholderTextColor={theme.colors.foregroundMuted}
               autoCapitalize="none"
             />
-            <Text style={styles.fieldLabel}>传输协议</Text>
+            <Text style={styles.fieldLabel}>{t("routes.transportLabel")}</Text>
             <View style={styles.rowInline}>
-              {(["http", "stdio"] as const).map((t) => (
+              {(["http", "stdio"] as const).map((transport) => (
                 <Pressable
-                  key={t}
-                  style={[styles.toggleChip, mcpDraft.transport === t && styles.toggleChipActive]}
-                  onPress={() => setMcpDraft((d) => ({ ...d, transport: t }))}
+                  key={transport}
+                  style={[
+                    styles.toggleChip,
+                    mcpDraft.transport === transport && styles.toggleChipActive,
+                  ]}
+                  onPress={() => setMcpDraft((d) => ({ ...d, transport }))}
                 >
                   <Text
                     style={[
                       styles.toggleChipText,
-                      mcpDraft.transport === t && styles.toggleChipTextActive,
+                      mcpDraft.transport === transport && styles.toggleChipTextActive,
                     ]}
                   >
-                    {t === "http" ? "远程 HTTP MCP" : "本地 Stdio 命令"}
+                    {transport === "http" ? t("routes.mcpHttp") : t("routes.mcpStdio")}
                   </Text>
                 </Pressable>
               ))}
@@ -1174,7 +1182,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
               </>
             ) : (
               <>
-                <Text style={styles.fieldLabel}>可执行命令</Text>
+                <Text style={styles.fieldLabel}>{t("routes.commandLabel")}</Text>
                 <TextInput
                   style={styles.input}
                   value={mcpDraft.command}
@@ -1183,7 +1191,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                   placeholderTextColor={theme.colors.foregroundMuted}
                   autoCapitalize="none"
                 />
-                <Text style={styles.fieldLabel}>参数（空格分隔）</Text>
+                <Text style={styles.fieldLabel}>{t("routes.argsLabel")}</Text>
                 <TextInput
                   style={styles.input}
                   value={mcpDraft.argsText}
@@ -1202,7 +1210,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                 onPress={() => saveMcpMutation.mutate()}
               >
                 <Text style={styles.primaryBtnText}>
-                  {saveMcpMutation.isPending ? "保存中…" : "保存 MCP"}
+                  {saveMcpMutation.isPending ? t("routes.saving") : t("routes.saveMcp")}
                 </Text>
               </Pressable>
               <Pressable
@@ -1210,7 +1218,7 @@ export function RoutesScreen({ theme, layout, host }: PluginScreenProps) {
                 style={styles.secondaryBtn}
                 onPress={() => setMcpModalOpen(false)}
               >
-                <Text style={styles.secondaryBtnText}>取消</Text>
+                <Text style={styles.secondaryBtnText}>{t("routes.cancel")}</Text>
               </Pressable>
             </View>
           </View>

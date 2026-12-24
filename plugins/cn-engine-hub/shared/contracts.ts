@@ -563,6 +563,12 @@ export const getHubSnapshotRpc = defineRpc({
   output: HubSnapshotSchema,
 });
 
+export const setHubLocaleRpc = defineRpc({
+  name: "hub.set_locale",
+  input: z.object({ locale: z.string() }),
+  output: z.object({ ok: z.boolean() }),
+});
+
 export const getComposerOptionsRpc = defineRpc({
   name: "hub.composer_options",
   input: z.object({}),
