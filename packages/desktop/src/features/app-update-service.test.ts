@@ -552,7 +552,7 @@ describe("app update service", () => {
     expect(result.installed).toBe(true);
     expect(runtime.installedVersions).toEqual(["1.2.5"]);
     expect(runtime.installModes).toEqual([
-      { targetVersion: "1.2.5", isSilent: false, isForceRunAfter: true },
+      { targetVersion: "1.2.5", isSilent: true, isForceRunAfter: true },
     ]);
   });
 
