@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.23.54 - 2026-12-24
+
+### 修复
+
+- 移除桌面包中冗余的 `@opencode-ai/sdk`、`node-pty`、`openai` 依赖（它们实际由 `@getpaseo/server` 提供），消除了 electron-builder 的 “cannot find path for dependency” 警告；同步更新 `package-lock.json`，安装包体积约缩小 600 KB。
+
+### 测试
+
+- 新增 Markdown 排版回归测试，覆盖正文（1.65 倍）、表格（1.45 倍）与代码块（1.55 倍）行高。
+
 ## 0.23.53 - 2026-12-24
 
 ### 改进

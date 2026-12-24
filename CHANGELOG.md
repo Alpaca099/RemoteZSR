@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.23.54 - 2026-12-24
+
+### Fixed
+
+- Removed the redundant `@opencode-ai/sdk`, `node-pty` and `openai` dependencies from the desktop package (they were only resolvable from `@getpaseo/server`), eliminating the electron-builder "cannot find path for dependency" warnings; `package-lock.json` updated to match and installers are about 600 KB smaller.
+
+### Tests
+
+- Added Markdown layout regression tests covering paragraph (1.65x), table (1.45x) and code block (1.55x) line heights.
+
 ## 0.23.53 - 2026-12-24
 
 ### Improved
