@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { AdaptiveRenameModal } from "@/components/rename-modal";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Text, View } from "react-native";
 import { router, type Href } from "expo-router";
@@ -225,7 +227,15 @@ function CliShowMoreRow({
   );
 }
 
-function CliSessionRow({ agent, onOpen }: { agent: Agent; onOpen: (agent: Agent) => void }) {
+function CliSessionRow({
+  agent,
+  onOpen,
+  onRename,
+}: {
+  agent: Agent;
+  onOpen: (agent: Agent) => void;
+  onRename: (agent: Agent) => void;
+}) {
   const { t } = useTranslation();
   const [hovered, setHovered] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -271,6 +281,9 @@ function CliSessionRow({ agent, onOpen }: { agent: Agent; onOpen: (agent: Agent)
               <DropdownMenuItem onSelect={handleCopyId}>
                 {t("workspace.tabs.menu.copyAgentId")}
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onRename(agent)}>
+                {t("workspace.tabs.menu.renameAgent")}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ) : undefined
@@ -293,6 +306,20 @@ function CliSessionRow({ agent, onOpen }: { agent: Agent; onOpen: (agent: Agent)
 
 export function CliGroupedWorkspaceList() {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [renaming, setRenaming] = useState<Agent | null>(null);
+  const handleRenameSubmit = useCallback(
+    async (nextTitle: string) => {
+      if (!renaming) return;
+      const client = useSessionStore.getState().sessions[renaming.serverId]?.client;
+      if (!client) throw new Error(t("workspace.terminal.hostDisconnected"));
+      await client.updateAgent(renaming.id, { name: nextTitle.trim() });
+      void queryClient.invalidateQueries({ queryKey: ["sidebarAgentsList", renaming.serverId] });
+      void queryClient.invalidateQueries({ queryKey: ["allAgents", renaming.serverId] });
+      setRenaming(null);
+    },
+    [queryClient, renaming, t],
+  );
   const sessions = useSessionStore((state) => state.sessions);
   const groups = useMemo(() => buildCliGroups(sessions), [sessions]);
   const [collapsedProviders, setCollapsedProviders] = useState<Set<string>>(() => new Set());
@@ -407,7 +434,12 @@ export function CliGroupedWorkspaceList() {
                       />
                       {expanded
                         ? workspace.sessions.map((agent) => (
-                            <CliSessionRow key={agent.id} agent={agent} onOpen={openAgent} />
+                            <CliSessionRow
+                              key={agent.id}
+                              agent={agent}
+                              onOpen={openAgent}
+                              onRename={setRenaming}
+                            />
                           ))
                         : null}
                     </View>
@@ -426,6 +458,15 @@ export function CliGroupedWorkspaceList() {
           </View>
         );
       })}
+      <AdaptiveRenameModal
+        visible={renaming !== null}
+        title={t("workspace.tabs.menu.renameAgent")}
+        initialValue={renaming?.title?.trim() ?? ""}
+        submitLabel={t("workspace.tabs.menu.rename")}
+        maxLength={200}
+        onClose={() => setRenaming(null)}
+        onSubmit={handleRenameSubmit}
+      />
     </View>
   );
 }

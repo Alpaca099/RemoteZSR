@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.56 - 2026-12-24
+
+### Improved
+
+- Sidebar session “…” menu now also offers **Rename agent**, opening the shared rename dialog and updating the agent through the host client (invalidating sidebar/all-agent queries afterwards).
+
 ## 0.23.55 - 2026-12-24
 
 ### Improved
