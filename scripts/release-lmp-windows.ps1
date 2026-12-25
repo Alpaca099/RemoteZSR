@@ -14,7 +14,9 @@ param(
   [switch]$SkipBuild,
   [switch]$SkipUpload,
   [switch]$NoPublish,
-  [switch]$SkipFeedCheck
+  [switch]$SkipFeedCheck,
+  [ValidateRange(1, 20)]
+  [int]$KeepReleaseVersions = 3
 )
 
 $ErrorActionPreference = "Stop"
@@ -200,6 +202,20 @@ if (-not $SkipFeedCheck) {
       throw "Feed $uri does not report version $Version\n$body"
     }
     Write-Host "Feed $feed -> $Version"
+  }
+}
+
+# Keep only the most recent installers so repeated local builds do not fill the drive.
+if (-not $SkipBuild) {
+  Write-Host "== Pruning old installers (keeping $KeepReleaseVersions versions) ==" -ForegroundColor Cyan
+  $versions = Get-ChildItem $releaseDir -File -Filter 'LMP-Setup-*.exe' |
+    Where-Object { $_.Name -match 'LMP-Setup-(\d+\.\d+\.\d+)' } |
+    ForEach-Object { $Matches[1] } |
+    Sort-Object -Unique
+  $stale = @($versions | Select-Object -SkipLast $KeepReleaseVersions)
+  foreach ($old in $stale) {
+    Get-ChildItem $releaseDir -File -Filter "*$old*" | Remove-Item -Force -ErrorAction SilentlyContinue
+    Write-Host "Pruned old installers for $old"
   }
 }
 
